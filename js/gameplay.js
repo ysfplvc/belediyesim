@@ -86,7 +86,7 @@ function runCollectionSequence(bin) {
     const stepOffR = truckLocalToWorldXZ(-1.88, -3.15);
     const rearClearL = truckLocalToWorldXZ(1.85, -4.75);
     const controlStandR = truckLocalToWorldXZ(-1.88, -3.18);
-    const rearCenterStaging = truckLocalToWorldXZ(0, -4.65);
+    const rearCenterStaging = truckLocalToWorldXZ(0, -4.95);
 
     const controlBoxWorld = new THREE.Vector3();
     controlBoxR.getWorldPosition(controlBoxWorld);
@@ -149,8 +149,8 @@ function runCollectionSequence(bin) {
                     bin.casterWheels.forEach(cw => { cw.rotation.x += step * 3.8; });
 
                     // Smooth zero-slide worker pushing follow + synchronized stride!
-                    const behindX = bin.group.position.x - (dx / dist) * 0.66;
-                    const behindZ = bin.group.position.z - (dz / dist) * 0.66;
+                    const behindX = bin.group.position.x - (dx / dist) * 0.82;
+                    const behindZ = bin.group.position.z - (dz / dist) * 0.82;
                     workers[0].group.position.x = _lerpVal(workers[0].group.position.x, behindX, dt * 14);
                     workers[0].group.position.z = _lerpVal(workers[0].group.position.z, behindZ, dt * 14);
                     workers[0].group.position.y = 0.05;
@@ -185,13 +185,36 @@ function runCollectionSequence(bin) {
             workers[1].group.rotation.y = lerpAngle(workers[1].group.rotation.y, Math.atan2(dxC, dzC), dt * 8);
             setWorkerOperateControlPose(workers[1], phaseT);
 
-            const p = Math.min(1, phaseT / 1.9);
-            const liftP = Math.min(1, p / 0.62);
-            const eased = liftP < 0.5 ? 2 * liftP * liftP : 1 - Math.pow(-2 * liftP + 2, 2) / 2;
+            const p = Math.min(1, phaseT / 2.2);
+            // Step 1: Open the rear hopper mouth FIRST (slide compactor plate UP & swing blade clear!)
+            const mouthOpen = Math.min(1, p / 0.28);
+            const slideBase = state.usingBlenderGarbage && blenderGarbage.slideBasePos ? blenderGarbage.slideBasePos : new THREE.Vector3(0, -0.68, -0.75);
+            if (compactorSlidePlate) {
+                compactorSlidePlate.position.y = slideBase.y + mouthOpen * 0.56;
+                compactorSlidePlate.position.z = slideBase.z + mouthOpen * 0.21;
+            }
+            if (compactorSweepBlade) {
+                compactorSweepBlade.rotation.x = -mouthOpen * 0.88;
+            }
+
+            // Step 2: Lift bin UP vertically to clear the sill, THEN tilt cleanly into the open hopper mouth (ZERO clipping!)
+            const liftRaw = Math.max(0, Math.min(1, (p - 0.14) / 0.48));
+            const eased = liftRaw < 0.5 ? 2 * liftRaw * liftRaw : 1 - Math.pow(-2 * liftRaw + 2, 2) / 2;
+            const vertLift = Math.min(1, liftRaw / 0.42);
+            const tiltAmt = Math.max(0, (liftRaw - 0.22) / 0.78);
+            const tiltEased = tiltAmt < 0.5 ? 2 * tiltAmt * tiltAmt : 1 - Math.pow(-2 * tiltAmt + 2, 2) / 2;
+
+            // Open dumpster lid ALL THE WAY back flat against the rear of the container before/while pouring!
+            const lidOpen = Math.min(1, Math.max(0, (p - 0.04) / 0.30));
+            const lidEased = lidOpen < 0.5 ? 2 * lidOpen * lidOpen : 1 - Math.pow(-2 * lidOpen + 2, 2) / 2;
+
             let shake = 0;
-            if (p > 0.64 && p < 0.94) shake = Math.sin((p - 0.64) * 42) * 0.09;
-            lifterPivot.rotation.x = eased * 2.30 + shake;
-            bin.lidPivot.rotation.x = -eased * 1.95;
+            if (p > 0.66 && p < 0.94) shake = Math.sin((p - 0.66) * 40) * 0.08;
+            if (state.usingBlenderGarbage && blenderGarbage.lifterBasePos) {
+                lifterPivot.position.y = blenderGarbage.lifterBasePos.y + vertLift * 0.46;
+            }
+            lifterPivot.rotation.x = tiltEased * 1.72 + shake; // +98.5 deg over open sill, bottom stays cleanly outside!
+            bin.lidPivot.rotation.x = -0.34 - lidEased * (Math.PI * 0.96 - 0.34); // folds completely flat behind bin (~-173 deg)!
             lifterPistons.forEach(r => { r.scale.y = 0.3 + eased * 1.25; });
 
             if (p > 0.56 && !trashSpawned) {
@@ -207,24 +230,34 @@ function runCollectionSequence(bin) {
                 statusEl.textContent = 'Kızaklı pres ve süpürme bıçağı çöpleri sıkıştırıyor...';
             }
         } else if (phase === 3) {
-            const p = Math.min(1, phaseT / 1.55);
-            lifterPivot.rotation.x = (1 - p) * 2.30;
-            bin.lidPivot.rotation.x = -(1 - p) * 1.95;
-            lifterPistons.forEach(r => { r.scale.y = 0.3 + (1 - p) * 1.25; });
-
-            const sweep = Math.sin(p * Math.PI);
-            if (compactorSlidePlate) {
-                compactorSlidePlate.position.y = -0.68 - sweep * 1.02;
-                compactorSlidePlate.position.z = -0.75 + sweep * 0.32;
+            const p = Math.min(1, phaseT / 1.65);
+            const down = 1 - p;
+            if (state.usingBlenderGarbage && blenderGarbage.lifterBasePos) {
+                lifterPivot.position.y = blenderGarbage.lifterBasePos.y + down * 0.46;
             }
-            if (compactorSweepBlade) compactorSweepBlade.rotation.x = -sweep * 1.05;
+            lifterPivot.rotation.x = down * 1.72;
+            bin.lidPivot.rotation.x = -down * (Math.PI * 0.96);
+            lifterPistons.forEach(r => { r.scale.y = 0.3 + down * 1.25; });
+
+            const slideBase = state.usingBlenderGarbage && blenderGarbage.slideBasePos ? blenderGarbage.slideBasePos : new THREE.Vector3(0, -0.68, -0.75);
+            // Sweep down from open position to crush the poured trash inside the hopper, then reset!
+            const crushPhase = Math.sin(p * Math.PI);
+            if (compactorSlidePlate) {
+                compactorSlidePlate.position.y = slideBase.y + (1 - p) * 0.56 - crushPhase * 0.48;
+                compactorSlidePlate.position.z = slideBase.z + (1 - p) * 0.21 - crushPhase * 0.14;
+            }
+            if (compactorSweepBlade) compactorSweepBlade.rotation.x = -(1 - p) * 0.88 + crushPhase * 0.72;
             if (p > 0.62) clearHopperTrash();
 
             setWorkerWatchPose(workers[0], phaseT, false);
             setWorkerOperateControlPose(workers[1], phaseT);
 
             if (p >= 1) {
-                if (compactorSlidePlate) compactorSlidePlate.position.set(0, -0.68, -0.75);
+                if (state.usingBlenderGarbage && blenderGarbage.lifterBasePos) {
+                    lifterPivot.position.y = blenderGarbage.lifterBasePos.y;
+                }
+                lifterPivot.rotation.x = 0;
+                if (compactorSlidePlate) compactorSlidePlate.position.copy(slideBase);
                 if (compactorSweepBlade) compactorSweepBlade.rotation.x = 0;
                 if (bin.lidPivot) bin.lidPivot.rotation.x = 0;
                 const curW = new THREE.Vector3();
@@ -343,14 +376,16 @@ function spawnDumpTrashChunk() {
     });
 }
 
-function spawnDustPuff(pos) {
+const _sharedDustGeo = new THREE.SphereGeometry(0.32, 7, 6);
+function spawnDustPuff(pos, sizeMult = 1.0, baseOpacity = 0.36) {
     const p = new THREE.Mesh(
-        new THREE.SphereGeometry(0.45, 7, 6),
-        new THREE.MeshBasicMaterial({ color: 0x8c7b6b, transparent: true, opacity: 0.42 })
+        _sharedDustGeo,
+        new THREE.MeshBasicMaterial({ color: 0x9b8e80, transparent: true, opacity: baseOpacity, depthWrite: false })
     );
-    p.position.set(pos.x + (Math.random() - 0.5) * 0.8, pos.y + 0.3, pos.z + (Math.random() - 0.5) * 0.8);
+    p.position.set(pos.x + (Math.random() - 0.5) * 0.55, pos.y + 0.22, pos.z + (Math.random() - 0.5) * 0.55);
+    p.scale.setScalar(sizeMult);
     scene.add(p);
-    dustPuffs.push({ mesh: p, life: 0 });
+    dustPuffs.push({ mesh: p, life: 0, baseSize: sizeMult, baseOpacity });
 }
 
 function updateDumpFallingTrash(dt) {
@@ -384,12 +419,13 @@ function updateParticles(dt) {
     for (let i = dustPuffs.length - 1; i >= 0; i--) {
         const p = dustPuffs[i];
         p.life += dt;
-        p.mesh.position.y += dt * 0.85;
-        const sc = 1 + p.life * 2.2;
+        p.mesh.position.y += dt * 0.72;
+        const sc = (p.baseSize || 1.0) * (1 + p.life * 2.1);
         p.mesh.scale.set(sc, sc, sc);
-        p.mesh.material.opacity = Math.max(0, 0.42 * (1 - p.life / 1.4));
-        if (p.life >= 1.4) {
+        p.mesh.material.opacity = Math.max(0, (p.baseOpacity || 0.38) * (1 - p.life / 1.25));
+        if (p.life >= 1.25) {
             scene.remove(p.mesh);
+            p.mesh.material.dispose();
             dustPuffs.splice(i, 1);
         }
     }

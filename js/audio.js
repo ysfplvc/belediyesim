@@ -21,6 +21,12 @@ class DieselTruckAudio {
         this.exhaustNoise = null;
         this.exhaustFilter = null;
         this.exhaustGain = null;
+        this.roadNoise = null;
+        this.roadGain = null;
+        this.ambientGain = null;
+        this.sweeperNoise = null;
+        this.sweeperGain = null;
+        this.lastLeafMs = 0;
         this.whiteBuffer = null;
         this.brownBuffer = null;
         this.hornNodes = null;
@@ -130,18 +136,57 @@ class DieselTruckAudio {
             this.exhaustFilter.connect(this.exhaustGain);
             this.exhaustGain.connect(this.masterGain);
 
+            // Road / Tire Rolling Hum (scales smoothly with vehicle speed!)
+            this.roadNoise = this.ctx.createBufferSource();
+            this.roadNoise.buffer = this.brownBuffer;
+            this.roadNoise.loop = true;
+            const rFilter = this.ctx.createBiquadFilter();
+            rFilter.type = 'bandpass'; rFilter.frequency.value = 340; rFilter.Q.value = 0.7;
+            this.roadGain = this.ctx.createGain();
+            this.roadGain.gain.value = 0.0;
+            this.roadNoise.connect(rFilter); rFilter.connect(this.roadGain); this.roadGain.connect(this.masterGain);
+
+            // Subtle ambient city wind bed so idle moments feel alive
+            const ambSrc = this.ctx.createBufferSource();
+            ambSrc.buffer = this.brownBuffer; ambSrc.loop = true;
+            const ambF = this.ctx.createBiquadFilter();
+            ambF.type = 'lowpass'; ambF.frequency.value = 180;
+            this.ambientGain = this.ctx.createGain();
+            this.ambientGain.gain.value = 0.032;
+            ambSrc.connect(ambF); ambF.connect(this.ambientGain); this.ambientGain.connect(this.masterGain);
+
+            // Road Sweeper vacuum suction & bristle brushing loop
+            this.sweeperNoise = this.ctx.createBufferSource();
+            this.sweeperNoise.buffer = this.whiteBuffer;
+            this.sweeperNoise.loop = true;
+            const swF = this.ctx.createBiquadFilter();
+            swF.type = 'bandpass'; swF.frequency.value = 620; swF.Q.value = 1.2;
+            this.sweeperGain = this.ctx.createGain();
+            this.sweeperGain.gain.value = 0.0;
+            this.sweeperNoise.connect(swF); swF.connect(this.sweeperGain); this.sweeperGain.connect(this.masterGain);
+
             this.cylOsc1.start();
             this.cylOsc2.start();
             this.subOsc.start();
             this.chugLfo.start();
             this.exhaustNoise.start();
+            this.roadNoise.start();
+            ambSrc.start();
+            this.sweeperNoise.start();
         } catch (e) {}
     }
 
     setMuted(m) {
         this.muted = m;
         if (this.masterGain && this.ctx) {
-            this.masterGain.gain.setTargetAtTime(m ? 0 : 1.0, this.ctx.currentTime, 0.06);
+            this.masterGain.gain.setTargetAtTime(m ? 0 : (this.masterVolume !== undefined ? this.masterVolume : 1.0), this.ctx.currentTime, 0.06);
+        }
+    }
+
+    setMasterVolume(vol) {
+        this.masterVolume = Math.max(0, Math.min(1, vol));
+        if (this.masterGain && this.ctx && !this.muted) {
+            this.masterGain.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.05);
         }
     }
 
@@ -170,11 +215,53 @@ class DieselTruckAudio {
         this.engineGain.gain.setTargetAtTime(0.18 + this.smoothRpm * 0.12 + (throttle ? 0.08 : 0), now, 0.07);
         this.exhaustFilter.frequency.setTargetAtTime(165 + this.smoothRpm * 185, now, 0.07);
         this.exhaustGain.gain.setTargetAtTime(0.12 + this.smoothRpm * 0.14 + (throttle ? 0.10 : 0), now, 0.07);
+        if (this.roadGain) {
+            const roadVol = Math.min(0.18, Math.max(0, (absKmh - 2) / 42) * 0.18);
+            this.roadGain.gain.setTargetAtTime(roadVol, now, 0.08);
+        }
 
         if (this.wasBraking && !braking && absKmh > 1.5) {
             this.playAirBrake();
         }
         this.wasBraking = !!braking;
+    }
+
+    updateSweeperAudio(active, speedMs) {
+        if (!this.ctx || !this.started || !this.sweeperGain || this.muted) return;
+        const target = active ? (0.07 + Math.min(0.08, speedMs * 0.01)) : 0.0;
+        this.sweeperGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+    }
+
+    playBlinkerTick(isOn) {
+        if (!this.ctx || !this.started || this.muted) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(isOn ? 920 : 680, now);
+        osc.frequency.exponentialRampToValueAtTime(180, now + 0.024);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.055, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+        osc.connect(g); g.connect(this.masterGain);
+        osc.start(now); osc.stop(now + 0.032);
+    }
+
+    playLeafSweep() {
+        if (!this.ctx || !this.started || this.muted || !this.whiteBuffer) return;
+        const nowMs = performance.now();
+        if (nowMs - this.lastLeafMs < 90) return;
+        this.lastLeafMs = nowMs;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.whiteBuffer;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'bandpass'; f.frequency.value = 1850; f.Q.value = 1.6;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.11, now + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        src.connect(f); f.connect(g); g.connect(this.masterGain);
+        src.start(now); src.stop(now + 0.10);
     }
 
     playImpact(intensity = 0.6) {

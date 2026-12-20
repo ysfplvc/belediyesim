@@ -5,6 +5,97 @@
  * ============================================================
  */
 
+const blenderHazardState = {
+    garbageMeshes: [],
+    sweeperMeshes: [],
+    garbageLight: null,
+    sweeperLight: null,
+    rearLightPos: new THREE.Vector3(0, 1.35, -4.1),
+    matOff: new THREE.MeshStandardMaterial({ color: 0x5c2f06, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.35 }),
+    matOn: new THREE.MeshStandardMaterial({ color: 0xff8800, emissive: 0xff6a00, emissiveIntensity: 1.55, roughness: 0.25 }),
+    frontGlowMat: new THREE.MeshStandardMaterial({ color: 0xfff3cc, emissive: 0xffe8a8, emissiveIntensity: 1.9, roughness: 0.2 })
+};
+
+function _attachHazardBlinkers(bodyGrp, isSweeper) {
+    const meshes = [];
+    const tilt = isSweeper ? 0 : 0.366; // +21 deg matches garbage truck rear tailgate slope!
+    const lampGeoRear = new THREE.BoxGeometry(0.18, 0.13, 0.06);
+    const lampGeoRearLow = new THREE.BoxGeometry(0.22, 0.12, 0.06);
+    const lampGeoFront = new THREE.BoxGeometry(0.16, 0.15, 0.07);
+
+    // Exact Blender->Three.js exported coords (X, Z, -Y)
+    const placements = isSweeper
+        ? [
+            [-1.00, 2.54, -2.74, lampGeoRear, 0],
+            [ 1.00, 2.54, -2.74, lampGeoRear, 0],
+            [-1.00, 1.05, -2.74, lampGeoRearLow, 0],
+            [ 1.00, 1.05, -2.74, lampGeoRearLow, 0],
+            [-1.04, 0.68,  3.67, lampGeoFront, 0],
+            [ 1.04, 0.68,  3.67, lampGeoFront, 0]
+        ]
+        : [
+            [-1.02, 2.84, -2.99, lampGeoRear, tilt],
+            [ 1.02, 2.84, -2.99, lampGeoRear, tilt],
+            [-1.02, 1.38, -3.56, lampGeoRearLow, 0],
+            [ 1.02, 1.38, -3.56, lampGeoRearLow, 0],
+            [-1.05, 0.72,  3.67, lampGeoFront, 0],
+            [ 1.05, 0.72,  3.67, lampGeoFront, 0]
+        ];
+
+    const targetRear = (!isSweeper && bodyGrp.getObjectByName('Tailgate_Hinge')) || bodyGrp;
+    const rearOffsetY = targetRear !== bodyGrp ? -targetRear.position.y : 0;
+    const rearOffsetZ = targetRear !== bodyGrp ? -targetRear.position.z : 0;
+
+    placements.forEach(([lx, ly, lz, geo, rx]) => {
+        const m = new THREE.Mesh(geo, blenderHazardState.matOff);
+        m.rotation.x = rx;
+        m.name = 'Shared_Hazard_Blinker';
+        if (lz < 0 && targetRear !== bodyGrp) {
+            m.position.set(lx, ly + rearOffsetY, lz + rearOffsetZ);
+            targetRear.add(m);
+        } else {
+            m.position.set(lx, ly, lz);
+            bodyGrp.add(m);
+        }
+        meshes.push(m);
+    });
+
+    // Subtle soft amber blinker pointLight behind the vehicle (always visible=true, intensity toggled!)
+    const hLight = new THREE.PointLight(0xff8c00, 0.0, 15, 2);
+    hLight.position.set(0, 1.9, isSweeper ? -3.4 : -4.1);
+    bodyGrp.add(hLight);
+
+    // Subtle headlight emissive overlay on Blender vehicles so FAR toggle is visually crisp
+    const hlZ = isSweeper ? 3.68 : 3.68;
+    const hlY = isSweeper ? 0.68 : 0.72;
+    const hlGeo = new THREE.BoxGeometry(0.30, 0.14, 0.06);
+    [-0.84, 0.84].forEach(hx => {
+        const lens = new THREE.Mesh(hlGeo, blenderHazardState.frontGlowMat);
+        lens.position.set(hx, hlY, hlZ);
+        lens.name = 'Shared_Headlight_Glow';
+        bodyGrp.add(lens);
+        headlights.push(lens);
+    });
+    return { meshes, light: hLight };
+}
+
+function syncBlenderHeadlightGlow() {
+    blenderHazardState.frontGlowMat.emissiveIntensity = state.lightsOn ? 2.1 : 0.0;
+    blenderHazardState.frontGlowMat.color.setHex(state.lightsOn ? 0xfff3cc : 0x7c8694);
+}
+
+function updateHazardBlinkers(blinkOn) {
+    const activeMat = blinkOn ? blenderHazardState.matOn : blenderHazardState.matOff;
+    blenderHazardState.garbageMeshes.forEach(m => { m.material = activeMat; });
+    blenderHazardState.sweeperMeshes.forEach(m => { m.material = activeMat; });
+    if (blenderHazardState.garbageLight) {
+        blenderHazardState.garbageLight.intensity = (blinkOn && state.activeVehicle === 'garbage') ? 1.25 : 0.0;
+    }
+    if (blenderHazardState.sweeperLight) {
+        blenderHazardState.sweeperLight.intensity = (blinkOn && state.activeVehicle === 'sweeper') ? 1.25 : 0.0;
+    }
+}
+
 const blenderGarbage = {
     loaded: false,
     bodyGroup: null,
@@ -13,6 +104,7 @@ const blenderGarbage = {
     steerPivotFR: null,
     rollingWheels: [],
     slideBasePos: new THREE.Vector3(),
+    lifterBasePos: new THREE.Vector3(),
     beaconMats: [],
     brakeMats: [],
     reverseMats: [],
@@ -59,6 +151,14 @@ function _prepGLBMeshes(root) {
             mats.forEach(m => {
                 if (!m) return;
                 if (m.map) m.map.encoding = THREE.sRGBEncoding;
+                const mn = (m.name || '').toLowerCase();
+                if (mn.includes('tire') || mn.includes('rubber') || mn.includes('bristle') || mn.includes('hose')) {
+                    m.envMapIntensity = 0.35;
+                } else if (mn.includes('chrome') || mn.includes('glass') || mn.includes('alu') || mn.includes('steel')) {
+                    m.envMapIntensity = 1.45;
+                } else {
+                    m.envMapIntensity = 1.05;
+                }
                 m.needsUpdate = true;
             });
         }
@@ -164,9 +264,10 @@ function loadBlenderVehicles() {
             }
             if (glbLifterPivot) {
                 lifterPivot = glbLifterPivot;
-                // Attach binAttachPoint cleanly onto Blender's Lifter_Pivot!
+                blenderGarbage.lifterBasePos = glbLifterPivot.position.clone();
+                // Attach binAttachPoint squarely onto the OUTER comb edge (zero clipping into rear tailgate wall!)
                 if (!binAttachPoint) binAttachPoint = new THREE.Group();
-                binAttachPoint.position.set(0, -0.46, -0.58);
+                binAttachPoint.position.set(0, -0.96, -0.76);
                 binAttachPoint.rotation.set(0, 0, 0);
                 lifterPivot.add(binAttachPoint);
             }
@@ -212,6 +313,12 @@ function loadBlenderVehicles() {
                 keepLightsGrp.add(brakePointLight);
             }
             truckSuspensionGroup.add(keepLightsGrp);
+
+            // Attach dedicated visible hazard blinkers & rear amber PointLight onto Blender garbage body!
+            const hzG = _attachHazardBlinkers(bodyGrp, false);
+            blenderHazardState.garbageMeshes = hzG.meshes;
+            blenderHazardState.garbageLight = hzG.light;
+            syncBlenderHeadlightGlow();
 
             // Hide procedural garbage truck meshes (but keep cockpitInteriorGroup & Shared_Vehicle_Lights!)
             proceduralGarbageRefs.bodyChildren.forEach(c => {
@@ -285,6 +392,10 @@ function loadBlenderVehicles() {
 
             truckSuspensionGroup.add(bodyGrp);
             truckRoot.add(wheelsGrp);
+
+            const hzS = _attachHazardBlinkers(bodyGrp, true);
+            blenderHazardState.sweeperMeshes = hzS.meshes;
+            blenderHazardState.sweeperLight = hzS.light;
 
             applyActiveVehicleVisuals();
             console.log('Blender Yol Süpürme Aracı (assets/sweeper/road_sweeper.glb) başarıyla yüklendi.');
@@ -404,19 +515,23 @@ function applyActiveVehicleVisuals() {
         if (w && w.group) w.group.visible = isGarbage;
     });
 
-    // Update HUD Vehicle Switcher label
+    // Update HUD Vehicle Switcher label & speedometer badge
     const iconEl = document.getElementById('veh-icon');
     const labelEl = document.getElementById('veh-label');
+    const speedoBadge = document.getElementById('speedo-veh-badge');
     if (iconEl && labelEl) {
         if (isGarbage) {
             iconEl.textContent = '🚛';
             labelEl.textContent = 'Çöp Kamyonu';
-            labelEl.className = 'text-emerald-300';
+            labelEl.className = 'hidden md:inline text-emerald-300';
         } else {
             iconEl.textContent = '🧹';
             labelEl.textContent = 'Yol Süpürme';
-            labelEl.className = 'text-sky-300';
+            labelEl.className = 'hidden md:inline text-sky-300';
         }
+    }
+    if (speedoBadge) {
+        speedoBadge.textContent = isGarbage ? 'BELEDİYE' : 'SÜPÜRME';
     }
 
     if (typeof updateMissionUI === 'function') updateMissionUI();
@@ -435,6 +550,7 @@ function switchVehicle() {
     }
     audio.playAirBrake();
     applyActiveVehicleVisuals();
+    if (typeof updateDockUI === 'function') updateDockUI();
 }
 
 function toggleSweeperMode() {
@@ -444,6 +560,7 @@ function toggleSweeperMode() {
     if (state.sweeperActive) state.sweeperDumping = false;
     audio.playHydraulic(0.5, 130, 195);
     updateMissionUI();
+    if (typeof updateDockUI === 'function') updateDockUI();
 }
 
 function toggleSweeperDump() {
@@ -459,11 +576,15 @@ function toggleSweeperDump() {
     }
     audio.playHydraulic(0.9, 105, 165);
     updateMissionUI();
+    if (typeof updateDockUI === 'function') updateDockUI();
 }
 
 function updateBlenderVehicles(dt, elapsed) {
-    // 1. Pulse amber beacon emissive on Blender models
-    const pulse = state.lightsOn ? (0.8 + 1.4 * Math.max(0, Math.sin(elapsed * 9.0))) : 0.0;
+    // 1. Pulse amber beacon emissive on Blender models (controlled independently by state.beaconOn!)
+    const pulse = state.beaconOn ? (0.85 + 1.85 * Math.max(0, Math.sin(elapsed * 9.0))) : 0.0;
+    if (beaconPointLight) {
+        beaconPointLight.intensity = state.beaconOn ? (0.75 + 1.15 * Math.max(0, Math.sin(elapsed * 9.0))) : 0.0;
+    }
     if (blenderGarbage.loaded && state.activeVehicle === 'garbage') {
         blenderGarbage.beaconMats.forEach(m => {
             if (m.emissiveIntensity !== undefined) m.emissiveIntensity = pulse;
@@ -512,8 +633,12 @@ function updateBlenderVehicles(dt, elapsed) {
                 spawnDustPuff(mistPos);
             }
             const pct = Math.round(state.sweeperCargo);
-            document.getElementById('cargo-pct').textContent = pct + '%';
-            document.getElementById('cargo-bar').style.width = pct + '%';
+            const cp = document.getElementById('cargo-pct');
+            const cb = document.getElementById('cargo-bar');
+            const tc = document.getElementById('tele-cargo');
+            if (cp) cp.textContent = pct + '%';
+            if (cb) cb.style.width = pct + '%';
+            if (tc) tc.textContent = '%' + pct;
         }
     }
 

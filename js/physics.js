@@ -177,7 +177,7 @@ function updateLandfillGate(dt, elapsed) {
 function spawnExhaustPuff() {
     const p = new THREE.Mesh(
         new THREE.SphereGeometry(0.14, 6, 5),
-        new THREE.MeshBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.30 })
+        new THREE.MeshBasicMaterial({ color: input.gas ? 0x4b5563 : 0x7c8794, transparent: true, opacity: input.gas ? 0.34 : 0.18 })
     );
     const exPos = new THREE.Vector3(-1.05, 0.52, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), vehicle.heading).add(vehicle.pos);
     p.position.copy(exPos);
@@ -185,34 +185,63 @@ function spawnExhaustPuff() {
     exhaustPuffs.push({ mesh: p, life: 0 });
 }
 
+function spawnWheelDust() {
+    if (typeof spawnDustPuff !== 'function') return;
+    const fwd = new THREE.Vector3(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
+    const right = new THREE.Vector3(Math.cos(vehicle.heading), 0, -Math.sin(vehicle.heading));
+    [-1.0, 1.0].forEach(side => {
+        const wPos = vehicle.pos.clone()
+            .addScaledVector(fwd, -1.65)
+            .addScaledVector(right, side)
+            .add(new THREE.Vector3(0, 0.12, 0));
+        spawnDustPuff(wPos, 0.52, 0.16);
+    });
+}
+
 let lastExhaustMs = 0;
 function updateVehiclePhysics(dt, elapsed) {
     if (state.isAnimating) {
-        vehicle.speed *= 0.85;
-        audio.updateEngine(0, false, false);
+        vehicle.speed *= 0.78;
+        if (Math.abs(vehicle.speed) < 0.2) vehicle.speed = 0;
+        const animKmh = Math.round(Math.abs(vehicle.speed) * 3.6);
+        audio.updateEngine(animKmh, false, false);
+        if (typeof updateSpeedometer === 'function') updateSpeedometer(animKmh, 0.08);
         return;
     }
 
     const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-    const maxSteer = 0.54;
+    const maxSteer = 0.54 * (state.steerSensitivity || 1.0);
     const speedFactor = 1 / (1 + Math.abs(vehicle.speed) * 0.045);
     vehicle.steerAngle += (targetSteer * maxSteer * speedFactor - vehicle.steerAngle) * Math.min(1, dt * 8.5);
 
-    // STRICT D / R ONLY: Brake NEVER auto-reverses! It only slows to 0 km/s.
+    // SIMPLE AUTOMATIC D / R DRIVING:
+    // W/↑ drives forward (auto-D); S/↓ brakes when moving forward and auto-reverses (R) once stopped.
     let accel = 0;
-    if (input.gas) {
-        if (vehicle.gear === 'D') accel = 6.2;
-        else if (vehicle.gear === 'R') accel = -4.2;
-    }
-    if (input.brake) {
+    if (input.gas && !input.brake) {
+        if (vehicle.speed < -0.35) {
+            accel = 14.5;
+        } else {
+            if (vehicle.gear !== 'D') {
+                vehicle.gear = 'D';
+                if (Math.abs(vehicle.speed) < 0.25) audio.playGearShift();
+            }
+            accel = 6.2;
+        }
+    } else if (input.brake && !input.gas) {
+        if (vehicle.speed > 0.35) {
+            accel = -14.5;
+        } else {
+            if (vehicle.gear !== 'R') {
+                vehicle.gear = 'R';
+                if (Math.abs(vehicle.speed) < 0.25) audio.playGearShift();
+            }
+            accel = -4.2;
+        }
+    } else if (input.gas && input.brake) {
         if (Math.abs(vehicle.speed) > 0.25) accel = -Math.sign(vehicle.speed) * 14.5;
         else vehicle.speed = 0;
     }
     vehicle.speed += accel * dt;
-    if (input.brake && Math.abs(vehicle.speed) < 0.22) vehicle.speed = 0;
-
-    if (vehicle.gear === 'D' && vehicle.speed < 0 && !input.brake) vehicle.speed *= Math.max(0, 1 - dt * 5);
-    if (vehicle.gear === 'R' && vehicle.speed > 0 && !input.brake) vehicle.speed *= Math.max(0, 1 - dt * 5);
 
     if (!input.gas && !input.brake) {
         vehicle.speed *= Math.max(0, 1 - dt * 1.35);
@@ -238,6 +267,27 @@ function updateVehiclePhysics(dt, elapsed) {
     vehicle.joltRoll *= Math.max(0, 1 - dt * 8);
     vehicle.joltPitch *= Math.max(0, 1 - dt * 8);
 
+    // Smooth climbable sidewalk curbs (road y=0.03 -> sidewalk slab y=0.24)
+    const blockCenters = [-72, -24, 24, 72];
+    let targetGroundY = 0.032;
+    for (let bi = 0; bi < 4; bi++) {
+        if (Math.abs(vehicle.pos.x - blockCenters[bi]) <= 18.1) {
+            for (let bj = 0; bj < 4; bj++) {
+                if (Math.abs(vehicle.pos.z - blockCenters[bj]) <= 18.1) {
+                    targetGroundY = 0.24;
+                    break;
+                }
+            }
+        }
+    }
+    const prevGroundY = updateVehiclePhysics._lastGroundY !== undefined ? updateVehiclePhysics._lastGroundY : targetGroundY;
+    if (Math.abs(targetGroundY - prevGroundY) > 0.12 && state.curbBumpEnabled !== false && Math.abs(vehicle.speed) > 0.5) {
+        vehicle.joltPitch += (targetGroundY > prevGroundY ? -0.022 : 0.018) * Math.min(1.2, Math.abs(vehicle.speed) / 4.5);
+        if (typeof audio.playImpact === 'function') audio.playImpact(0.28);
+    }
+    updateVehiclePhysics._lastGroundY = targetGroundY;
+    vehicle.pos.y += (targetGroundY - vehicle.pos.y) * Math.min(1, dt * 14);
+
     const targetRoll = -vehicle.steerAngle * Math.min(1, Math.abs(vehicle.speed) / 9) * 0.06;
     const targetPitch = -accel * 0.0035;
     vehicle.roll += (targetRoll - vehicle.roll) * Math.min(1, dt * 7);
@@ -261,12 +311,17 @@ function updateVehiclePhysics(dt, elapsed) {
     workers.forEach(w => setWorkerRidePose(w, elapsed));
 
     const nowMs = performance.now();
-    if (input.gas && nowMs - lastExhaustMs > 240) {
+    if (input.gas && nowMs - lastExhaustMs > 220) {
         lastExhaustMs = nowMs;
         spawnExhaustPuff();
     }
+    // Subtle rear-tire dust/spray plumes at higher speed
+    if (Math.abs(vehicle.speed) > 5.0 && nowMs - (updateVehiclePhysics._lastDust || 0) > 260) {
+        updateVehiclePhysics._lastDust = nowMs;
+        spawnWheelDust();
+    }
 
-    const braking = !!input.brake;
+    const braking = (input.brake && vehicle.speed > 0.25) || (input.gas && vehicle.speed < -0.25) || (input.gas && input.brake);
     brakeLights.forEach(l => l.material.color.setHex(braking ? 0xff2b2b : 0x7f1d1d));
     if (brakePointLight) brakePointLight.intensity = braking ? 1.8 : 0.0;
     const reversing = vehicle.gear === 'R' && vehicle.speed < -0.05;
@@ -277,5 +332,9 @@ function updateVehiclePhysics(dt, elapsed) {
     const rpmNorm = Math.min(1, (kmh % 14) / 14 * 0.72 + (input.gas ? 0.28 : 0.08));
     audio.updateEngine(kmh, input.gas, braking);
     updateDashboardTexture(kmh, rpmNorm, vehicle.gear, state.lightsOn);
-    document.getElementById('speed-display').textContent = kmh;
+    if (typeof updateSpeedometer === 'function') updateSpeedometer(kmh, rpmNorm);
+    else {
+        const sd = document.getElementById('speed-display');
+        if (sd) sd.textContent = kmh;
+    }
 }

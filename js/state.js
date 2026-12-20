@@ -4,11 +4,12 @@
  * ============================================================
  */
 let scene, camera, renderer, sunLight;
+let composer = null, bloomPass = null, pmremGenerator = null, currentEnvRT = null;
 let clouds = [];
 let truckMats = {};
 
 // Named Modular Truck Hierarchy References
-let truckRoot, truckSuspensionGroup;
+let truckRoot, truckSuspensionGroup, contactShadowMesh;
 let chassisBody, cabBody, compactorBody, trashInsideVolume, ejectorPlate, packedTrashMesh;
 let steeringWheel = null;
 let tailgateHinge, tailgateBody, compactorSlidePlate, compactorSweepBlade;
@@ -22,7 +23,8 @@ let brakeLights = [], reverseLights = [], hazardLights = [];
 
 // World Dynamic Lists
 let workers = [], bins = [], activeTrashItems = [], dumpFallingItems = [], dumpPermanentItems = [];
-let dustPuffs = [], exhaustPuffs = [];
+let dustPuffs = [], exhaustPuffs = [], roadLitterItems = [];
+let roadMatRef = null, roadLitterLeafIM = null, roadLitterTrashIM = null;
 let trafficVehicles = [], pedestrians = [];
 let streetLampLights = [], streetLampBulbMats = [], nightWindowMats = [];
 
@@ -59,8 +61,8 @@ const gateObj = {
     collider: null
 };
 
-// Strictly 2 driving cameras: 0 = Dış (Uzak), 1 = İç (Kokpit)
-const CAMERA_MODES = ['Dış', 'İç'];
+// 4 clean cameras: 0 = Dış (Sinematik alçak), 1 = Geniş (Uzak), 2 = Yüksek (Kuşbakışı), 3 = İç (Geniş Kokpit)
+const CAMERA_MODES = ['Dış', 'Geniş', 'Yüksek', 'İç'];
 
 const state = {
     collectedCount: 0,
@@ -70,21 +72,32 @@ const state = {
     animType: null,
     lightsOn: true,
     hazardsOn: false,
-    cameraMode: 0,     // Default: Dış (Uzak)
+    beaconOn: true,
+    cameraMode: 0,     // Default: Dış (Sinematik alçak)
     prevCameraMode: 0, // Restored after action camera ends
     timeOfDay: 0,      // 0: Gündüz, 1: Akşamüstü, 2: Gece
     trafficEnabled: true,
+    touchControlsVisible: false, // Hidden by default on PC!
     shiftDone: false,
+    shiftStarted: false,
+    shiftTimer: 0,
     activeVehicle: 'garbage', // 'garbage' | 'sweeper'
     usingBlenderGarbage: false,
     sweeperLoaded: false,
     sweeperActive: false,
     sweeperDumping: false,
-    sweeperCargo: 0
+    sweeperCargo: 0,
+    sweptCount: 0,
+    // User Settings (synced with Settings Modal & localStorage)
+    maxSpeedKmh: 44,
+    steerSensitivity: 1.0,
+    masterVolume: 1.0,
+    baseFov: 62,
+    curbBumpEnabled: true
 };
 
 const vehicle = {
-    pos: new THREE.Vector3(0, 0, 28),
+    pos: new THREE.Vector3(3.1, 0, 28),
     heading: Math.PI, // Facing North (-Z)
     speed: 0,
     steerAngle: 0,

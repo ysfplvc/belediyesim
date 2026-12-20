@@ -1,19 +1,28 @@
 /**
  * ============================================================
- * 10. PROXIMITY CHECK, 2 CAMERAS (DIŞ / KOKPİT) +
- *     FIXED DIAGONAL ACTION CAMERA & 4x DYNAMIC MINI-MAP
+ * 10. CINEMATIC CAMERAS (DIŞ / GENİŞ / KOKPİT),
+ *     3D WAYPOINT MARKER, COMPASS, ANALOG DIAL & RADAR MAP
  * ============================================================
  */
 let nearbyBin = null;
 let inDumpZone = false;
 let actionCamPos = null;
 let actionCamLook = null;
+let _lastCameraMode = -1;
+let _wasAnimating = false;
+let _smoothCamScale = 1.0;
+let _wpVec = new THREE.Vector3();
+let _speedoTicksBuilt = false;
+let _compassBuilt = false;
 
 function checkInteractions() {
     if (state.isAnimating) return;
     const btn = document.getElementById('btn-action');
     const icon = document.getElementById('action-icon');
     const text = document.getElementById('action-text');
+    const dockAct = document.getElementById('dock-action');
+    const dockActIcon = document.getElementById('dock-action-icon');
+    const dockActLabel = document.getElementById('dock-action-label');
 
     if (state.activeVehicle === 'sweeper') {
         nearbyBin = null;
@@ -22,11 +31,19 @@ function checkInteractions() {
         if (inDumpZone && stopped) {
             icon.textContent = '🚛';
             text.textContent = state.sweeperDumping ? 'DAMPERİ KAPAT (E)' : 'DAMPERİ BOŞALT (E)';
+            if (dockActIcon) dockActIcon.textContent = '🚛';
+            if (dockActLabel) dockActLabel.textContent = 'BOŞALT';
         } else {
             icon.textContent = state.sweeperActive ? '🛑' : '🧹';
             text.textContent = state.sweeperActive ? 'SÜPÜRMEYİ DURDUR (E)' : 'SÜPÜRMEYİ BAŞLAT (E)';
+            if (dockActIcon) dockActIcon.textContent = '🧹';
+            if (dockActLabel) dockActLabel.textContent = state.sweeperActive ? 'DURDUR' : 'SÜPÜR';
         }
         btn.classList.remove('hidden');
+        if (dockAct) {
+            dockAct.classList.toggle('active-sky', !!state.sweeperActive);
+            dockAct.classList.toggle('active-amber', inDumpZone && stopped);
+        }
         return;
     }
 
@@ -46,16 +63,24 @@ function checkInteractions() {
     inDumpZone = vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18.0 && state.cargoCount > 0;
     const stopped = Math.abs(vehicle.speed) < 1.3;
 
+    if (dockActIcon) dockActIcon.textContent = inDumpZone ? '🚛' : '🗑️';
+    if (dockActLabel) dockActLabel.textContent = inDumpZone ? 'BOŞALT' : 'TOPLA';
+
     if (nearbyBin && stopped) {
         icon.textContent = '🗑️';
         text.textContent = 'ÇÖPÜ TOPLA (E)';
         btn.classList.remove('hidden');
+        if (dockAct) dockAct.classList.add('active-green');
     } else if (inDumpZone && stopped) {
         icon.textContent = '🚛';
         text.textContent = 'ÇÖPÜ BOŞALT (E)';
         btn.classList.remove('hidden');
+        if (dockAct) dockAct.classList.add('active-amber');
     } else {
         btn.classList.add('hidden');
+        if (dockAct) {
+            dockAct.classList.remove('active-green', 'active-amber', 'active-sky');
+        }
     }
 }
 
@@ -71,42 +96,217 @@ function triggerContextAction() {
     else if (inDumpZone) runDumpSequence();
 }
 
-function updateMissionUI() {
-    const status = document.getElementById('status-msg');
-    if (state.activeVehicle === 'sweeper') {
-        const pct = Math.round(state.sweeperCargo);
-        document.getElementById('cargo-pct').textContent = pct + '%';
-        document.getElementById('cargo-bar').style.width = pct + '%';
-        if (state.sweeperDumping) {
-            status.textContent = 'Vakumlu hazne damperi açık. Kapatmak için F tuşuna basın.';
-        } else if (state.sweeperActive) {
-            status.textContent = 'Fırçalar ve vakum aktif! Caddelerde sürerek yolları süpürün (F: Damper).';
-        } else {
-            status.textContent = 'Yol Süpürme Aracı aktif. Fırçalar için E, damper için F tuşuna basın.';
-        }
-        return;
-    }
-    document.getElementById('bins-counter').textContent = state.collectedCount + ' / ' + state.totalBins;
-    const pct = Math.min(100, Math.round((state.cargoCount / state.totalBins) * 100));
-    document.getElementById('cargo-pct').textContent = pct + '%';
-    document.getElementById('cargo-bar').style.width = pct + '%';
-    if (state.collectedCount >= state.totalBins && state.cargoCount > 0) {
-        status.textContent = 'Tüm konteynerler toplandı! Doğu kapısından Atık Depolama Sahası\'na girip boşaltın.';
-    } else if (state.collectedCount >= state.totalBins && state.cargoCount === 0) {
-        status.textContent = 'Vardiya tamamlandı! Şehir tertemiz.';
-    } else {
-        status.textContent = 'Yeşil işaretli dolu konteynerlere yanaşıp durun.';
+function buildMissionSegments() {
+    const wrap = document.getElementById('mission-segments');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    for (let i = 0; i < state.totalBins; i++) {
+        const seg = document.createElement('div');
+        const done = i < state.collectedCount;
+        seg.className = done
+            ? 'h-1.5 flex-1 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.65)]'
+            : 'h-1.5 flex-1 rounded-full bg-slate-200/25';
+        wrap.appendChild(seg);
     }
 }
 
-function updateCamera(dt) {
+function updateMissionUI() {
+    const status = document.getElementById('status-msg');
+    const lbl = document.getElementById('mission-label');
+    const teleCargo = document.getElementById('tele-cargo');
+    const pctEl = document.getElementById('cargo-pct');
+    const barEl = document.getElementById('cargo-bar');
+
+    if (state.activeVehicle === 'sweeper') {
+        const pct = Math.round(state.sweeperCargo);
+        const totalL = (typeof roadLitterItems !== 'undefined') ? roadLitterItems.length : 0;
+        const sweptL = (typeof state.sweptCount === 'number') ? state.sweptCount : 0;
+        if (lbl) lbl.textContent = 'CADDE SÜPÜRME';
+        const counter = document.getElementById('bins-counter');
+        if (counter && totalL > 0) counter.textContent = sweptL + ' / ' + totalL;
+        if (pctEl) pctEl.textContent = pct + '%';
+        if (barEl) barEl.style.width = pct + '%';
+        if (teleCargo) teleCargo.textContent = '%' + pct;
+        if (status) {
+            if (state.sweeperDumping) status.textContent = 'Vakumlu hazne açık. Kapatmak için F tuşuna basın.';
+            else if (state.sweeperActive) status.textContent = 'Fırçalar aktif! Kenardaki yaprak ve çöpleri süpürün (F: Damper).';
+            else status.textContent = 'Yol Süpürme Aracı hazır. Fırçalar: E • Damper: F';
+        }
+        buildMissionSegments();
+        return;
+    }
+
+    if (lbl) lbl.textContent = 'KONTEYNER';
+    const counter = document.getElementById('bins-counter');
+    if (counter) counter.textContent = state.collectedCount + ' / ' + state.totalBins;
+    const pct = Math.min(100, Math.round((state.cargoCount / state.totalBins) * 100));
+    if (pctEl) pctEl.textContent = pct + '%';
+    if (barEl) barEl.style.width = pct + '%';
+    if (teleCargo) teleCargo.textContent = '%' + pct;
+    if (status) {
+        if (state.collectedCount >= state.totalBins && state.cargoCount > 0) {
+            status.textContent = 'Tüm konteynerler dolu! Doğu kapısından Atık Depolama Sahası\'na gidin.';
+        } else if (state.collectedCount >= state.totalBins && state.cargoCount === 0) {
+            status.textContent = 'Vardiya tamamlandı! Şehir tertemiz.';
+        } else {
+            status.textContent = 'Sarı işaretçiyi takip edip konteynere yanaşın.';
+        }
+    }
+    buildMissionSegments();
+}
+
+function getActiveWaypoint() {
+    if (state.activeVehicle === 'sweeper') {
+        if (state.sweeperCargo >= 80) {
+            return { pos: DUMP_BAY_CENTER, isLandfill: true, icon: '🏭' };
+        }
+        return null;
+    }
+    let nearest = null;
+    let bestD = Infinity;
+    for (let i = 0; i < bins.length; i++) {
+        const b = bins[i];
+        if (b.state !== 'full') continue;
+        const d = vehicle.pos.distanceTo(b.homePos);
+        if (d < bestD) { bestD = d; nearest = b; }
+    }
+    if (nearest) return { pos: nearest.homePos, isLandfill: false, icon: '🗑️' };
+    if (state.cargoCount > 0) return { pos: DUMP_BAY_CENTER, isLandfill: true, icon: '🏭' };
+    return null;
+}
+
+function updateWaypointMarker() {
+    const el = document.getElementById('waypoint-marker');
+    if (!el || !camera) return;
+    if (state.isAnimating) { el.classList.add('hidden'); return; }
+
+    const wp = getActiveWaypoint();
+    if (!wp) { el.classList.add('hidden'); return; }
+
+    const dist = Math.round(vehicle.pos.distanceTo(wp.pos));
+    _wpVec.set(wp.pos.x, wp.isLandfill ? 7.4 : 4.2, wp.pos.z);
+    _wpVec.project(camera);
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    let sx = (_wpVec.x * 0.5 + 0.5) * w;
+    let sy = (-_wpVec.y * 0.5 + 0.5) * h;
+
+    // Behind camera -> pin cleanly to bottom-left/right edge indicator
+    if (_wpVec.z > 1.0) {
+        sx = _wpVec.x > 0 ? 52 : w - 52;
+        sy = h * 0.42;
+    }
+    sx = Math.max(46, Math.min(w - 46, sx));
+    sy = Math.max(96, Math.min(h - 150, sy));
+
+    el.classList.remove('hidden');
+    el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
+
+    const diamond = document.getElementById('wp-diamond');
+    const iconEl = document.getElementById('wp-icon');
+    const distEl = document.getElementById('wp-dist');
+    if (diamond) diamond.className = wp.isLandfill ? 'wp-diamond wp-landfill' : 'wp-diamond';
+    if (iconEl) iconEl.textContent = wp.icon;
+    if (distEl) distEl.textContent = dist + ' m';
+}
+
+function buildCompassStrip() {
+    const strip = document.getElementById('compass-strip');
+    if (!strip || _compassBuilt) return;
+    _compassBuilt = true;
+    const labels = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'];
+    // Render 3 full 360° cycles for seamless horizontal wrapping (6 px per degree!)
+    let html = '';
+    for (let rep = 0; rep < 3; rep++) {
+        for (let deg = 0; deg < 360; deg += 15) {
+            const idx = deg / 45;
+            const isCard = deg % 45 === 0;
+            html += `<span style="display:inline-block;width:90px;text-align:center;" class="${isCard ? 'text-white font-extrabold' : 'text-slate-400/60 text-[9px]'}">${isCard ? labels[idx] : '|'}</span>`;
+        }
+    }
+    strip.innerHTML = html;
+}
+
+function updateCompass() {
+    buildCompassStrip();
+    const strip = document.getElementById('compass-strip');
+    if (!strip) return;
+    // vehicle.heading = Math.PI faces North (-Z) -> map heading to compass degrees [0..360)
+    let deg = ((-vehicle.heading + Math.PI) * 180 / Math.PI) % 360;
+    if (deg < 0) deg += 360;
+    // 15 deg per 90px span = 6px per degree; center of wrap (240px wide) is 120px
+    const pxOffset = (deg + 360) * 6 - 120 + 45;
+    strip.style.transform = `translateX(${-pxOffset}px)`;
+
+    // Update shift timer cleanly
+    const tEl = document.getElementById('shift-timer');
+    if (tEl) {
+        const mins = Math.floor(state.shiftTimer / 60);
+        const secs = Math.floor(state.shiftTimer % 60);
+        tEl.textContent = String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+    }
+}
+
+function buildSpeedoTicks() {
+    const g = document.getElementById('speedo-ticks');
+    if (!g || _speedoTicksBuilt) return;
+    _speedoTicksBuilt = true;
+    let s = '';
+    for (let i = 0; i <= 12; i++) {
+        const ang = (-128 + (i / 12) * 256) * Math.PI / 180;
+        const isMajor = i % 2 === 0;
+        const r1 = isMajor ? 52 : 56;
+        const r2 = 62;
+        const x1 = 80 + Math.sin(ang) * r1;
+        const y1 = 80 - Math.cos(ang) * r1;
+        const x2 = 80 + Math.sin(ang) * r2;
+        const y2 = 80 - Math.cos(ang) * r2;
+        const col = i >= 10 ? '#ef4444' : (isMajor ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.35)');
+        s += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-width="${isMajor ? 2.4 : 1.4}" stroke-linecap="round"/>`;
+    }
+    g.innerHTML = s;
+}
+
+function updateSpeedometer(kmh, rpmNorm) {
+    buildSpeedoTicks();
+    const maxDial = 55;
+    const frac = Math.max(0, Math.min(1, kmh / maxDial));
+
+    const speedEl = document.getElementById('speed-display');
+    if (speedEl) speedEl.textContent = kmh;
+
+    const needle = document.getElementById('speedo-needle');
+    if (needle) {
+        const deg = -128 + frac * 256;
+        needle.setAttribute('transform', `rotate(${deg.toFixed(1)} 80 80)`);
+    }
+
+    const arc = document.getElementById('speedo-arc');
+    if (arc) {
+        const totalLen = 286;
+        arc.setAttribute('stroke-dashoffset', (totalLen * (1 - frac)).toFixed(1));
+        arc.setAttribute('stroke', vehicle.gear === 'R' ? '#f59e0b' : (frac > 0.8 ? '#ef4444' : '#22c55e'));
+    }
+
+    const gearPill = document.getElementById('speedo-gear-pill');
+    if (gearPill) {
+        gearPill.textContent = vehicle.gear;
+        gearPill.className = vehicle.gear === 'D'
+            ? 'px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/70 text-[10px] font-black mono text-emerald-300 leading-none'
+            : 'px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/70 text-[10px] font-black mono text-amber-300 leading-none';
+    }
+}
+
+function updateCamera(dt, elapsed = 0) {
     const forward = new THREE.Vector3(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
     const right = new THREE.Vector3(Math.cos(vehicle.heading), 0, -Math.sin(vehicle.heading));
     const targetPos = new THREE.Vector3();
     const lookAtPos = new THREE.Vector3();
+    const speedFrac = Math.min(1, Math.abs(vehicle.speed) / 12.0);
 
     // Toggle external cab vs dedicated wide-angle cockpit interior cleanly on BOTH Blender & procedural vehicles
-    const setCockpitVisibility = (inCockpit) => {
+    const setCockpitVisibility = (inCockpit, targetFov) => {
         if (cockpitInteriorGroup) cockpitInteriorGroup.visible = inCockpit;
         if (blenderGarbage && blenderGarbage.loaded && blenderGarbage.bodyGroup) {
             const gCab = blenderGarbage.bodyGroup.getObjectByName('Cab_Body');
@@ -121,22 +321,22 @@ function updateCamera(dt) {
         if (outerCab) outerCab.visible = !inCockpit;
         if (wsGasket) wsGasket.visible = !inCockpit;
 
-        const targetFov = inCockpit ? 76 : 56;
-        if (Math.abs(camera.fov - targetFov) > 0.2) {
-            camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 10);
+        if (Math.abs(camera.fov - targetFov) > 0.15) {
+            camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
             camera.updateProjectionMatrix();
         }
     };
 
     if (state.isAnimating) {
-        setCockpitVisibility(false);
+        _wasAnimating = true;
+        setCockpitVisibility(false, 54);
         if (!actionCamPos) {
             const sideSign = state.animType === 'dump' ? -1 : 1;
-            const dist = state.animType === 'dump' ? 14.5 : 11.2;
+            const dist = state.animType === 'dump' ? 14.5 : 10.6;
             actionCamPos = vehicle.pos.clone()
                 .addScaledVector(forward, -dist * 0.68)
                 .addScaledVector(right, sideSign * dist * 0.56)
-                .add(new THREE.Vector3(0, 4.8, 0));
+                .add(new THREE.Vector3(0, 4.1, 0));
             actionCamLook = vehicle.pos.clone()
                 .addScaledVector(forward, -2.5)
                 .add(new THREE.Vector3(0, 1.65, 0));
@@ -149,41 +349,81 @@ function updateCamera(dt) {
         actionCamLook = null;
     }
 
-    if (state.cameraMode === 1) {
-        // Sleek Wide-Angle Cockpit View (76° FOV): open road ahead, full steering wheel & angled gauges above HUD!
-        setCockpitVisibility(true);
-        const eyeLocal = new THREE.Vector3(0.54, 2.54, 2.24);
-        const lookLocal = new THREE.Vector3(0.46, 2.16, 13.0);
-        if (truckSuspensionGroup) {
-            truckSuspensionGroup.updateMatrixWorld();
+    const modeChanged = (_lastCameraMode !== state.cameraMode) || _wasAnimating;
+    _lastCameraMode = state.cameraMode;
+    _wasAnimating = false;
+
+    if (state.cameraMode === 3) {
+        // Mode 3: Edge-to-Edge Whitepass-Style Panoramic Cockpit (74° FOV, wide clean windshield!)
+        setCockpitVisibility(true, 74 + speedFrac * 2.0);
+        if (modeChanged) {
+            camera.fov = 74;
+            camera.updateProjectionMatrix();
+        }
+        const eyeLocal = new THREE.Vector3(0.0, 2.48, 2.16);
+        const lookLocal = new THREE.Vector3(0.0, 2.18, 14.0);
+        if (truckRoot && truckSuspensionGroup) {
+            truckRoot.updateMatrixWorld(true);
             eyeLocal.applyMatrix4(truckSuspensionGroup.matrixWorld);
             lookLocal.applyMatrix4(truckSuspensionGroup.matrixWorld);
         }
         camera.position.copy(eyeLocal);
+        camera.up.set(0, 1, 0);
         camera.lookAt(lookLocal);
         return;
+    }
+
+    // Exterior Camera Modes:
+    // 0: Dış (alçak sinematik) | 1: Geniş (uzak geniş açı) | 2: Yüksek (yukarıdan panoramik şehir bakışı)
+    const userFov = state.baseFov || 62;
+    let backDist, camHeight, baseFov, lookAhead, lookY;
+    if (state.cameraMode === 2) {
+        backDist = 21.5; camHeight = 15.8; baseFov = userFov + 4; lookAhead = 3.5; lookY = 1.0;
+    } else if (state.cameraMode === 1) {
+        backDist = 14.2; camHeight = 4.95; baseFov = userFov + 8; lookAhead = 4.8; lookY = 1.9;
     } else {
-        setCockpitVisibility(false);
+        backDist = 10.2; camHeight = 3.35; baseFov = userFov; lookAhead = 6.2; lookY = 2.05;
+    }
+    setCockpitVisibility(false, baseFov + speedFrac * 4.0);
+    if (modeChanged) {
+        camera.fov = baseFov;
+        camera.updateProjectionMatrix();
+        _smoothCamScale = 1.0;
     }
 
-    // Outside Comfortable Far Chase Camera (Mode 0) with Ray-Clipping Protection
-    targetPos.copy(vehicle.pos).addScaledVector(forward, -15.2).add(new THREE.Vector3(0, 7.6, 0));
-    lookAtPos.copy(vehicle.pos).addScaledVector(forward, 3.2).add(new THREE.Vector3(0, 1.8, 0));
+    const roadBob = state.cameraMode === 2 ? 0 : Math.sin(elapsed * 11.5) * 0.016 * speedFrac;
+    const rawTarget = vehicle.pos.clone()
+        .addScaledVector(forward, -backDist)
+        .add(new THREE.Vector3(0, camHeight + roadBob, 0));
+    lookAtPos.copy(vehicle.pos)
+        .addScaledVector(forward, lookAhead)
+        .add(new THREE.Vector3(0, lookY, 0));
 
-    let bestT = 1.0;
-    for (let i = 0; i < worldColliders.length; i++) {
-        const c = worldColliders[i];
-        if (!c.active || !c.tall || c.type !== 'aabb') continue;
-        const tHit = raySegmentHitsAABB(lookAtPos, targetPos, c);
-        if (tHit !== null && tHit < bestT) bestT = tHit;
+    // Smooth Ray-Clipping Protection (scales distance AND height proportionally -> NEVER snaps straight overhead!)
+    let targetScale = 1.0;
+    if (state.cameraMode !== 2) {
+        const originCheck = vehicle.pos.clone().add(new THREE.Vector3(0, 2.2, 0));
+        for (let i = 0; i < worldColliders.length; i++) {
+            const c = worldColliders[i];
+            if (!c.active || !c.tall || c.type !== 'aabb') continue;
+            const tHit = raySegmentHitsAABB(originCheck, rawTarget, c);
+            if (tHit !== null && tHit < targetScale) targetScale = tHit;
+        }
+        targetScale = Math.max(0.52, targetScale * 0.90);
     }
-    if (bestT < 1.0) {
-        const fullDist = lookAtPos.distanceTo(targetPos);
-        const safeDist = Math.max(3.2, bestT * fullDist - 0.65);
-        targetPos.copy(lookAtPos).lerp(targetPos, safeDist / Math.max(0.01, fullDist));
-    }
+    _smoothCamScale += (targetScale - _smoothCamScale) * Math.min(1, dt * (targetScale < _smoothCamScale ? 9.0 : 3.5));
 
-    camera.position.lerp(targetPos, Math.min(1, dt * 7.5));
+    targetPos.copy(vehicle.pos)
+        .addScaledVector(forward, -backDist * _smoothCamScale)
+        .add(new THREE.Vector3(0, Math.max(2.65, camHeight * (0.35 + 0.65 * _smoothCamScale) + roadBob), 0));
+
+    // Snap immediately on camera-mode switch so camera NEVER flies through the solid cab or buildings!
+    if (modeChanged || camera.position.distanceTo(targetPos) > 22) {
+        camera.position.copy(targetPos);
+    } else {
+        camera.position.lerp(targetPos, Math.min(1, dt * 10.0));
+    }
+    camera.up.set(0, 1, 0);
     camera.lookAt(lookAtPos);
 }
 
@@ -192,59 +432,165 @@ function drawMiniMap() {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     const w = canvas.width, h = canvas.height;
-    ctx.fillStyle = '#151e29';
+    const cx = w / 2, cy = h / 2, R = w / 2;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R - 1, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Dark topographic radar background
+    const bgGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, R);
+    bgGrad.addColorStop(0, '#1e2c3a');
+    bgGrad.addColorStop(1, '#0f1722');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Map full 4x city (-116..196 x -116..116)
-    const toX = x => ((x + 116) / 316) * w;
-    const toZ = z => ((z + 116) / 232) * h;
+    // Heading-up centered radar centered around player truck! (scale: 0.72 px per meter)
+    const scale = 0.68;
+    const toMX = x => cx + (x - vehicle.pos.x) * scale;
+    const toMZ = z => cy + (z - vehicle.pos.z) * scale;
 
-    // Roads
-    ctx.fillStyle = '#475569';
-    [-96, -48, 0, 48, 96].forEach(r => {
-        ctx.fillRect(toX(r) - 2, toZ(-110), 4, toZ(110) - toZ(-110));
-        ctx.fillRect(toX(-110), toZ(r) - 2, toX(112) - toX(-110), 4);
+    // Subtle concentric radar range rings
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.lineWidth = 1;
+    [22, 44, 64].forEach(rr => {
+        ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
     });
 
-    // Large Landfill (80m x 72m)
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.30)';
+    // Roads
+    ctx.fillStyle = 'rgba(100, 116, 139, 0.65)';
+    [-96, -48, 0, 48, 96].forEach(r => {
+        ctx.fillRect(toMX(r) - 3.5, toMZ(-112), 7, 224 * scale);
+        ctx.fillRect(toMX(-112), toMZ(r) - 3.5, 224 * scale, 7);
+    });
+
+    // Large Landfill Zone
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
     ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 1.5;
-    const lx = toX(112), lz = toZ(-84), lw = toX(192) - lx, lh = toZ(-12) - lz;
-    ctx.fillRect(lx, lz, lw, lh);
-    ctx.strokeRect(lx, lz, lw, lh);
+    const lx = toMX(112), lz = toMZ(-84);
+    ctx.fillRect(lx, lz, 80 * scale, 72 * scale);
+    ctx.strokeRect(lx, lz, 80 * scale, 72 * scale);
 
-    // Landfill Gate indicator
+    // Gate Status
     ctx.fillStyle = gateObj.isOpen ? '#22c55e' : '#ef4444';
-    ctx.fillRect(toX(111), toZ(-55), 3, toZ(-41) - toZ(-55));
+    ctx.fillRect(toMX(111), toMZ(-55), 3, 14 * scale);
 
-    // AI Traffic dots (only when traffic is enabled)
+    // Guide line to active waypoint
+    const wp = getActiveWaypoint();
+    if (wp) {
+        ctx.save();
+        ctx.strokeStyle = wp.isLandfill ? 'rgba(251,146,60,0.85)' : 'rgba(251,191,36,0.85)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(toMX(wp.pos.x), toMZ(wp.pos.z));
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // AI Traffic dots
     if (state.trafficEnabled) {
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.75)';
+        ctx.fillStyle = 'rgba(203, 213, 225, 0.65)';
         trafficVehicles.forEach(tv => {
-            ctx.fillRect(toX(tv.group.position.x) - 1, toZ(tv.group.position.z) - 1, 2.2, 2.2);
+            ctx.fillRect(toMX(tv.group.position.x) - 1.2, toMZ(tv.group.position.z) - 1.2, 2.4, 2.4);
         });
     }
 
     // Full Bins
-    ctx.fillStyle = '#22c55e';
     bins.forEach(b => {
         if (b.state !== 'full') return;
+        const isTarget = wp && !wp.isLandfill && wp.pos === b.homePos;
+        ctx.fillStyle = isTarget ? '#fbbf24' : '#22c55e';
         ctx.beginPath();
-        ctx.arc(toX(b.homePos.x), toZ(b.homePos.z), 2.5, 0, Math.PI * 2);
+        ctx.arc(toMX(b.homePos.x), toMZ(b.homePos.z), isTarget ? 4.2 : 2.8, 0, Math.PI * 2);
         ctx.fill();
     });
 
-    // Player Truck Arrow
+    // Player Truck Arrow (center)
     ctx.save();
-    ctx.translate(toX(vehicle.pos.x), toZ(vehicle.pos.z));
+    ctx.translate(cx, cy);
     ctx.rotate(-vehicle.heading + Math.PI);
-    ctx.fillStyle = '#2CA83A';
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(0, -5.2);
-    ctx.lineTo(3.5, 4.0);
-    ctx.lineTo(-3.5, 4.0);
+    ctx.moveTo(0, -7);
+    ctx.lineTo(5, 5.5);
+    ctx.lineTo(0, 3);
+    ctx.lineTo(-5, 5.5);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
     ctx.restore();
+
+    // Cardinal North indicator 'K'
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = 'bold 10px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('K', cx, 12);
+
+    ctx.restore();
+}
+
+function updateCockpitGPS() {
+    if (state.cameraMode !== 3 || !Tex.gpsCtx || !Tex.gpsTex) return;
+    const ctx = Tex.gpsCtx;
+    const w = 256, h = 256, cx = 128, cy = 128;
+    ctx.fillStyle = '#0e1824';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle map grid & avenues centered on truck (scale: 1.5px / m)
+    const scale = 1.5;
+    const toX = x => cx + (x - vehicle.pos.x) * scale;
+    const toZ = z => cy + (z - vehicle.pos.z) * scale;
+
+    ctx.fillStyle = '#243447';
+    [-96, -48, 0, 48, 96].forEach(r => {
+        ctx.fillRect(toX(r) - 7, 0, 14, h);
+        ctx.fillRect(0, toZ(r) - 7, w, 14);
+    });
+
+    // Landfill highlight
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
+    ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2;
+    ctx.fillRect(toX(112), toZ(-84), 80 * scale, 72 * scale);
+    ctx.strokeRect(toX(112), toZ(-84), 80 * scale, 72 * scale);
+
+    // Route dashed line to active waypoint
+    const wp = getActiveWaypoint();
+    if (wp) {
+        ctx.save();
+        ctx.strokeStyle = wp.isLandfill ? '#fb923c' : '#fbbf24';
+        ctx.lineWidth = 4; ctx.setLineDash([7, 5]);
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(toX(wp.pos.x), toZ(wp.pos.z)); ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = wp.isLandfill ? '#fb923c' : '#fbbf24';
+        ctx.beginPath(); ctx.arc(toX(wp.pos.x), toZ(wp.pos.z), 7, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Player heading chevron
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-vehicle.heading + Math.PI);
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // Top HUD strip inside GPS screen
+    ctx.fillStyle = 'rgba(8,14,22,0.82)';
+    ctx.fillRect(0, 0, w, 34);
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = 'bold 15px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    const dStr = wp ? Math.round(vehicle.pos.distanceTo(wp.pos)) + ' m' : 'HAZIR';
+    ctx.fillText('NAV • ' + dStr, 12, 22);
+    ctx.fillStyle = '#94a3b8';
+    ctx.textAlign = 'right';
+    ctx.fillText(Math.round(Math.abs(vehicle.speed) * 3.6) + ' KM/SA', w - 12, 22);
+
+    Tex.gpsTex.needsUpdate = true;
 }

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>3D Çöp Kamyonu Simülasyonu</title>
+    <title>3D Belediye Çöp Kamyonu Simülasyonu</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script>
@@ -12,16 +12,26 @@
         }
     </script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-    <script>
-        if (typeof THREE !== 'undefined' && typeof THREE.GLTFLoader === 'undefined') {
-            document.write('<script src="https://unpkg.com/three@0.128.0/examples/js/loaders/GLTFLoader.js"><\/script>');
-        }
-    </script>
+    <!-- Selective UnrealBloom Post-Processing (graceful fallback if offline) -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
     <link rel="stylesheet" href="css/styles.css">
 </head>
 <body class="text-slate-100">
     <!-- 3D WebGL Canvas Container -->
     <div id="game-container"></div>
+
+    <!-- 3D World-Space Floating Waypoint Marker (Whitepass-style distance flag) -->
+    <div id="waypoint-marker" class="hidden">
+        <div id="wp-diamond" class="wp-diamond">
+            <span id="wp-icon">🗑️</span>
+        </div>
+        <div id="wp-dist" class="wp-dist">-- m</div>
+    </div>
 
     <!-- Error Overlay -->
     <div id="error-overlay" class="hidden fixed inset-0 z-50 bg-slate-950/95 flex items-center justify-center p-6">
@@ -35,105 +45,232 @@
         </div>
     </div>
 
-    <!-- Responsive HUD Overlay -->
+    <!-- Tablet / Touch Ergonomic Controls Overlay (HIDDEN in PC Mode; bottom corners in Tablet Mode!) -->
+    <div id="touch-controls" class="hidden fixed inset-x-0 bottom-3.5 z-20 pointer-events-none flex items-end justify-between px-4 sm:px-6">
+        <div class="pointer-events-auto flex items-center gap-3">
+            <button id="btn-left" class="ctrl-btn touch-pedal-steer rounded-2xl text-3xl text-white flex items-center justify-center shadow-2xl" aria-label="Sol">◀</button>
+            <button id="btn-right" class="ctrl-btn touch-pedal-steer rounded-2xl text-3xl text-white flex items-center justify-center shadow-2xl" aria-label="Sağ">▶</button>
+        </div>
+        <div class="pointer-events-auto flex items-center gap-3">
+            <button id="btn-brake" class="ctrl-btn touch-pedal-gas rounded-2xl text-xs font-extrabold tracking-wide text-rose-100 border-rose-400/70 bg-rose-950/82 flex flex-col items-center justify-center shadow-2xl" aria-label="Fren">
+                <span class="text-xl leading-none mb-0.5">▼</span>
+                <span>FREN</span>
+            </button>
+            <button id="btn-gas" class="ctrl-btn touch-pedal-gas rounded-2xl text-xs font-extrabold tracking-wide text-emerald-100 border-emerald-400/70 bg-emerald-950/82 flex flex-col items-center justify-center shadow-2xl" aria-label="Gaz">
+                <span class="text-xl leading-none mb-0.5">▲</span>
+                <span>GAZ</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- WHITEPASS-STYLE CLEAN PC HUD -->
     <div id="hud" class="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
 
-        <!-- TOP BAR -->
-        <div class="flex items-start justify-between gap-2 w-full">
-            <!-- Top-Left: Mission, Fill Card & Non-Blocking Action Button -->
-            <div class="pointer-events-auto flex flex-col gap-2 w-[220px] sm:w-[270px]">
-                <div class="hud-glass rounded-xl px-3 py-2.5 shadow-xl w-full">
-                    <div class="flex items-center justify-between mb-1">
-                        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Görev</span>
-                        <span id="bins-counter" class="mono text-sm font-bold text-emerald-400">0 / 15</span>
-                    </div>
-                    <div class="mb-1.5">
-                        <div class="flex justify-between text-[11px] mb-0.5">
-                            <span class="text-slate-300">Kasa Doluluk</span>
-                            <span id="cargo-pct" class="mono font-bold text-amber-400">0%</span>
-                        </div>
-                        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
-                            <div id="cargo-bar" class="h-full bg-gradient-to-r from-emerald-500 via-amber-500 to-orange-600 transition-all duration-300" style="width: 0%"></div>
-                        </div>
-                    </div>
-                    <div id="status-msg" class="text-[11px] text-slate-200 bg-slate-800/80 rounded-lg px-2 py-1 border border-slate-700/60 leading-tight">
-                        Yeşil işaretli dolu konteynerlere yanaşıp durun.
+        <!-- TOP ROW: Branding/Mission | Compass | Minimal Icon Toolbar -->
+        <div class="grid grid-cols-[1fr_auto_1fr] items-start gap-2 w-full">
+
+            <!-- TOP-LEFT: Clean Brand + Segmented Mission Progress + Timer + Non-blocking Action Pill -->
+            <div class="pointer-events-auto flex flex-col gap-1.5 max-w-[260px]">
+                <div class="flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-md bg-gradient-to-br from-emerald-500 to-green-700 flex items-center justify-center text-xs shadow border border-emerald-300/40">♻️</span>
+                    <div class="flex items-baseline gap-1.5 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
+                        <span class="font-black tracking-tight text-sm sm:text-base text-white">BELEDİYE</span>
                     </div>
                 </div>
-                <!-- Contextual Action Button placed cleanly on Top-Left (NEVER blocks the truck!) -->
-                <button id="btn-action" class="hidden pointer-events-auto action-pulse bg-emerald-600 hover:bg-emerald-500 border-2 border-emerald-300 text-white font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 shadow-2xl w-full">
-                    <span id="action-icon" class="text-base">🗑️</span>
+                <div class="flex items-center gap-2.5 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-amber-300">🏁 <span id="mission-label">KONTEYNER</span></span>
+                    <span id="bins-counter" class="mono text-xs font-bold text-white whitespace-nowrap">0 / 15</span>
+                    <span id="shift-timer" class="mono text-[11px] font-semibold italic text-slate-200/90">00:00</span>
+                </div>
+                <div id="mission-segments" class="flex items-center gap-1 w-[210px]">
+                    <!-- Filled dynamically in JS -->
+                </div>
+                <div id="status-msg" class="text-[11px] text-slate-100/95 bg-slate-950/60 backdrop-blur-sm rounded-lg px-2.5 py-1 border border-white/10 leading-snug max-w-[245px]">
+                    Hedef konteynere yanaşıp durun.
+                </div>
+                <!-- Non-blocking Contextual Action Pill -->
+                <button id="btn-action" class="hidden pointer-events-auto action-pulse bg-emerald-600/95 hover:bg-emerald-500 border border-emerald-300 text-white font-bold text-xs px-3.5 py-2 rounded-xl flex items-center justify-center gap-2 shadow-xl max-w-[245px]">
+                    <span id="action-icon" class="text-sm">🗑️</span>
                     <span id="action-text">ÇÖPÜ TOPLA (E)</span>
                 </button>
             </div>
 
-            <!-- Top-Right: Controls + 4x Dynamic Mini-Map -->
-            <div class="pointer-events-auto flex flex-col items-end gap-2">
-                <div class="flex items-center gap-1.5">
-                    <button id="btn-vehicle" class="hud-glass hover:bg-emerald-900/80 text-slate-100 text-xs px-2.5 py-2 rounded-lg flex items-center gap-1 font-semibold border border-emerald-400/40" title="Araç Değiştir (V)">
-                        <span id="veh-icon">🚛</span><span id="veh-label" class="text-emerald-300">Çöp Kamyonu</span>
-                    </button>
-                    <button id="btn-traffic" class="hud-glass hover:bg-slate-800 text-slate-100 text-xs px-2.5 py-2 rounded-lg flex items-center gap-1 font-semibold" title="Trafiği Aç/Kapat (Y)">
-                        <span>🚗</span><span id="traffic-label" class="hidden sm:inline text-emerald-300">Trafik: Açık</span>
-                    </button>
-                    <button id="btn-time" class="hud-glass hover:bg-slate-800 text-slate-100 text-xs px-2.5 py-2 rounded-lg flex items-center gap-1 font-semibold" title="Zaman (T)">
-                        <span>☀️</span><span class="hidden sm:inline text-amber-200">Gündüz</span>
-                    </button>
-                    <button id="btn-camera" class="hud-glass hover:bg-slate-800 text-slate-100 text-xs px-2.5 py-2 rounded-lg flex items-center gap-1 font-semibold" title="Kamera (C)">
-                        <span>📷</span><span id="cam-label" class="text-emerald-300">Dış</span>
-                    </button>
-                    <button id="btn-lights" class="hud-glass hover:bg-slate-800 text-slate-100 text-xs px-2.5 py-2 rounded-lg" title="Farlar (L)">💡</button>
-                    <button id="btn-sound" class="hud-glass hover:bg-slate-800 text-slate-100 text-xs px-2.5 py-2 rounded-lg" title="Ses">🔊</button>
-                    <button id="btn-reset" class="hud-glass hover:bg-rose-950/90 text-slate-100 text-xs px-2.5 py-2 rounded-lg" title="Sıfırla">🔄</button>
+            <!-- TOP-CENTER: Sleek Scrolling Compass Tape -->
+            <div class="flex flex-col items-center justify-start pt-0.5">
+                <div class="compass-wrap">
+                    <div id="compass-strip" class="compass-strip flex items-center text-[11px] font-bold tracking-widest text-slate-100/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]"></div>
                 </div>
-                <!-- Mini-Map -->
-                <div class="hud-glass rounded-xl p-1 shadow-xl">
-                    <canvas id="minimap" width="144" height="106" class="rounded-lg block w-[124px] h-[92px] sm:w-[144px] sm:h-[106px]"></canvas>
-                </div>
+                <div class="w-0 h-0 border-l-[5px] border-r-[5px] border-b-[6px] border-l-transparent border-r-transparent border-b-amber-400 -mt-0.5 drop-shadow"></div>
+            </div>
+
+            <!-- TOP-RIGHT: Minimal Single-Row Icon Toolbar (Vehicle, Camera, Time, Sound, Tablet, Settings, Reset) -->
+            <div class="pointer-events-auto flex items-center justify-end gap-1.5 flex-nowrap">
+                <button id="btn-vehicle" class="hud-icon-btn rounded-lg px-2 h-9 flex items-center gap-1.5 text-xs font-semibold text-slate-100 whitespace-nowrap" title="Araç Değiştir (V)">
+                    <span id="veh-icon">🚛</span><span id="veh-label" class="hidden md:inline text-emerald-300">Çöp Kamyonu</span>
+                </button>
+                <button id="btn-camera" class="hud-icon-btn rounded-lg px-2 h-9 flex items-center gap-1 text-xs font-semibold text-slate-100 whitespace-nowrap" title="Kamera (C)">
+                    <span>📷</span><span id="cam-label" class="hidden md:inline text-amber-300">Dış</span>
+                </button>
+                <button id="btn-time" class="hud-icon-btn rounded-lg w-9 h-9 flex items-center justify-center text-sm shrink-0" title="Zaman: Gündüz (T)">☀️</button>
+                <button id="btn-sound" class="hud-icon-btn rounded-lg w-9 h-9 flex items-center justify-center text-sm shrink-0" title="Sesi Aç/Kapat">🔊</button>
+                <button id="btn-touch-toggle" class="hud-icon-btn rounded-lg px-2 h-9 flex items-center gap-1 text-xs font-semibold text-slate-100 whitespace-nowrap shrink-0" title="Tablet Görünümü (Büyük Dokunmatik Pedallar)">
+                    <span>📱</span><span class="hidden lg:inline text-slate-200">Tablet</span>
+                </button>
+                <button id="btn-settings" class="hud-icon-btn rounded-lg w-9 h-9 flex items-center justify-center text-sm shrink-0" title="Ayarlar (O)">⚙️</button>
+                <button id="btn-reset" class="hud-icon-btn rounded-lg w-9 h-9 flex items-center justify-center text-sm shrink-0 hover:border-rose-400/50" title="Vardiyayı Sıfırla">🔄</button>
             </div>
         </div>
 
-        <!-- BOTTOM SECTION -->
-        <div class="flex flex-col items-center gap-2 w-full bottom-safe">
-            <!-- Touch & Dashboard Row -->
-            <div class="w-full flex items-end justify-between gap-3">
-                <!-- Left: Steering -->
-                <div class="pointer-events-auto flex items-center gap-2">
-                    <button id="btn-left" class="ctrl-btn w-16 h-16 rounded-xl text-2xl text-white flex items-center justify-center shadow-lg" aria-label="Sol">◀</button>
-                    <button id="btn-right" class="ctrl-btn w-16 h-16 rounded-xl text-2xl text-white flex items-center justify-center shadow-lg" aria-label="Sağ">▶</button>
-                </div>
+        <!-- BOTTOM ROW: Circular Radar Mini-Map | 8-Button Icon Dock | Analog Speedometer Dial -->
+        <div class="flex items-end justify-between gap-2 w-full">
 
-                <!-- Center: STRICT D / R Gears + Speedometer + Holdable Horn -->
-                <div class="pointer-events-auto hud-glass rounded-xl px-4 py-2 flex flex-col items-center gap-1.5 shadow-xl min-w-[205px]">
-                    <div class="flex items-center gap-2">
-                        <button id="gear-D" class="px-3 py-1 rounded-lg text-xs font-bold mono bg-emerald-500 text-slate-950 border-2 border-emerald-300 shadow">▲ İLERİ (D)</button>
-                        <button id="gear-R" class="px-3 py-1 rounded-lg text-xs font-bold mono bg-slate-800 text-slate-400 border border-slate-700">▼ GERİ (R)</button>
-                    </div>
-                    <div class="flex items-center gap-3">
-                        <div class="flex items-baseline gap-1">
-                            <span id="speed-display" class="mono text-2xl font-bold text-white leading-none">0</span>
-                            <span class="text-xs text-slate-400">km/s</span>
-                        </div>
-                        <button id="btn-horn" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-xs font-bold text-amber-200" title="Korna (H)">📢 KORNA</button>
+            <!-- BOTTOM-LEFT: Compact Telemetry Pill + Circular Radar Mini-Map -->
+            <div id="radar-widget" class="pointer-events-auto flex flex-col items-start gap-2">
+                <div class="hud-glass rounded-full px-3 py-1 flex items-center gap-2.5 text-[11px] font-semibold text-slate-200 mono">
+                    <span title="Kasa / Hazne Doluluğu" class="flex items-center gap-1">
+                        <span class="text-amber-400">📦</span>
+                        <span id="cargo-pct">0%</span>
+                    </span>
+                    <div class="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700/70">
+                        <div id="cargo-bar" class="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-orange-500 transition-all duration-300" style="width: 0%"></div>
                     </div>
                 </div>
+                <div class="radar-frame">
+                    <canvas id="minimap" width="136" height="136" class="rounded-full block w-[112px] h-[112px] sm:w-[136px] sm:h-[136px]"></canvas>
+                </div>
+            </div>
 
-                <!-- Right: Big Red Brake & Big Green Gas Pedals -->
-                <div class="pointer-events-auto flex items-center gap-2">
-                    <button id="btn-brake" class="ctrl-btn w-20 h-16 rounded-xl text-xs font-bold text-rose-200 border-rose-500/60 bg-rose-950/75 flex flex-col items-center justify-center shadow-lg" aria-label="Fren">
-                        <span class="text-base">▼</span>
-                        <span>FREN</span>
+            <!-- BOTTOM-CENTER: Minimal Keycap Hints + Whitepass-Style 7-Button Icon Dock -->
+            <div id="dock-wrap" class="pointer-events-auto flex flex-col items-center gap-1.5">
+                <div id="keycap-hints" class="hidden md:flex items-center gap-3 text-[11px] text-slate-200/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                    <span class="flex items-center gap-1"><kbd class="keycap">W</kbd><kbd class="keycap">S</kbd> <span class="text-slate-300">İleri / Geri</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">A</kbd><kbd class="keycap">D</kbd> <span class="text-slate-300">Direksiyon</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">E</kbd> <span class="text-slate-300">Topla/Süpür</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">C</kbd> <span class="text-slate-300">Kamera</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">V</kbd> <span class="text-slate-300">Araç</span></span>
+                </div>
+                <div class="dock-bar flex items-center gap-0.5">
+                    <button id="dock-traffic" class="dock-btn active-green" title="Trafiği Aç/Kapat (Y)">
+                        <span class="dock-dot"></span>
+                        <span class="text-sm leading-none">🚗</span>
+                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">TRAFİK</span>
                     </button>
-                    <button id="btn-gas" class="ctrl-btn w-20 h-16 rounded-xl text-xs font-bold text-emerald-200 border-emerald-500/60 bg-emerald-950/75 flex flex-col items-center justify-center shadow-lg" aria-label="Gaz">
-                        <span class="text-base">▲</span>
-                        <span>GAZ</span>
+                    <button id="dock-lights" class="dock-btn active-amber" title="Farlar (L)">
+                        <span class="dock-dot"></span>
+                        <span class="text-sm leading-none">💡</span>
+                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">FAR</span>
+                    </button>
+                    <button id="dock-hazards" class="dock-btn" title="Dörtlü Flaşör (X)">
+                        <span class="dock-dot"></span>
+                        <span class="text-sm leading-none">⚠️</span>
+                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">DÖRTLÜ</span>
+                    </button>
+                    <button id="dock-beacon" class="dock-btn active-amber" title="Tepe İkaz Lambası (B)">
+                        <span class="dock-dot"></span>
+                        <span class="text-sm leading-none">🚨</span>
+                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">İKAZ</span>
+                    </button>
+                    <button id="dock-action" class="dock-btn" title="Topla / Boşalt / Süpür (E)">
+                        <span class="dock-dot"></span>
+                        <span id="dock-action-icon" class="text-sm leading-none">🗑️</span>
+                        <span id="dock-action-label" class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">EYLEM</span>
+                    </button>
+                    <button id="dock-damper" class="dock-btn" title="Damper / Boşalt (F)">
+                        <span class="dock-dot"></span>
+                        <span class="text-sm leading-none">⏫</span>
+                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">DAMPER</span>
+                    </button>
+                    <button id="dock-horn" class="dock-btn" title="Havalı Korna (H - Basılı Tut)">
+                        <span class="dock-dot"></span>
+                        <span class="text-sm leading-none">📢</span>
+                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">KORNA</span>
                     </button>
                 </div>
             </div>
 
-            <!-- Desktop Hint -->
-            <div class="hidden lg:block text-[11px] text-slate-300/85 bg-slate-950/70 px-3.5 py-1 rounded-full border border-white/10">
-                W/↑: Gaz • S/↓: Fren • A/D: Direksiyon • 1/Q: D • 2/R: R • E/Boşluk: Topla/Süpür • V: Araç Değiştir • F: Damper • C: Dış/İç • T: Zaman • Y: Trafik • L: Far • H: Korna
+            <!-- BOTTOM-RIGHT: Crisp Whitepass-Style Analog + Digital Speedometer Dial -->
+            <div id="speedo-widget" class="pointer-events-auto relative w-[124px] h-[124px] sm:w-[144px] sm:h-[144px] flex items-center justify-center">
+                <svg id="speedo-svg" viewBox="0 0 160 160" class="w-full h-full drop-shadow-[0_8px_22px_rgba(0,0,0,0.55)]">
+                    <defs>
+                        <radialGradient id="dialBg" cx="50%" cy="45%" r="55%">
+                            <stop offset="0%" stop-color="rgba(22,32,45,0.92)"/>
+                            <stop offset="100%" stop-color="rgba(8,13,20,0.94)"/>
+                        </radialGradient>
+                    </defs>
+                    <circle cx="80" cy="80" r="74" fill="url(#dialBg)" stroke="rgba(255,255,255,0.18)" stroke-width="2.5"/>
+                    <!-- RPM / Speed Background Arc -->
+                    <path d="M 32 119 A 61 61 0 1 1 128 119" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="6" stroke-linecap="round"/>
+                    <!-- Active Speed/RPM Arc -->
+                    <path id="speedo-arc" d="M 32 119 A 61 61 0 1 1 128 119" fill="none" stroke="#f59e0b" stroke-width="6" stroke-linecap="round" stroke-dasharray="286" stroke-dashoffset="286"/>
+                    <!-- Tick Marks generated by JS -->
+                    <g id="speedo-ticks"></g>
+                    <!-- Rotating Needle -->
+                    <g id="speedo-needle" transform="rotate(-128 80 80)">
+                        <polygon points="80,22 77,80 83,80" fill="#fbbf24"/>
+                        <circle cx="80" cy="80" r="6" fill="#0f172a" stroke="#fbbf24" stroke-width="2"/>
+                    </g>
+                </svg>
+                <!-- Digital Center Readouts (arranged cleanly around the needle pivot, zero overlap) -->
+                <div class="absolute inset-0 pointer-events-none">
+                    <div class="absolute inset-x-0 top-[23%] flex justify-center">
+                        <span id="speedo-gear-pill" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/70 text-[10px] font-black mono text-emerald-300 leading-none">D</span>
+                    </div>
+                    <div class="absolute inset-x-0 top-[56%] flex flex-col items-center">
+                        <span id="speed-display" class="mono text-xl sm:text-2xl font-black text-white leading-none tracking-tight">0</span>
+                        <span class="text-[8px] font-bold tracking-widest text-slate-400 mt-0.5">KM/SA</span>
+                    </div>
+                    <div class="absolute inset-x-0 bottom-[-2px] flex justify-center">
+                        <span id="speedo-veh-badge" class="px-2.5 py-0.5 rounded-full bg-slate-900/95 border border-white/15 text-[8px] font-bold tracking-wider text-amber-200 whitespace-nowrap">BELEDİYE</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="hidden fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="hud-glass rounded-2xl p-5 max-w-sm w-full shadow-2xl border border-white/15 text-slate-100">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-base font-bold flex items-center gap-2">⚙️ <span>Oyun Ayarları</span></h2>
+                <button id="btn-settings-close" class="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-sm font-bold">✕</button>
+            </div>
+            <div class="flex flex-col gap-3.5 text-xs">
+                <div>
+                    <div class="flex justify-between mb-1 font-semibold">
+                        <span>Maksimum Hız Limiti</span>
+                        <span id="set-speed-val" class="mono text-amber-300">44 km/sa</span>
+                    </div>
+                    <input id="set-speed" type="range" min="25" max="75" step="1" value="44" class="w-full accent-amber-400 cursor-pointer">
+                </div>
+                <div>
+                    <div class="flex justify-between mb-1 font-semibold">
+                        <span>Direksiyon Hassasiyeti</span>
+                        <span id="set-steer-val" class="mono text-amber-300">1.0×</span>
+                    </div>
+                    <input id="set-steer" type="range" min="0.6" max="1.6" step="0.1" value="1.0" class="w-full accent-amber-400 cursor-pointer">
+                </div>
+                <div>
+                    <div class="flex justify-between mb-1 font-semibold">
+                        <span>Ana Ses Seviyesi</span>
+                        <span id="set-vol-val" class="mono text-emerald-300">100%</span>
+                    </div>
+                    <input id="set-vol" type="range" min="0" max="100" step="5" value="100" class="w-full accent-emerald-400 cursor-pointer">
+                </div>
+                <div>
+                    <div class="flex justify-between mb-1 font-semibold">
+                        <span>Görüş Açısı (FOV)</span>
+                        <span id="set-fov-val" class="mono text-sky-300">62°</span>
+                    </div>
+                    <input id="set-fov" type="range" min="54" max="82" step="1" value="62" class="w-full accent-sky-400 cursor-pointer">
+                </div>
+                <div class="grid grid-cols-2 gap-2 pt-1">
+                    <button id="set-traffic-btn" class="py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🚗 Trafik: Açık</button>
+                    <button id="set-curb-btn" class="py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🛞 Kaldırım: Açık</button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="set-view-pc" class="py-2 rounded-xl bg-amber-500/25 border border-amber-400/60 text-amber-200 font-semibold">🖥️ PC Görünümü</button>
+                    <button id="set-view-tablet" class="py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">📱 Tablet</button>
+                </div>
             </div>
         </div>
     </div>

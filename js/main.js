@@ -1,6 +1,6 @@
 /**
  * ============================================================
- * 12. MAIN BOOT & 60 FPS ANIMATION LOOP
+ * 12. MAIN BOOT, PMREM ENVMAP, BLOOM & 60 FPS ANIMATION LOOP
  * ============================================================
  */
 let clock;
@@ -11,38 +11,63 @@ function bootGame() {
     }
     const container = document.getElementById('game-container');
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x99bcd6);
-    scene.fog = new THREE.FogExp2(0xa2bfd4, 0.0024);
+    scene.background = new THREE.Color(0x9fb5c7);
+    scene.fog = new THREE.FogExp2(0xc2b9ae, 0.0022);
 
-    camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.35, 580);
+    camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 620);
 
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.68;
+    renderer.toneMappingExposure = 0.80;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
-    hemiLightRef = new THREE.HemisphereLight(0xcfe6f8, 0x6b675c, 0.48);
+    // PMREM Generator for real sky reflections on paint, chrome & glass
+    try {
+        pmremGenerator = new THREE.PMREMGenerator(renderer);
+        pmremGenerator.compileEquirectangularShader();
+    } catch (e) {
+        pmremGenerator = null;
+    }
+
+    // Optional selective UnrealBloomPass (safe fallback to standard render if unavailable)
+    try {
+        if (THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass) {
+            composer = new THREE.EffectComposer(renderer);
+            const renderPass = new THREE.RenderPass(scene, camera);
+            bloomPass = new THREE.UnrealBloomPass(
+                new THREE.Vector2(window.innerWidth, window.innerHeight),
+                0.16, 0.42, 0.92
+            );
+            composer.addPass(renderPass);
+            composer.addPass(bloomPass);
+        }
+    } catch (e) {
+        composer = null;
+        bloomPass = null;
+    }
+
+    hemiLightRef = new THREE.HemisphereLight(0x9ec0e6, 0x4b4238, 0.44);
     scene.add(hemiLightRef);
 
-    // 2048x2048 shadow map tracking ~70m around the truck for razor-sharp shadows at 60 FPS
-    sunLight = new THREE.DirectionalLight(0xfff5e2, 1.05);
-    sunLight.position.set(38, 62, 28);
+    // 2048x2048 shadow map tracking ~84m around the truck for razor-sharp shadows at 60 FPS
+    sunLight = new THREE.DirectionalLight(0xffe2ba, 1.18);
+    sunLight.position.set(72, 42, -52);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     sunLight.shadow.camera.near = 5;
-    sunLight.shadow.camera.far = 220;
-    const d = 38;
+    sunLight.shadow.camera.far = 260;
+    const d = 44;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
     sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.bias = -0.00045;
     scene.add(sunLight);
     scene.add(sunLight.target);
 
@@ -54,11 +79,14 @@ function bootGame() {
     setTimeOfDay(0);
     bindControls();
     updateMissionUI();
+    if (typeof updateDockUI === 'function') updateDockUI();
 
     window.addEventListener('resize', () => {
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
         renderer.setSize(window.innerWidth, window.innerHeight);
+        if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+        if (bloomPass) bloomPass.resolution.set(window.innerWidth, window.innerHeight);
     });
 
     clock = new THREE.Clock();
@@ -80,22 +108,47 @@ function animate() {
         updateDumpFallingTrash(dt);
         updateParticles(dt);
         checkInteractions();
-        updateCamera(dt);
+        updateCamera(dt, elapsed);
+
+        // Shift timer starts once player accelerates
+        if (!state.shiftStarted && Math.abs(vehicle.speed) > 0.35) state.shiftStarted = true;
+        if (state.shiftStarted && !state.shiftDone) state.shiftTimer += dt;
 
         clouds.forEach(c => {
             c.group.position.x += c.speed * dt;
-            if (c.group.position.x > 220) c.group.position.x = -220;
+            if (c.group.position.x > 240) c.group.position.x = -240;
         });
 
         const tod = TIME_MODES[state.timeOfDay] || TIME_MODES[0];
         sunLight.position.set(vehicle.pos.x + tod.sunPos[0], tod.sunPos[1], vehicle.pos.z + tod.sunPos[2]);
         sunLight.target.position.copy(vehicle.pos);
 
-        if (state.lightsOn && beaconInnerBeam) {
-            beaconInnerBeam.rotation.y += dt * 8.5;
+        // Keep sky dome & sun centered cleanly on camera so horizon never shifts!
+        if (skyDomeMesh) skyDomeMesh.position.set(camera.position.x, 0, camera.position.z);
+        if (sunDiscMesh && sunHaloMesh) {
+            const sDir = new THREE.Vector3(tod.sunPos[0], tod.sunPos[1], tod.sunPos[2]).normalize();
+            sunDiscMesh.position.copy(camera.position).addScaledVector(sDir, 410);
+            sunHaloMesh.position.copy(camera.position).addScaledVector(sDir, 395);
         }
-        const blinkOn = state.hazardsOn && (Math.floor(elapsed * 4.5) % 2 === 0);
+
+        if (beaconInnerBeam) {
+            beaconInnerBeam.visible = true;
+            if (state.beaconOn) beaconInnerBeam.rotation.y += dt * 8.5;
+        }
+        const blinkPhase = Math.floor(elapsed * 4.5);
+        const blinkOn = state.hazardsOn && (blinkPhase % 2 === 0);
         hazardLights.forEach(h => h.material.color.setHex(blinkOn ? 0xFF8F00 : 0x78350f));
+        if (typeof updateHazardBlinkers === 'function') updateHazardBlinkers(blinkOn);
+        // Relay tick-tock click when hazards are blinking!
+        if (state.hazardsOn && animate._lastBlinkPhase !== blinkPhase) {
+            animate._lastBlinkPhase = blinkPhase;
+            if (typeof audio.playBlinkerTick === 'function') audio.playBlinkerTick(blinkOn);
+        }
+        // Update sweeper litter pickup & sound
+        if (typeof updateRoadLitter === 'function') updateRoadLitter(dt, elapsed);
+        if (typeof audio.updateSweeperAudio === 'function') {
+            audio.updateSweeperAudio(state.activeVehicle === 'sweeper' && state.sweeperActive, Math.abs(vehicle.speed));
+        }
 
         bins.forEach(b => {
             if (b.marker.visible) {
@@ -105,7 +158,61 @@ function animate() {
         });
 
         drawMiniMap();
-        renderer.render(scene, camera);
+        if (typeof updateCockpitGPS === 'function') updateCockpitGPS();
+        if (typeof updateCompass === 'function') updateCompass();
+        if (typeof updateWaypointMarker === 'function') updateWaypointMarker();
+
+        // Sync glowing dashboard rocker switches in cockpit view
+        if (typeof cockpitSwitchMats !== 'undefined' && cockpitSwitchMats.hazard) {
+            cockpitSwitchMats.hazard.color.setHex(blinkOn ? 0xff3b30 : (state.hazardsOn ? 0x991b1b : 0x451212));
+            cockpitSwitchMats.beacon.color.setHex(state.beaconOn ? 0xf59e0b : 0x4b330c);
+            cockpitSwitchMats.lights.color.setHex(state.lightsOn ? 0x38bdf8 : 0x163144);
+        }
+
+        // Subtle periodic wiper motion in cockpit view
+        if (state.cameraMode === 3 && typeof cockpitWipers !== 'undefined' && cockpitWipers.length > 0) {
+            const sweep = Math.max(0, Math.sin(elapsed * 2.2) - 0.85) * 3.2;
+            cockpitWipers.forEach(w => { w.rotation.z = sweep * 0.45; });
+        }
+
+        // Live 3-Mirror Round-Robin Render Pass (ONLY active in cockpit view, 1 tiny render per frame = 60 FPS!)
+        if (state.cameraMode === 3 && !state.isAnimating && rearMirrorRT && rearMirrorCamera) {
+            animate._mf = ((animate._mf || 0) + 1) % 3;
+            if (truckRoot) truckRoot.updateMatrixWorld(true);
+            const fwd = new THREE.Vector3(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
+            const right = new THREE.Vector3(Math.cos(vehicle.heading), 0, -Math.sin(vehicle.heading));
+            const prevTarget = renderer.getRenderTarget();
+            const prevVis = cockpitInteriorGroup ? cockpitInteriorGroup.visible : false;
+            if (cockpitInteriorGroup) cockpitInteriorGroup.visible = false;
+
+            if (animate._mf === 0) {
+                rearMirrorCamera.position.copy(vehicle.pos).addScaledVector(fwd, -4.15).add(new THREE.Vector3(0, 2.72, 0));
+                rearMirrorCamera.lookAt(rearMirrorCamera.position.clone().addScaledVector(fwd, -25).add(new THREE.Vector3(0, -1.2, 0)));
+                renderer.setRenderTarget(rearMirrorRT);
+                renderer.clear();
+                renderer.render(scene, rearMirrorCamera);
+            } else if (animate._mf === 1 && leftMirrorRT && leftMirrorCamera) {
+                // Left side mirror looking back-left along left lane & curb
+                leftMirrorCamera.position.copy(vehicle.pos).addScaledVector(fwd, 2.6).addScaledVector(right, 1.58).add(new THREE.Vector3(0, 2.24, 0));
+                leftMirrorCamera.lookAt(leftMirrorCamera.position.clone().addScaledVector(fwd, -20).addScaledVector(right, 2.8).add(new THREE.Vector3(0, -1.0, 0)));
+                renderer.setRenderTarget(leftMirrorRT);
+                renderer.clear();
+                renderer.render(scene, leftMirrorCamera);
+            } else if (animate._mf === 2 && rightMirrorRT && rightMirrorCamera) {
+                // Right side mirror looking back-right along right curb & dumpsters
+                rightMirrorCamera.position.copy(vehicle.pos).addScaledVector(fwd, 2.6).addScaledVector(right, -1.58).add(new THREE.Vector3(0, 2.24, 0));
+                rightMirrorCamera.lookAt(rightMirrorCamera.position.clone().addScaledVector(fwd, -20).addScaledVector(right, -2.8).add(new THREE.Vector3(0, -1.0, 0)));
+                renderer.setRenderTarget(rightMirrorRT);
+                renderer.clear();
+                renderer.render(scene, rightMirrorCamera);
+            }
+
+            renderer.setRenderTarget(prevTarget);
+            if (cockpitInteriorGroup) cockpitInteriorGroup.visible = prevVis;
+        }
+
+        if (composer) composer.render();
+        else renderer.render(scene, camera);
     } catch (e) {}
 }
 
