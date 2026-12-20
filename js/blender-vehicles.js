@@ -152,8 +152,9 @@ function loadBlenderVehicles() {
                 tailgateHinge = glbTailgateHinge;
                 // CRITICAL: Rebind tailgateBody so workers & hopper trash attach to Blender's visible Tailgate_Hinge!
                 tailgateBody = glbTailgateHinge;
+                // Position workers cleanly on the outer center of Footboard_L/R (zero tailgate clipping!)
                 workers.forEach(w => {
-                    w.mountLocal.set(w.side * 1.24, -2.34, -1.07);
+                    w.mountLocal.set(w.side * 1.36, -2.34, -1.16);
                     if (!state.isAnimating) {
                         tailgateBody.add(w.group);
                         w.group.position.copy(w.mountLocal);
@@ -194,8 +195,28 @@ function loadBlenderVehicles() {
             truckSuspensionGroup.add(bodyGrp);
             truckRoot.add(wheelsGrp);
 
-            // Hide procedural garbage truck meshes now that Blender GLB is active!
-            proceduralGarbageRefs.bodyChildren.forEach(c => { c.visible = false; });
+            // Keep procedural headlight SpotLights, cones, and beacon PointLight active on Blender vehicles!
+            const keepLightsGrp = new THREE.Group();
+            keepLightsGrp.name = 'Shared_Vehicle_Lights';
+            headlightSpots.forEach(s => {
+                keepLightsGrp.add(s);
+                if (s.target) keepLightsGrp.add(s.target);
+            });
+            headlightCones.forEach(c => keepLightsGrp.add(c));
+            if (beaconPointLight) {
+                beaconPointLight.position.set(0, 3.35, -2.55);
+                keepLightsGrp.add(beaconPointLight);
+            }
+            if (brakePointLight) {
+                brakePointLight.position.set(0, 1.35, -4.1);
+                keepLightsGrp.add(brakePointLight);
+            }
+            truckSuspensionGroup.add(keepLightsGrp);
+
+            // Hide procedural garbage truck meshes (but keep cockpitInteriorGroup & Shared_Vehicle_Lights!)
+            proceduralGarbageRefs.bodyChildren.forEach(c => {
+                if (c !== cockpitInteriorGroup && c !== keepLightsGrp) c.visible = false;
+            });
             proceduralGarbageRefs.wheelChildren.forEach(c => { c.visible = false; });
             state.usingBlenderGarbage = true;
 
@@ -350,7 +371,9 @@ function applyActiveVehicleVisuals() {
         blenderGarbage.bodyGroup.visible = isGarbage;
         blenderGarbage.wheelsGroup.visible = isGarbage;
     } else {
-        proceduralGarbageRefs.bodyChildren.forEach(c => { c.visible = isGarbage; });
+        proceduralGarbageRefs.bodyChildren.forEach(c => {
+            if (c !== cockpitInteriorGroup && c.name !== 'Shared_Vehicle_Lights') c.visible = isGarbage;
+        });
         proceduralGarbageRefs.wheelChildren.forEach(c => { c.visible = isGarbage; });
     }
 
@@ -429,6 +452,7 @@ function toggleSweeperDump() {
     state.sweeperDumping = !state.sweeperDumping;
     if (state.sweeperDumping) {
         state.sweeperActive = false;
+        if (typeof audio.playLoudTrashDump === 'function') audio.playLoudTrashDump(1.9);
         if (state.sweeperCargo > 0 && vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18) {
             state.sweeperCargo = 0;
         }

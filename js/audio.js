@@ -1,6 +1,8 @@
 /**
  * ============================================================
- * 1. HEAVY DIESEL TRUCK & MECHANICAL AUDIO ENGINE (WEB AUDIO)
+ * 1. REALISTIC HEAVY DIESEL TRUCK & LOUD MECHANICAL AUDIO
+ *    Rich 6-cyl diesel chug (audible on PC/laptop speakers),
+ *    ZERO annoying sine whine, loud cascading trash dump SFX
  * ============================================================
  */
 class DieselTruckAudio {
@@ -9,21 +11,23 @@ class DieselTruckAudio {
         this.muted = false;
         this.started = false;
         this.masterGain = null;
-        this.mainOsc = null;
+        this.cylOsc1 = null;
+        this.cylOsc2 = null;
         this.subOsc = null;
-        this.harmOsc = null;
+        this.chugLfo = null;
+        this.chugGain = null;
         this.engineFilter = null;
         this.engineGain = null;
-        this.lfoOsc = null;
-        this.lfoGain = null;
         this.exhaustNoise = null;
         this.exhaustFilter = null;
         this.exhaustGain = null;
         this.whiteBuffer = null;
         this.brownBuffer = null;
+        this.hornNodes = null;
         this.lastBeep = 0;
         this.lastImpact = 0;
         this.smoothRpm = 0;
+        this.wasBraking = false;
     }
 
     unlock() {
@@ -47,77 +51,89 @@ class DieselTruckAudio {
             for (let i = 0; i < len; i++) {
                 const w = Math.random() * 2 - 1;
                 wd[i] = w;
-                lastOut = (lastOut + 0.04 * w) / 1.04;
-                bd[i] = Math.max(-1, Math.min(1, lastOut * 3.2));
+                lastOut = (lastOut + 0.05 * w) / 1.05;
+                bd[i] = Math.max(-1, Math.min(1, lastOut * 3.4));
             }
 
             this.masterGain = this.ctx.createGain();
             this.masterGain.gain.value = this.muted ? 0 : 1.0;
             this.masterGain.connect(this.ctx.destination);
 
+            // Warm diesel lowpass filter (cuts harsh buzz, keeps deep woody diesel growl!)
             this.engineFilter = this.ctx.createBiquadFilter();
             this.engineFilter.type = 'lowpass';
-            this.engineFilter.frequency.value = 135;
-            this.engineFilter.Q.value = 2.2;
+            this.engineFilter.frequency.value = 260;
+            this.engineFilter.Q.value = 1.8;
+
+            // Soft waveshaper for authentic diesel combustion grit
+            const shaper = this.ctx.createWaveShaper();
+            const curve = new Float32Array(256);
+            for (let i = 0; i < 256; i++) {
+                const x = (i * 2) / 256 - 1;
+                curve[i] = Math.tanh(x * 2.2);
+            }
+            shaper.curve = curve;
 
             this.engineGain = this.ctx.createGain();
-            this.engineGain.gain.value = 0.08;
+            this.engineGain.gain.value = 0.22;
 
-            this.mainOsc = this.ctx.createOscillator();
-            this.mainOsc.type = 'triangle';
-            this.mainOsc.frequency.value = 38;
-            const mainG = this.ctx.createGain();
-            mainG.gain.value = 0.62;
-            this.mainOsc.connect(mainG);
-            mainG.connect(this.engineFilter);
+            // Audible 6-cylinder diesel harmonics (58Hz + 87Hz + 29Hz sub)
+            this.cylOsc1 = this.ctx.createOscillator();
+            this.cylOsc1.type = 'sawtooth';
+            this.cylOsc1.frequency.value = 56;
+            const g1 = this.ctx.createGain();
+            g1.gain.value = 0.55;
+            this.cylOsc1.connect(g1); g1.connect(shaper);
+
+            this.cylOsc2 = this.ctx.createOscillator();
+            this.cylOsc2.type = 'triangle';
+            this.cylOsc2.frequency.value = 84;
+            const g2 = this.ctx.createGain();
+            g2.gain.value = 0.45;
+            this.cylOsc2.connect(g2); g2.connect(shaper);
 
             this.subOsc = this.ctx.createOscillator();
             this.subOsc.type = 'sine';
-            this.subOsc.frequency.value = 19;
-            const subG = this.ctx.createGain();
-            subG.gain.value = 0.55;
-            this.subOsc.connect(subG);
-            subG.connect(this.engineFilter);
+            this.subOsc.frequency.value = 42;
+            const gSub = this.ctx.createGain();
+            gSub.gain.value = 0.65;
+            this.subOsc.connect(gSub); gSub.connect(this.engineFilter);
 
-            this.harmOsc = this.ctx.createOscillator();
-            this.harmOsc.type = 'sawtooth';
-            this.harmOsc.frequency.value = 38;
-            const harmG = this.ctx.createGain();
-            harmG.gain.value = 0.22;
-            this.harmOsc.connect(harmG);
-            harmG.connect(this.engineFilter);
+            shaper.connect(this.engineFilter);
 
-            this.lfoOsc = this.ctx.createOscillator();
-            this.lfoOsc.type = 'sine';
-            this.lfoOsc.frequency.value = 13.5;
-            this.lfoGain = this.ctx.createGain();
-            this.lfoGain.gain.value = 26;
-            this.lfoOsc.connect(this.lfoGain);
-            this.lfoGain.connect(this.engineFilter.frequency);
+            // Diesel cylinder firing pulse LFO (authentic rhythmic "gır-gır-gır" diesel idle!)
+            this.chugLfo = this.ctx.createOscillator();
+            this.chugLfo.type = 'sine';
+            this.chugLfo.frequency.value = 14.5;
+            this.chugGain = this.ctx.createGain();
+            this.chugGain.gain.value = 58;
+            this.chugLfo.connect(this.chugGain);
+            this.chugGain.connect(this.engineFilter.frequency);
 
             this.engineFilter.connect(this.engineGain);
             this.engineGain.connect(this.masterGain);
 
+            // Deep exhaust rumble noise (brown noise bandpass 110–300Hz)
             this.exhaustNoise = this.ctx.createBufferSource();
             this.exhaustNoise.buffer = this.brownBuffer;
             this.exhaustNoise.loop = true;
 
             this.exhaustFilter = this.ctx.createBiquadFilter();
             this.exhaustFilter.type = 'bandpass';
-            this.exhaustFilter.frequency.value = 165;
-            this.exhaustFilter.Q.value = 1.4;
+            this.exhaustFilter.frequency.value = 180;
+            this.exhaustFilter.Q.value = 1.1;
 
             this.exhaustGain = this.ctx.createGain();
-            this.exhaustGain.gain.value = 0.035;
+            this.exhaustGain.gain.value = 0.14;
 
             this.exhaustNoise.connect(this.exhaustFilter);
             this.exhaustFilter.connect(this.exhaustGain);
             this.exhaustGain.connect(this.masterGain);
 
-            this.mainOsc.start();
+            this.cylOsc1.start();
+            this.cylOsc2.start();
             this.subOsc.start();
-            this.harmOsc.start();
-            this.lfoOsc.start();
+            this.chugLfo.start();
             this.exhaustNoise.start();
         } catch (e) {}
     }
@@ -129,118 +145,184 @@ class DieselTruckAudio {
         }
     }
 
-    updateEngine(kmh, throttle) {
+    updateEngine(kmh, throttle, braking) {
         if (!this.ctx || !this.started || this.muted) return;
         const now = this.ctx.currentTime;
         const absKmh = Math.abs(kmh);
         let gearRatio = 0;
-        if (absKmh < 10) gearRatio = absKmh / 10;
-        else if (absKmh < 20) gearRatio = 0.34 + ((absKmh - 10) / 10) * 0.66;
-        else if (absKmh < 30) gearRatio = 0.40 + ((absKmh - 20) / 10) * 0.60;
-        else gearRatio = Math.min(1, 0.46 + ((absKmh - 30) / 10) * 0.54);
+        if (absKmh < 12) gearRatio = absKmh / 12;
+        else if (absKmh < 24) gearRatio = 0.35 + ((absKmh - 12) / 12) * 0.65;
+        else if (absKmh < 36) gearRatio = 0.42 + ((absKmh - 24) / 12) * 0.58;
+        else gearRatio = Math.min(1, 0.48 + ((absKmh - 36) / 12) * 0.52);
 
-        const targetRpm = Math.min(1, gearRatio * 0.85 + (throttle ? 0.18 : 0));
-        this.smoothRpm += (targetRpm - this.smoothRpm) * 0.12;
+        const targetRpm = Math.min(1, gearRatio * 0.82 + (throttle ? 0.22 : 0));
+        this.smoothRpm += (targetRpm - this.smoothRpm) * 0.10;
 
-        const mainFreq = 36 + this.smoothRpm * 56;
-        const subFreq = mainFreq * 0.5;
-        const chugFreq = 12.5 + this.smoothRpm * 13;
-        const cutoff = 125 + this.smoothRpm * 195 + (throttle ? 55 : 0);
+        const baseF = 54 + this.smoothRpm * 64; // 54Hz idle -> 118Hz under load (punchy & deep!)
+        const chugF = 14 + this.smoothRpm * 16;
+        const cutoff = 210 + this.smoothRpm * 290 + (throttle ? 110 : 0);
 
-        this.mainOsc.frequency.setTargetAtTime(mainFreq, now, 0.06);
-        this.subOsc.frequency.setTargetAtTime(subFreq, now, 0.06);
-        this.harmOsc.frequency.setTargetAtTime(mainFreq * 1.005, now, 0.06);
-        this.lfoOsc.frequency.setTargetAtTime(chugFreq, now, 0.06);
-        this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.07);
-        this.engineGain.gain.setTargetAtTime(0.075 + this.smoothRpm * 0.055 + (throttle ? 0.025 : 0), now, 0.08);
-        this.exhaustFilter.frequency.setTargetAtTime(160 + this.smoothRpm * 165, now, 0.08);
-        this.exhaustGain.gain.setTargetAtTime(0.03 + this.smoothRpm * 0.05 + (throttle ? 0.045 : 0), now, 0.08);
+        this.cylOsc1.frequency.setTargetAtTime(baseF, now, 0.05);
+        this.cylOsc2.frequency.setTargetAtTime(baseF * 1.5, now, 0.05);
+        this.subOsc.frequency.setTargetAtTime(baseF * 0.75, now, 0.05);
+        this.chugLfo.frequency.setTargetAtTime(chugF, now, 0.05);
+        this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.06);
+        this.engineGain.gain.setTargetAtTime(0.18 + this.smoothRpm * 0.12 + (throttle ? 0.08 : 0), now, 0.07);
+        this.exhaustFilter.frequency.setTargetAtTime(165 + this.smoothRpm * 185, now, 0.07);
+        this.exhaustGain.gain.setTargetAtTime(0.12 + this.smoothRpm * 0.14 + (throttle ? 0.10 : 0), now, 0.07);
+
+        if (this.wasBraking && !braking && absKmh > 1.5) {
+            this.playAirBrake();
+        }
+        this.wasBraking = !!braking;
     }
 
     playImpact(intensity = 0.6) {
+        if (!this.ctx || this.muted) return;
         const nowMs = performance.now();
-        if (!this.ctx || this.muted || nowMs - this.lastImpact < 260) return;
+        if (nowMs - this.lastImpact < 220) return;
         this.lastImpact = nowMs;
         const now = this.ctx.currentTime;
-        const clamped = Math.max(0.2, Math.min(1.0, intensity));
+        const clamped = Math.max(0.25, Math.min(1.0, intensity));
         const osc = this.ctx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(92, now);
-        osc.frequency.exponentialRampToValueAtTime(26, now + 0.22);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(115, now);
+        osc.frequency.exponentialRampToValueAtTime(32, now + 0.24);
         const g = this.ctx.createGain();
-        g.gain.setValueAtTime(0.16 * clamped, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        g.gain.setValueAtTime(0.36 * clamped, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
         osc.connect(g); g.connect(this.masterGain);
-        osc.start(now); osc.stop(now + 0.25);
+        osc.start(now); osc.stop(now + 0.28);
     }
 
     playAirBrake() {
-        if (!this.ctx || !this.whiteBuffer || this.muted) return;
+        if (!this.ctx || this.muted || !this.whiteBuffer) return;
         const now = this.ctx.currentTime;
         const src = this.ctx.createBufferSource();
         src.buffer = this.whiteBuffer;
         const f = this.ctx.createBiquadFilter();
-        f.type = 'bandpass'; f.frequency.setValueAtTime(2200, now); f.Q.value = 1.6;
+        f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 1.4;
         const g = this.ctx.createGain();
         g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.075, now + 0.03);
+        g.gain.linearRampToValueAtTime(0.18, now + 0.03);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
         src.connect(f); f.connect(g); g.connect(this.masterGain);
-        src.start(now); src.stop(now + 0.4);
+        src.start(now); src.stop(now + 0.38);
+    }
+
+    playGearShift() {
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(62, now + 0.07);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.12, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.connect(g); g.connect(this.masterGain);
+        osc.start(now); osc.stop(now + 0.09);
+        this.playAirBrake();
+    }
+
+    startHorn() {
+        this.unlock();
+        if (!this.ctx || this.muted || this.hornNodes) return;
+        const now = this.ctx.currentTime;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'lowpass'; f.frequency.value = 1350;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.22, now + 0.03);
+        const oscs = [176, 222].map(freq => {
+            const o = this.ctx.createOscillator();
+            o.type = 'sawtooth';
+            o.frequency.value = freq;
+            o.connect(f);
+            o.start(now);
+            return o;
+        });
+        f.connect(g); g.connect(this.masterGain);
+        this.hornNodes = { oscs, g };
+    }
+
+    stopHorn() {
+        if (!this.hornNodes || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const { oscs, g } = this.hornNodes;
+        g.gain.cancelScheduledValues(now);
+        g.gain.setTargetAtTime(0.0001, now, 0.04);
+        oscs.forEach(o => { try { o.stop(now + 0.16); } catch (e) {} });
+        this.hornNodes = null;
     }
 
     playHorn() {
-        this.unlock();
-        if (!this.ctx || this.muted) return;
-        const now = this.ctx.currentTime;
-        [275, 345].forEach(freq => {
-            const osc = this.ctx.createOscillator();
-            osc.type = 'sawtooth'; osc.frequency.setValueAtTime(freq, now);
-            const f = this.ctx.createBiquadFilter();
-            f.type = 'lowpass'; f.frequency.value = 780;
-            const g = this.ctx.createGain();
-            g.gain.setValueAtTime(0.001, now);
-            g.gain.linearRampToValueAtTime(0.085, now + 0.04);
-            g.gain.setValueAtTime(0.085, now + 0.35);
-            g.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
-            osc.connect(f); f.connect(g); g.connect(this.masterGain);
-            osc.start(now); osc.stop(now + 0.54);
-        });
+        this.startHorn();
+        setTimeout(() => this.stopHorn(), 420);
     }
 
     playReverseBeep(nowMs) {
-        if (!this.ctx || this.muted || nowMs - this.lastBeep < 700) return;
+        if (!this.ctx || this.muted || nowMs - this.lastBeep < 650) return;
         this.lastBeep = nowMs;
         const now = this.ctx.currentTime;
         const osc = this.ctx.createOscillator();
-        osc.type = 'sine'; osc.frequency.setValueAtTime(1020, now);
+        osc.type = 'sine'; osc.frequency.value = 1040;
         const g = this.ctx.createGain();
         g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.045, now + 0.015);
-        g.gain.setValueAtTime(0.045, now + 0.22);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+        g.gain.linearRampToValueAtTime(0.08, now + 0.015);
+        g.gain.setValueAtTime(0.08, now + 0.18);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
         osc.connect(g); g.connect(this.masterGain);
-        osc.start(now); osc.stop(now + 0.29);
+        osc.start(now); osc.stop(now + 0.24);
     }
 
-    playHydraulic(dur = 1.4, f1 = 115, f2 = 175) {
-        this.unlock();
+    playHydraulic(dur = 1.4, f1 = 110, f2 = 165) {
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f1, now);
+        osc.frequency.linearRampToValueAtTime(f2, now + dur * 0.5);
+        osc.frequency.linearRampToValueAtTime(f1 * 0.9, now + dur);
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 1.8;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.11, now + 0.15);
+        g.gain.setValueAtTime(0.10, now + dur - 0.18);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(f); f.connect(g); g.connect(this.masterGain);
+        osc.start(now); osc.stop(now + dur + 0.05);
+    }
+
+    playMetalLatch() {
         if (!this.ctx || this.muted) return;
         const now = this.ctx.currentTime;
         const osc = this.ctx.createOscillator();
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(f1, now);
-        osc.frequency.linearRampToValueAtTime(f2, now + dur * 0.65);
-        osc.frequency.linearRampToValueAtTime(f1 * 0.92, now + dur);
+        osc.frequency.setValueAtTime(540, now);
+        osc.frequency.exponentialRampToValueAtTime(120, now + 0.12);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.24, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.connect(g); g.connect(this.masterGain);
+        osc.start(now); osc.stop(now + 0.15);
+    }
+
+    playBinRoll(dur = 1.2) {
+        if (!this.ctx || this.muted || !this.brownBuffer) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.brownBuffer; src.loop = true;
         const f = this.ctx.createBiquadFilter();
-        f.type = 'lowpass'; f.frequency.value = 340;
+        f.type = 'lowpass'; f.frequency.value = 260;
         const g = this.ctx.createGain();
         g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.075, now + 0.12);
-        g.gain.setValueAtTime(0.065, now + dur - 0.15);
+        g.gain.linearRampToValueAtTime(0.16, now + 0.1);
+        g.gain.setValueAtTime(0.14, now + dur - 0.15);
         g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-        osc.connect(f); f.connect(g); g.connect(this.masterGain);
-        osc.start(now); osc.stop(now + dur + 0.05);
+        src.connect(f); f.connect(g); g.connect(this.masterGain);
+        src.start(now); src.stop(now + dur + 0.05);
     }
 
     playGateMotor(dur = 1.6) {
@@ -248,66 +330,110 @@ class DieselTruckAudio {
         const now = this.ctx.currentTime;
         const osc = this.ctx.createOscillator();
         osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(92, now);
-        osc.frequency.linearRampToValueAtTime(106, now + dur * 0.5);
-        osc.frequency.linearRampToValueAtTime(88, now + dur);
+        osc.frequency.setValueAtTime(75, now);
+        osc.frequency.linearRampToValueAtTime(92, now + dur * 0.4);
+        osc.frequency.linearRampToValueAtTime(72, now + dur);
         const f = this.ctx.createBiquadFilter();
         f.type = 'lowpass'; f.frequency.value = 260;
         const g = this.ctx.createGain();
         g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.055, now + 0.15);
-        g.gain.setValueAtTime(0.05, now + dur - 0.2);
+        g.gain.linearRampToValueAtTime(0.12, now + 0.12);
+        g.gain.setValueAtTime(0.11, now + dur - 0.2);
         g.gain.exponentialRampToValueAtTime(0.001, now + dur);
         osc.connect(f); f.connect(g); g.connect(this.masterGain);
         osc.start(now); osc.stop(now + dur + 0.05);
     }
 
     playTrashRustle(dur = 0.8) {
-        if (!this.ctx || !this.brownBuffer || this.muted) return;
+        this.playLoudTrashDump(dur);
+    }
+
+    // LOUD, heavy cascading garbage dump & metal hopper bang!
+    playLoudTrashDump(dur = 2.6) {
+        this.unlock();
+        if (!this.ctx || this.muted || !this.brownBuffer || !this.whiteBuffer) return;
         const now = this.ctx.currentTime;
-        const src = this.ctx.createBufferSource();
-        src.buffer = this.brownBuffer;
-        const f = this.ctx.createBiquadFilter();
-        f.type = 'bandpass';
-        f.frequency.setValueAtTime(680, now);
-        f.frequency.linearRampToValueAtTime(260, now + dur);
-        const g = this.ctx.createGain();
-        g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.09, now + 0.08);
-        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-        src.connect(f); f.connect(g); g.connect(this.masterGain);
-        src.start(now); src.stop(now + dur + 0.05);
+
+        // 1. Heavy metallic hopper slam at start
+        const slam = this.ctx.createOscillator();
+        slam.type = 'sawtooth';
+        slam.frequency.setValueAtTime(145, now);
+        slam.frequency.exponentialRampToValueAtTime(38, now + 0.28);
+        const slamG = this.ctx.createGain();
+        slamG.gain.setValueAtTime(0.45, now);
+        slamG.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+        slam.connect(slamG); slamG.connect(this.masterGain);
+        slam.start(now); slam.stop(now + 0.32);
+
+        // 2. Loud low-mid cascading garbage avalanche rumble
+        const lowSrc = this.ctx.createBufferSource();
+        lowSrc.buffer = this.brownBuffer; lowSrc.loop = true;
+        const lowF = this.ctx.createBiquadFilter();
+        lowF.type = 'lowpass'; lowF.frequency.value = 480;
+        const lowG = this.ctx.createGain();
+        lowG.gain.setValueAtTime(0.001, now);
+        lowG.gain.linearRampToValueAtTime(0.58, now + 0.12);
+        lowG.gain.setValueAtTime(0.50, now + Math.max(0.2, dur - 0.45));
+        lowG.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        lowSrc.connect(lowF); lowF.connect(lowG); lowG.connect(this.masterGain);
+        lowSrc.start(now); lowSrc.stop(now + dur + 0.06);
+
+        // 3. Loud crashing plastic/cardboard/debris cascade
+        const hiSrc = this.ctx.createBufferSource();
+        hiSrc.buffer = this.whiteBuffer; hiSrc.loop = true;
+        const hiF = this.ctx.createBiquadFilter();
+        hiF.type = 'bandpass'; hiF.frequency.value = 1150; hiF.Q.value = 0.6;
+        const hiG = this.ctx.createGain();
+        hiG.gain.setValueAtTime(0.001, now);
+        hiG.gain.linearRampToValueAtTime(0.38, now + 0.10);
+        hiG.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        hiSrc.connect(hiF); hiF.connect(hiG); hiG.connect(this.masterGain);
+        hiSrc.start(now); hiSrc.stop(now + dur + 0.06);
+
+        // 4. Multiple loud metallic bin clangs & bottle crashes
+        const clanks = Math.max(6, Math.floor(dur * 6));
+        for (let i = 0; i < clanks; i++) {
+            const t0 = now + 0.06 + Math.random() * Math.max(0.2, dur - 0.25);
+            const osc = this.ctx.createOscillator();
+            osc.type = i % 2 === 0 ? 'triangle' : 'sawtooth';
+            const fStart = i % 3 === 0 ? (680 + Math.random() * 900) : (160 + Math.random() * 240);
+            osc.frequency.setValueAtTime(fStart, t0);
+            osc.frequency.exponentialRampToValueAtTime(fStart * 0.42, t0 + 0.18);
+            const cg = this.ctx.createGain();
+            cg.gain.setValueAtTime(0.22 + Math.random() * 0.12, t0);
+            cg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.20);
+            osc.connect(cg); cg.connect(this.masterGain);
+            osc.start(t0); osc.stop(t0 + 0.22);
+        }
     }
 
     playHeavyThud() {
         if (!this.ctx || this.muted) return;
         const now = this.ctx.currentTime;
         const osc = this.ctx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(85, now);
-        osc.frequency.exponentialRampToValueAtTime(28, now + 0.18);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(98, now);
+        osc.frequency.exponentialRampToValueAtTime(30, now + 0.30);
         const g = this.ctx.createGain();
-        g.gain.setValueAtTime(0.11, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+        g.gain.setValueAtTime(0.38, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
         osc.connect(g); g.connect(this.masterGain);
-        osc.start(now); osc.stop(now + 0.22);
+        osc.start(now); osc.stop(now + 0.34);
     }
 
     playCrunch() {
-        if (!this.ctx || !this.brownBuffer || this.muted) return;
+        if (!this.ctx || this.muted || !this.whiteBuffer) return;
         const now = this.ctx.currentTime;
         const src = this.ctx.createBufferSource();
-        src.buffer = this.brownBuffer;
+        src.buffer = this.whiteBuffer;
         const f = this.ctx.createBiquadFilter();
-        f.type = 'lowpass';
-        f.frequency.setValueAtTime(320, now);
-        f.frequency.linearRampToValueAtTime(105, now + 0.9);
+        f.type = 'lowpass'; f.frequency.setValueAtTime(1400, now);
+        f.frequency.exponentialRampToValueAtTime(260, now + 0.65);
         const g = this.ctx.createGain();
-        g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.12, now + 0.1);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+        g.gain.setValueAtTime(0.28, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
         src.connect(f); f.connect(g); g.connect(this.masterGain);
-        src.start(now); src.stop(now + 1.0);
+        src.start(now); src.stop(now + 0.70);
     }
 }
 

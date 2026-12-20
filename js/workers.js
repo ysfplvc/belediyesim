@@ -254,6 +254,40 @@ function _lerpRot(obj, tx, ty, tz, alpha) {
     obj.rotation.z += (tz - obj.rotation.z) * a;
 }
 
+// Pure distance-driven walk & push pose updater (ALWAYS animates legs & arms proportionally to stepDist!)
+function applyWorkerWalkPose(w, stepDist, dt, isPushing) {
+    w.walkPhase += stepDist * 3.6;
+    const s = Math.sin(w.walkPhase);
+    const c = Math.cos(w.walkPhase);
+    const baseY = w.pelvisBaseY || 0.90;
+    const k = Math.min(1, dt * 15);
+
+    const targetPelvisY = baseY + Math.abs(c) * 0.042 - (isPushing ? 0.04 : 0);
+    w.pelvis.position.y = _lerpVal(w.pelvis.position.y, targetPelvisY, k);
+    _lerpRot(w.pelvis, isPushing ? 0.08 : 0.0, s * 0.065, s * 0.05, k);
+    _lerpRot(w.torsoGroup, isPushing ? 0.30 : 0.07, -s * 0.12, -s * 0.038, k);
+    _lerpRot(w.headGroup, isPushing ? -0.20 : -0.02, s * 0.04, 0, k);
+
+    const strideAmp = isPushing ? 0.64 : 0.60;
+    _lerpRot(w.leftLeg.hip, s * strideAmp, 0, 0, k);
+    _lerpRot(w.leftLeg.knee, 0.06 + Math.max(0, -c) * 0.90, 0, 0, k);
+    _lerpRot(w.rightLeg.hip, -s * strideAmp, 0, 0, k);
+    _lerpRot(w.rightLeg.knee, 0.06 + Math.max(0, c) * 0.90, 0, 0, k);
+
+    if (isPushing) {
+        const pushBob = Math.sin(w.walkPhase * 2) * 0.055;
+        _lerpRot(w.leftArm.shoulder, -1.18 + pushBob, 0.06, 0.06, k);
+        _lerpRot(w.leftArm.elbow, -0.38 - pushBob, 0, 0, k);
+        _lerpRot(w.rightArm.shoulder, -1.18 + pushBob, -0.06, -0.06, k);
+        _lerpRot(w.rightArm.elbow, -0.38 - pushBob, 0, 0, k);
+    } else {
+        _lerpRot(w.leftArm.shoulder, -s * 0.54, 0, 0.05, k);
+        _lerpRot(w.leftArm.elbow, -0.22 - Math.max(0, -s) * 0.46, 0, 0, k);
+        _lerpRot(w.rightArm.shoulder, s * 0.54, 0, -0.05, k);
+        _lerpRot(w.rightArm.elbow, -0.22 - Math.max(0, s) * 0.46, 0, 0, k);
+    }
+}
+
 // Distance-driven fluid procedural walk & push cycle (smooth joint blending, zero foot sliding!)
 function stepWorkerAlongPath(w, path, speed, dt, isPushing) {
     if (!path || path.length === 0) return true;
@@ -270,43 +304,13 @@ function stepWorkerAlongPath(w, path, speed, dt, isPushing) {
     const step = Math.min(dist, speed * dt);
     w.group.position.x += (dx / dist) * step;
     w.group.position.z += (dz / dist) * step;
+    w.group.position.y = _lerpVal(w.group.position.y, 0.05, dt * 8);
     enforceWorkerTruckExclusion(w.group.position);
 
     const targetHeading = Math.atan2(dx, dz);
     w.group.rotation.y = lerpAngle(w.group.rotation.y, targetHeading, dt * 11);
 
-    w.walkPhase += step * 3.35;
-    const s = Math.sin(w.walkPhase);
-    const c = Math.cos(w.walkPhase);
-    const baseY = w.pelvisBaseY || 0.90;
-    const k = Math.min(1, dt * 14);
-
-    // Double-frequency vertical pelvis bounce + natural hip roll + counter-rotating torso
-    const targetPelvisY = baseY + Math.abs(c) * 0.038 - (isPushing ? 0.035 : 0);
-    w.pelvis.position.y = _lerpVal(w.pelvis.position.y, targetPelvisY, k);
-    _lerpRot(w.pelvis, isPushing ? 0.08 : 0.0, s * 0.06, s * 0.048, k);
-    _lerpRot(w.torsoGroup, isPushing ? 0.28 : 0.07, -s * 0.11, -s * 0.035, k);
-    _lerpRot(w.headGroup, isPushing ? -0.18 : -0.02, s * 0.04, 0, k);
-
-    // Natural stride with asymmetric knee flexion (deep bend on swing phase, planted on stance!)
-    const strideAmp = isPushing ? 0.62 : 0.58;
-    _lerpRot(w.leftLeg.hip, s * strideAmp, 0, 0, k);
-    _lerpRot(w.leftLeg.knee, 0.06 + Math.max(0, -c) * 0.86, 0, 0, k);
-    _lerpRot(w.rightLeg.hip, -s * strideAmp, 0, 0, k);
-    _lerpRot(w.rightLeg.knee, 0.06 + Math.max(0, c) * 0.86, 0, 0, k);
-
-    if (isPushing) {
-        const pushBob = Math.sin(w.walkPhase * 2) * 0.06;
-        _lerpRot(w.leftArm.shoulder, -1.16 + pushBob, 0.05, 0.06, k);
-        _lerpRot(w.leftArm.elbow, -0.36 - pushBob, 0, 0, k);
-        _lerpRot(w.rightArm.shoulder, -1.16 + pushBob, -0.05, -0.06, k);
-        _lerpRot(w.rightArm.elbow, -0.36 - pushBob, 0, 0, k);
-    } else {
-        _lerpRot(w.leftArm.shoulder, -s * 0.52, 0, 0.05, k);
-        _lerpRot(w.leftArm.elbow, -0.22 - Math.max(0, -s) * 0.44, 0, 0, k);
-        _lerpRot(w.rightArm.shoulder, s * 0.52, 0, -0.05, k);
-        _lerpRot(w.rightArm.elbow, -0.22 - Math.max(0, s) * 0.44, 0, 0, k);
-    }
+    applyWorkerWalkPose(w, step, dt, isPushing);
     return false;
 }
 

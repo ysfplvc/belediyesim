@@ -91,11 +91,11 @@ function resolveTruckCollisionsSAT() {
         }
     }
 
-    // Outer world perimeter
-    if (vehicle.pos.x < -68) { vehicle.pos.x = -68; hitNx += 1; collided = true; }
-    if (vehicle.pos.x > 119) { vehicle.pos.x = 119; hitNx -= 1; collided = true; }
-    if (vehicle.pos.z < -74) { vehicle.pos.z = -74; hitNz += 1; collided = true; }
-    if (vehicle.pos.z > 68)  { vehicle.pos.z = 68;  hitNz -= 1; collided = true; }
+    // Outer world perimeter (Full 4x City [-108..+108] + East Landfill up to X=+188)
+    if (vehicle.pos.x < -108) { vehicle.pos.x = -108; hitNx += 1; collided = true; }
+    if (vehicle.pos.x > 188)  { vehicle.pos.x = 188;  hitNx -= 1; collided = true; }
+    if (vehicle.pos.z < -108) { vehicle.pos.z = -108; hitNz += 1; collided = true; }
+    if (vehicle.pos.z > 108)  { vehicle.pos.z = 108;  hitNz -= 1; collided = true; }
 
     if (collided) {
         const nLen = Math.hypot(hitNx, hitNz);
@@ -116,6 +116,9 @@ function resolveTruckCollisionsSAT() {
             }
         }
     }
+    // 4. Outer World Bounds (4x City + 80m x 72m Landfill)
+    vehicle.pos.x = Math.max(-108, Math.min(188, vehicle.pos.x));
+    vehicle.pos.z = Math.max(-108, Math.min(108, vehicle.pos.z));
 }
 
 // Segment vs 3D AABB slab test for camera anti-clipping
@@ -186,35 +189,36 @@ let lastExhaustMs = 0;
 function updateVehiclePhysics(dt, elapsed) {
     if (state.isAnimating) {
         vehicle.speed *= 0.85;
-        audio.updateEngine(0, false);
+        audio.updateEngine(0, false, false);
         return;
     }
 
     const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
     const maxSteer = 0.54;
-    const speedFactor = 1 / (1 + Math.abs(vehicle.speed) * 0.05);
-    vehicle.steerAngle += (targetSteer * maxSteer * speedFactor - vehicle.steerAngle) * Math.min(1, dt * 8);
+    const speedFactor = 1 / (1 + Math.abs(vehicle.speed) * 0.045);
+    vehicle.steerAngle += (targetSteer * maxSteer * speedFactor - vehicle.steerAngle) * Math.min(1, dt * 8.5);
 
+    // STRICT D / R ONLY: Brake NEVER auto-reverses! It only slows to 0 km/s.
     let accel = 0;
-    if (vehicle.handbrake) {
-        vehicle.speed *= Math.max(0, 1 - dt * 9);
-        if (Math.abs(vehicle.speed) < 0.05) vehicle.speed = 0;
-    } else {
-        if (input.gas) {
-            if (vehicle.gear === 'D') accel = 5.6;
-            else if (vehicle.gear === 'R') accel = -3.8;
-        }
-        if (input.brake) {
-            if (Math.abs(vehicle.speed) > 0.3) accel = -Math.sign(vehicle.speed) * 13.5;
-            else vehicle.speed = 0;
-        }
-        vehicle.speed += accel * dt;
-        if (!input.gas) {
-            vehicle.speed *= Math.max(0, 1 - dt * 1.45);
-            if (Math.abs(vehicle.speed) < 0.04) vehicle.speed = 0;
-        }
-        vehicle.speed = Math.max(-vehicle.maxRevSpeed, Math.min(vehicle.maxFwdSpeed, vehicle.speed));
+    if (input.gas) {
+        if (vehicle.gear === 'D') accel = 6.2;
+        else if (vehicle.gear === 'R') accel = -4.2;
     }
+    if (input.brake) {
+        if (Math.abs(vehicle.speed) > 0.25) accel = -Math.sign(vehicle.speed) * 14.5;
+        else vehicle.speed = 0;
+    }
+    vehicle.speed += accel * dt;
+    if (input.brake && Math.abs(vehicle.speed) < 0.22) vehicle.speed = 0;
+
+    if (vehicle.gear === 'D' && vehicle.speed < 0 && !input.brake) vehicle.speed *= Math.max(0, 1 - dt * 5);
+    if (vehicle.gear === 'R' && vehicle.speed > 0 && !input.brake) vehicle.speed *= Math.max(0, 1 - dt * 5);
+
+    if (!input.gas && !input.brake) {
+        vehicle.speed *= Math.max(0, 1 - dt * 1.35);
+        if (Math.abs(vehicle.speed) < 0.04) vehicle.speed = 0;
+    }
+    vehicle.speed = Math.max(-vehicle.maxRevSpeed, Math.min(vehicle.maxFwdSpeed, vehicle.speed));
 
     // Sub-stepping (max 0.15m per step) so the truck NEVER tunnels through any collider!
     const totalMove = Math.abs(vehicle.speed * dt);
@@ -246,6 +250,8 @@ function updateVehiclePhysics(dt, elapsed) {
 
     if (steerPivotFL) steerPivotFL.rotation.y = vehicle.steerAngle;
     if (steerPivotFR) steerPivotFR.rotation.y = vehicle.steerAngle;
+    if (steeringWheel) steeringWheel.rotation.z = vehicle.steerAngle * 2.4;
+
     const wheelRot = (vehicle.speed * dt) / 0.50;
     rollingWheels.forEach((w, idx) => {
         const sign = (w.userData && w.userData.rollSign !== undefined) ? w.userData.rollSign : ((idx === 1 || idx === 3) ? -1 : 1);
@@ -255,18 +261,21 @@ function updateVehiclePhysics(dt, elapsed) {
     workers.forEach(w => setWorkerRidePose(w, elapsed));
 
     const nowMs = performance.now();
-    if (input.gas && vehicle.gear !== 'N' && !vehicle.handbrake && nowMs - lastExhaustMs > 260) {
+    if (input.gas && nowMs - lastExhaustMs > 240) {
         lastExhaustMs = nowMs;
         spawnExhaustPuff();
     }
 
-    const braking = input.brake || vehicle.handbrake;
-    brakeLights.forEach(l => l.material.color.setHex(braking ? 0xef4444 : 0x7f1d1d));
+    const braking = !!input.brake;
+    brakeLights.forEach(l => l.material.color.setHex(braking ? 0xff2b2b : 0x7f1d1d));
+    if (brakePointLight) brakePointLight.intensity = braking ? 1.8 : 0.0;
     const reversing = vehicle.gear === 'R' && vehicle.speed < -0.05;
     reverseLights.forEach(l => l.material.color.setHex(reversing ? 0xf8fafc : 0x475569));
     if (reversing) audio.playReverseBeep(nowMs);
 
     const kmh = Math.round(Math.abs(vehicle.speed) * 3.6);
-    audio.updateEngine(kmh, input.gas && !vehicle.handbrake && vehicle.gear !== 'N');
+    const rpmNorm = Math.min(1, (kmh % 14) / 14 * 0.72 + (input.gas ? 0.28 : 0.08));
+    audio.updateEngine(kmh, input.gas, braking);
+    updateDashboardTexture(kmh, rpmNorm, vehicle.gear, state.lightsOn);
     document.getElementById('speed-display').textContent = kmh;
 }
