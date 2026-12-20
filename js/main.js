@@ -1,6 +1,6 @@
 /**
  * ============================================================
- * 12. MAIN BOOT & ANIMATION LOOP (AMASYA GLB EDITION)
+ * 12. MAIN BOOT & ANIMATION LOOP
  * ============================================================
  */
 let clock;
@@ -11,55 +11,50 @@ function bootGame() {
     }
     const container = document.getElementById('game-container');
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xd8e4ee);
-    scene.fog = new THREE.FogExp2(0xd8e4ee, 0.00055);
+    scene.background = new THREE.Color(0x9cbcd4);
+    scene.fog = new THREE.FogExp2(0xa6c1d6, 0.0040);
 
-    camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.25, 3200);
+    camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.2, 340);
 
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
-    if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
-        renderer.outputColorSpace = THREE.SRGBColorSpace;
-    } else {
-        renderer.outputEncoding = THREE.sRGBEncoding;
-    }
+    renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    renderer.toneMappingExposure = 0.88;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
-    hemiLight = new THREE.HemisphereLight(0xcfe4fa, 0x7b7565, 0.85);
+    const hemiLight = new THREE.HemisphereLight(0xcfe4f5, 0x6b675c, 0.44);
     scene.add(hemiLight);
 
     const isMobile = window.innerWidth < 768;
     const shadowRes = isMobile ? 1024 : 2048;
 
-    sunLight = new THREE.DirectionalLight(0xfff1d6, 2.4);
-    sunLight.position.set(48, 68, 38);
+    sunLight = new THREE.DirectionalLight(0xfff4e0, 1.05);
+    sunLight.position.set(34, 54, 26);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = shadowRes;
     sunLight.shadow.mapSize.height = shadowRes;
     sunLight.shadow.camera.near = 5;
-    sunLight.shadow.camera.far = 240;
-    const d = 65;
+    sunLight.shadow.camera.far = 180;
+    const d = 54;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
     sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.0004;
+    sunLight.shadow.bias = -0.0005;
     scene.add(sunLight);
     scene.add(sunLight.target);
 
     buildTextures();
     buildSkyAndClouds();
+    buildCity();
     buildTruckHierarchy();
     if (typeof loadBlenderVehicles === 'function') loadBlenderVehicles();
     bindControls(renderer.domElement);
-
-    // Load Amasya GLB + colliders.json + InstancedMesh world
-    loadAmasyaWorld();
+    updateMissionUI();
 
     window.addEventListener('resize', () => {
         camera.aspect = window.innerWidth / window.innerHeight;
@@ -77,31 +72,22 @@ function animate() {
         const dt = Math.min(0.05, clock.getDelta());
         const elapsed = clock.elapsedTime;
 
-        if (state.mapReady) {
-            updateVehiclePhysics(dt, elapsed);
-            if (typeof updateBlenderVehicles === 'function') updateBlenderVehicles(dt, elapsed);
-            updateWorldAnimations(dt, elapsed);
-            updateLandfillGate(dt, elapsed);
-            updateHopperTrash(dt);
-            updateDumpFallingTrash(dt);
-            updateParticles(dt);
-            checkInteractions();
-        }
+        updateVehiclePhysics(dt, elapsed);
+        if (typeof updateBlenderVehicles === 'function') updateBlenderVehicles(dt, elapsed);
+        updateLandfillGate(dt, elapsed);
+        updateHopperTrash(dt);
+        updateDumpFallingTrash(dt);
+        updateParticles(dt);
+        checkInteractions();
         updateCamera(dt);
-
-        if (skyDomeMesh) {
-            skyDomeMesh.position.set(vehicle.pos.x, 0, vehicle.pos.z);
-        }
 
         clouds.forEach(c => {
             c.group.position.x += c.speed * dt;
-            if (c.group.position.x > 1050) c.group.position.x = -1050;
+            if (c.group.position.x > 160) c.group.position.x = -160;
         });
 
-        // Shadow camera follows the truck across the entire Amasya map
-        sunLight.position.set(vehicle.pos.x + 48, 68, vehicle.pos.z + 38);
+        sunLight.position.set(vehicle.pos.x + 34, 54, vehicle.pos.z + 26);
         sunLight.target.position.copy(vehicle.pos);
-        sunLight.target.updateMatrixWorld();
 
         if (state.lightsOn && beaconInnerBeam) {
             beaconInnerBeam.rotation.y += dt * 8.0;
@@ -111,16 +97,14 @@ function animate() {
 
         bins.forEach(b => {
             if (b.marker.visible) {
-                b.marker.position.y = 2.6 + Math.sin(elapsed * 3.5 + b.id) * 0.22;
+                b.marker.position.y = 2.4 + Math.sin(elapsed * 3.5 + b.id) * 0.2;
                 b.marker.rotation.y += dt * 2.2;
             }
         });
 
         drawMiniMap();
         renderer.render(scene, camera);
-    } catch (e) {
-        console.error('Animate error:', e);
-    }
+    } catch (e) {}
 }
 
 try {

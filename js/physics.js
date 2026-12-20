@@ -64,117 +64,15 @@ function satOBBvsCircle(ox, oz, ohx, ohz, fwdX, fwdZ, rightX, rightZ, cx, cz, cr
     };
 }
 
-function pointInPoly2D(px, pz, poly) {
-    let inside = false;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-        const xi = poly[i][0], zi = poly[i][1];
-        const xj = poly[j][0], zj = poly[j][1];
-        if (((zi > pz) !== (zj > pz)) && (px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-12) + xi)) {
-            inside = !inside;
-        }
-    }
-    return inside;
-}
-
-function circleVsPoly2D(cx, cz, r, poly) {
-    let minD2 = Infinity;
-    let bestQx = cx, bestQz = cz;
-    const n = poly.length;
-    for (let i = 0; i < n; i++) {
-        const a = poly[i];
-        const b = poly[(i + 1) % n];
-        const dx = b[0] - a[0], dz = b[1] - a[1];
-        const l2 = dx * dx + dz * dz;
-        let t = 0;
-        if (l2 > 1e-10) {
-            t = Math.max(0, Math.min(1, ((cx - a[0]) * dx + (cz - a[1]) * dz) / l2));
-        }
-        const qx = a[0] + t * dx;
-        const qz = a[1] + t * dz;
-        const ex = cx - qx, ez = cz - qz;
-        const d2 = ex * ex + ez * ez;
-        if (d2 < minD2) {
-            minD2 = d2;
-            bestQx = qx;
-            bestQz = qz;
-        }
-    }
-    const inside = pointInPoly2D(cx, cz, poly);
-    if (!inside && minD2 >= r * r) return null;
-    const dist = Math.sqrt(minD2);
-    if (inside) {
-        if (dist > 1e-5) {
-            return { nx: (bestQx - cx) / dist, nz: (bestQz - cz) / dist, pen: dist + r };
-        }
-        return { nx: 1, nz: 0, pen: r };
-    } else {
-        if (dist > 1e-5) {
-            return { nx: (cx - bestQx) / dist, nz: (cz - bestQz) / dist, pen: r - dist };
-        }
-        return { nx: 1, nz: 0, pen: r };
-    }
-}
-
-const _nearbyStaticColliders = [];
-
 function resolveTruckCollisionsSAT() {
     const fwdX = Math.sin(vehicle.heading);
     const fwdZ = Math.cos(vehicle.heading);
     const rightX = Math.cos(vehicle.heading);
     const rightZ = -Math.sin(vehicle.heading);
     const ohx = 1.24, ohz = 3.60;
-    const hullOffsets = [-2.35, 0.0, 2.35];
-    const hullR = 1.18;
 
     let hitNx = 0, hitNz = 0, collided = false;
 
-    // 1. Query 64m Spatial Hash Grid (exact building polygons, riverbanks, trees)
-    const pad = 6.0;
-    querySpatialGrid(
-        vehicle.pos.x - pad,
-        vehicle.pos.x + pad,
-        vehicle.pos.z - pad,
-        vehicle.pos.z + pad,
-        _nearbyStaticColliders
-    );
-
-    for (let i = 0; i < _nearbyStaticColliders.length; i++) {
-        const c = _nearbyStaticColliders[i];
-        if (!c.active) continue;
-        if (c.type === 'poly' && c.poly) {
-            // Fast broad-phase AABB reject
-            if (Math.abs(vehicle.pos.x - c.cx) > c.hx + 4.2 || Math.abs(vehicle.pos.z - c.cz) > c.hz + 4.2) continue;
-            // Exact 3-circle truck hull vs building footprint polygon
-            for (let k = 0; k < 3; k++) {
-                const hx = vehicle.pos.x + fwdX * hullOffsets[k];
-                const hz = vehicle.pos.z + fwdZ * hullOffsets[k];
-                const res = circleVsPoly2D(hx, hz, hullR, c.poly);
-                if (res) {
-                    vehicle.pos.x += res.nx * res.pen;
-                    vehicle.pos.z += res.nz * res.pen;
-                    hitNx += res.nx;
-                    hitNz += res.nz;
-                    collided = true;
-                }
-            }
-            continue;
-        }
-        let res = null;
-        if (c.type === 'aabb') {
-            res = satOBBvsAABB(vehicle.pos.x, vehicle.pos.z, ohx, ohz, fwdX, fwdZ, rightX, rightZ, c.cx, c.cz, c.hx, c.hz);
-        } else {
-            res = satOBBvsCircle(vehicle.pos.x, vehicle.pos.z, ohx, ohz, fwdX, fwdZ, rightX, rightZ, c.cx, c.cz, c.r);
-        }
-        if (res) {
-            vehicle.pos.x += res.nx * res.pen;
-            vehicle.pos.z += res.nz * res.pen;
-            hitNx += res.nx;
-            hitNz += res.nz;
-            collided = true;
-        }
-    }
-
-    // 2. Dynamic colliders (bins, dump zone gate/props)
     for (let i = 0; i < worldColliders.length; i++) {
         const c = worldColliders[i];
         if (!c.active) continue;
@@ -193,11 +91,11 @@ function resolveTruckCollisionsSAT() {
         }
     }
 
-    // 3. Amasya map bounds (from colliders.json with 12m inner buffer)
-    if (vehicle.pos.x < mapBounds.minX) { vehicle.pos.x = mapBounds.minX; hitNx += 1; collided = true; }
-    if (vehicle.pos.x > mapBounds.maxX) { vehicle.pos.x = mapBounds.maxX; hitNx -= 1; collided = true; }
-    if (vehicle.pos.z < mapBounds.minZ) { vehicle.pos.z = mapBounds.minZ; hitNz += 1; collided = true; }
-    if (vehicle.pos.z > mapBounds.maxZ) { vehicle.pos.z = mapBounds.maxZ; hitNz -= 1; collided = true; }
+    // Outer world perimeter
+    if (vehicle.pos.x < -68) { vehicle.pos.x = -68; hitNx += 1; collided = true; }
+    if (vehicle.pos.x > 119) { vehicle.pos.x = 119; hitNx -= 1; collided = true; }
+    if (vehicle.pos.z < -74) { vehicle.pos.z = -74; hitNz += 1; collided = true; }
+    if (vehicle.pos.z > 68)  { vehicle.pos.z = 68;  hitNz -= 1; collided = true; }
 
     if (collided) {
         const nLen = Math.hypot(hitNx, hitNz);

@@ -53,8 +53,8 @@ function toggleHandbrake() {
 
 function resetShift() {
     if (state.isAnimating) return;
-    vehicle.pos.set(truckSpawn.x, 0, truckSpawn.z);
-    vehicle.heading = truckSpawn.heading;
+    vehicle.pos.set(0, 0, 26);
+    vehicle.heading = Math.PI;
     vehicle.speed = 0;
     vehicle.steerAngle = 0;
     setGear('D');
@@ -101,8 +101,6 @@ function bindControls(canvas) {
     const vehBtn = document.getElementById('btn-vehicle');
     if (vehBtn) vehBtn.addEventListener('click', switchVehicle);
     document.getElementById('btn-camera').addEventListener('click', cycleCamera);
-    const timeBtn = document.getElementById('btn-time');
-    if (timeBtn) timeBtn.addEventListener('click', () => applyTimeOfDay(state.timeMode + 1));
     document.getElementById('btn-lights').addEventListener('click', () => {
         state.lightsOn = !state.lightsOn;
         headlights.forEach(h => h.visible = state.lightsOn);
@@ -137,7 +135,6 @@ function bindControls(canvas) {
         if (k === 'v') switchVehicle();
         if (k === 'f') toggleSweeperDump();
         if (k === 'c') cycleCamera();
-        if (k === 't') applyTimeOfDay(state.timeMode + 1);
         if (k === 'h') audio.playHorn();
         if (k === 'l') document.getElementById('btn-lights').click();
     });

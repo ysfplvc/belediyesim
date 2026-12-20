@@ -84,18 +84,15 @@ function updateMissionUI() {
         return;
     }
     document.getElementById('bins-counter').textContent = state.collectedCount + ' / ' + state.totalBins;
-    const truckCap = Math.min(10, Math.max(1, state.totalBins));
-    const pct = Math.min(100, Math.round((state.cargoCount / truckCap) * 100));
+    const pct = Math.min(100, Math.round((state.cargoCount / state.totalBins) * 100));
     document.getElementById('cargo-pct').textContent = pct + '%';
     document.getElementById('cargo-bar').style.width = pct + '%';
     if (state.collectedCount >= state.totalBins && state.cargoCount > 0) {
-        status.textContent = 'Tüm konteynerler toplandı! Turuncu Döküm Sahası\'na gidip boşaltın.';
+        status.textContent = 'Tüm konteynerler toplandı! Doğu kapısından Atık Depolama Sahası\'na girip boşaltın.';
     } else if (state.collectedCount >= state.totalBins && state.cargoCount === 0) {
-        status.textContent = 'Vardiya tamamlandı! Amasya tertemiz.';
-    } else if (pct >= 100) {
-        status.textContent = 'Kasa doldu! Mini haritadaki turuncu Döküm Sahası\'na gidip boşaltın.';
+        status.textContent = 'Vardiya tamamlandı! Şehir tertemiz.';
     } else {
-        status.textContent = 'Yeşil işaretli konteynerlere yanaşıp durun (E: Topla).';
+        status.textContent = 'Yeşil işaretli konteynerlere yanaşıp durun.';
     }
 }
 
@@ -137,143 +134,63 @@ function updateCamera(dt) {
         lookAtPos.copy(vehicle.pos).addScaledVector(forward, 3.5).add(new THREE.Vector3(0, 1.5, 0));
     }
 
-function raySegmentHitsPoly2D(p0, p1, col) {
-    const dx = p1.x - p0.x, dz = p1.z - p0.z;
-    const poly = col.poly;
-    let bestT = null;
-    for (let i = 0; i < poly.length; i++) {
-        const a = poly[i], b = poly[(i + 1) % poly.length];
-        const ex = b[0] - a[0], ez = b[1] - a[1];
-        const denom = dx * ez - dz * ex;
-        if (Math.abs(denom) < 1e-7) continue;
-        const qpx = a[0] - p0.x, qpz = a[1] - p0.z;
-        const t = (qpx * ez - qpz * ex) / denom;
-        const u = (qpx * dz - qpz * dx) / denom;
-        if (t > 0.05 && t < 1.0 && u >= 0.0 && u <= 1.0) {
-            const hitY = p0.y + (p1.y - p0.y) * t;
-            if (hitY <= col.h + 0.5) {
-                if (bestT === null || t < bestT) bestT = t;
-            }
-        }
-    }
-    return bestT;
-}
-
-    // Camera Obstacle Anti-Clipping: ray-test against exact building polygons
+    // Camera Obstacle Anti-Clipping: ray-test from lookAtPos to desired targetPos
     let bestT = 1.0;
-    const camNearby = [];
-    querySpatialGrid(
-        Math.min(lookAtPos.x, targetPos.x) - 4,
-        Math.max(lookAtPos.x, targetPos.x) + 4,
-        Math.min(lookAtPos.z, targetPos.z) - 4,
-        Math.max(lookAtPos.z, targetPos.z) + 4,
-        camNearby
-    );
-    for (let i = 0; i < camNearby.length; i++) {
-        const c = camNearby[i];
-        if (!c.active || !c.tall) continue;
-        let tHit = null;
-        if (c.type === 'poly' && c.poly) {
-            tHit = raySegmentHitsPoly2D(lookAtPos, targetPos, c);
-        } else if (c.type === 'aabb') {
-            tHit = raySegmentHitsAABB(lookAtPos, targetPos, c);
-        }
+    for (let i = 0; i < worldColliders.length; i++) {
+        const c = worldColliders[i];
+        if (!c.active || !c.tall || c.type !== 'aabb') continue;
+        const tHit = raySegmentHitsAABB(lookAtPos, targetPos, c);
         if (tHit !== null && tHit < bestT) bestT = tHit;
     }
     if (bestT < 1.0) {
         const fullDist = lookAtPos.distanceTo(targetPos);
-        const safeDist = Math.max(7.2, bestT * fullDist - 0.8);
+        const safeDist = Math.max(2.6, bestT * fullDist - 0.6);
         targetPos.copy(lookAtPos).lerp(targetPos, safeDist / Math.max(0.01, fullDist));
-        // Slightly lift camera when close to a wall so it never dips inside the truck roof
-        targetPos.y = Math.max(targetPos.y, 4.8);
     }
 
     camera.position.lerp(targetPos, Math.min(1, dt * 7.5));
     camera.lookAt(lookAtPos);
 }
 
-const _mmNearby = [];
 function drawMiniMap() {
     const canvas = document.getElementById('minimap');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     const w = canvas.width, h = canvas.height;
-    const halfW = w * 0.5, halfH = h * 0.5;
-    const range = 185; // +/- 185m radar radius around truck
-    const scale = halfW / range;
-
-    ctx.fillStyle = '#141d28';
+    ctx.fillStyle = '#18222e';
     ctx.fillRect(0, 0, w, h);
 
-    const vx = vehicle.pos.x, vz = vehicle.pos.z;
-    const toX = x => halfW + (x - vx) * scale;
-    const toZ = z => halfH + (z - vz) * scale;
+    const toX = x => ((x + 72) / 200) * w;
+    const toZ = z => ((z + 82) / 156) * h;
 
-    // 1. Yesilirmak river
-    ctx.fillStyle = '#246662';
-    for (let i = 0; i < minimapRiverPts.length; i++) {
-        const rp = minimapRiverPts[i];
-        if (Math.abs(rp.x - vx) > range + 20 || Math.abs(rp.z - vz) > range + 20) continue;
-        ctx.fillRect(toX(rp.x) - 3.5, toZ(rp.z) - 3.5, 7, 7);
-    }
-
-    // 2. Nearby buildings from 64m spatial hash grid (exact rotated polygons!)
-    querySpatialGrid(vx - range, vx + range, vz - range, vz + range, _mmNearby);
     ctx.fillStyle = '#475569';
-    for (let i = 0; i < _mmNearby.length; i++) {
-        const c = _mmNearby[i];
-        if (!c.active || !c.tall) continue;
-        if (c.type === 'poly' && c.poly && c.poly.length >= 3) {
-            ctx.beginPath();
-            ctx.moveTo(toX(c.poly[0][0]), toZ(c.poly[0][1]));
-            for (let k = 1; k < c.poly.length; k++) {
-                ctx.lineTo(toX(c.poly[k][0]), toZ(c.poly[k][1]));
-            }
-            ctx.closePath();
-            ctx.fill();
-        } else if (c.type === 'aabb') {
-            const bx = toX(c.cx - c.hx);
-            const bz = toZ(c.cz - c.hz);
-            ctx.fillRect(bx, bz, Math.max(1.5, c.hx * 2 * scale), Math.max(1.5, c.hz * 2 * scale));
-        }
-    }
+    [-48, 0, 48].forEach(r => {
+        ctx.fillRect(toX(r) - 3, toZ(-66), 6, toZ(66) - toZ(-66));
+        ctx.fillRect(toX(-66), toZ(r) - 3, toX(60) - toX(-66), 6);
+    });
 
-    // 3. Full garbage bins within radar range
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.5;
+    const lx = toX(60), lz = toZ(-77), lw = toX(122) - lx, lh = toZ(-19) - lz;
+    ctx.fillRect(lx, lz, lw, lh);
+    ctx.strokeRect(lx, lz, lw, lh);
+
+    ctx.fillStyle = gateObj.isOpen ? '#22c55e' : '#ef4444';
+    ctx.fillRect(toX(59), toZ(-54), 3, toZ(-42) - toZ(-54));
+
     ctx.fillStyle = '#22c55e';
-    for (let i = 0; i < bins.length; i++) {
-        const b = bins[i];
-        if (b.state !== 'full') continue;
-        const dx = b.homePos.x - vx, dz = b.homePos.z - vz;
-        if (Math.abs(dx) > range || Math.abs(dz) > range) continue;
+    bins.forEach(b => {
+        if (b.state !== 'full') return;
         ctx.beginPath();
-        ctx.arc(halfW + dx * scale, halfH + dz * scale, 2.8, 0, Math.PI * 2);
+        ctx.arc(toX(b.homePos.x), toZ(b.homePos.z), 3.2, 0, Math.PI * 2);
         ctx.fill();
-    }
+    });
 
-    // 4. Dump bay marker (clamped to radar edge if outside range)
-    const ddx = DUMP_BAY_CENTER.x - vx;
-    const ddz = DUMP_BAY_CENTER.z - vz;
-    const dDist = Math.hypot(ddx, ddz);
-    let mx = halfW + ddx * scale;
-    let mz = halfH + ddz * scale;
-    if (dDist > range - 14) {
-        const ang = Math.atan2(ddz, ddx);
-        mx = halfW + Math.cos(ang) * (halfW - 7);
-        mz = halfH + Math.sin(ang) * (halfH - 7);
-    }
-    ctx.fillStyle = '#f59e0b';
-    ctx.strokeStyle = '#fef3c7';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(mx, mz, 4.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // 5. Truck arrow at center
     ctx.save();
-    ctx.translate(halfW, halfH);
+    ctx.translate(toX(vehicle.pos.x), toZ(vehicle.pos.z));
     ctx.rotate(-vehicle.heading + Math.PI);
-    ctx.fillStyle = '#34d399';
+    ctx.fillStyle = '#2CA83A';
     ctx.beginPath();
     ctx.moveTo(0, -5.5);
     ctx.lineTo(3.8, 4.2);
