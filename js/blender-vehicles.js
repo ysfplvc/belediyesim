@@ -1,0 +1,510 @@
+/**
+ * ============================================================
+ * 6B. BLENDER GLB VEHICLES LOADER & ROAD SWEEPER CONTROLLER
+ *     Integrates assets/garbage_truck.glb & assets/sweeper/road_sweeper.glb
+ * ============================================================
+ */
+
+const blenderGarbage = {
+    loaded: false,
+    bodyGroup: null,
+    wheelsGroup: null,
+    steerPivotFL: null,
+    steerPivotFR: null,
+    rollingWheels: [],
+    slideBasePos: new THREE.Vector3(),
+    beaconMats: [],
+    brakeMats: [],
+    reverseMats: [],
+    amberMats: []
+};
+
+const blenderSweeper = {
+    loaded: false,
+    bodyGroup: null,
+    wheelsGroup: null,
+    steerPivotFL: null,
+    steerPivotFR: null,
+    rollingWheels: [],
+    sweeperAssembly: null,
+    asmBaseY: 0,
+    brushArmL: null,
+    brushArmR: null,
+    gutterBrushL: null,
+    gutterBrushR: null,
+    centerRoller: null,
+    hopperHinge: null,
+    hopperCylinder: null,
+    tailgateHinge: null,
+    beaconMats: [],
+    deployAmount: 0,
+    dumpAmount: 0,
+    lastMistMs: 0
+};
+
+let proceduralGarbageRefs = {
+    bodyChildren: [],
+    wheelChildren: [],
+    steerPivotFL: null,
+    steerPivotFR: null,
+    rollingWheels: []
+};
+
+function _prepGLBMeshes(root) {
+    root.traverse(obj => {
+        if (obj.isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach(m => {
+                if (!m) return;
+                if (m.map) m.map.encoding = THREE.sRGBEncoding;
+                m.needsUpdate = true;
+            });
+        }
+    });
+}
+
+function _collectMatByName(root, matName) {
+    const found = new Set();
+    root.traverse(obj => {
+        if (!obj.isMesh || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach(m => {
+            if (m && m.name && m.name.indexOf(matName) === 0) found.add(m);
+        });
+    });
+    return Array.from(found);
+}
+
+function _reparentKeepLocal(node, newParent) {
+    if (!node || !newParent) return;
+    newParent.add(node);
+}
+
+function loadBlenderVehicles() {
+    if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader === 'undefined') {
+        console.warn('THREE.GLTFLoader bulunamadı; prosedürel kamyon kullanılıyor.');
+        return;
+    }
+
+    // Save procedural garbage truck references so we can hide them once GLB loads
+    proceduralGarbageRefs.bodyChildren = truckSuspensionGroup.children.slice();
+    proceduralGarbageRefs.wheelChildren = truckRoot.children.filter(c => c !== truckSuspensionGroup);
+    proceduralGarbageRefs.steerPivotFL = steerPivotFL;
+    proceduralGarbageRefs.steerPivotFR = steerPivotFR;
+    proceduralGarbageRefs.rollingWheels = rollingWheels.slice();
+
+    const loader = new THREE.GLTFLoader();
+
+    // 1. Load Blender Garbage Truck (assets/garbage_truck.glb)
+    loader.load(
+        'assets/garbage_truck.glb',
+        gltf => {
+            const root = gltf.scene;
+            _prepGLBMeshes(root);
+
+            const glbTruckRoot = root.getObjectByName('Truck_Root') || root;
+
+            const bodyGrp = new THREE.Group();
+            bodyGrp.name = 'GLB_Garbage_Body';
+            const wheelsGrp = new THREE.Group();
+            wheelsGrp.name = 'GLB_Garbage_Wheels';
+
+            // Separate wheel nodes (fixed to truckRoot) from sprung body nodes (fixed to truckSuspensionGroup)
+            const spFL = glbTruckRoot.getObjectByName('SteerPivot_FL');
+            const spFR = glbTruckRoot.getObjectByName('SteerPivot_FR');
+            const wFL = glbTruckRoot.getObjectByName('Wheel_FL');
+            const wFR = glbTruckRoot.getObjectByName('Wheel_FR');
+            const wRL = glbTruckRoot.getObjectByName('Wheel_RL');
+            const wRR = glbTruckRoot.getObjectByName('Wheel_RR');
+
+            if (spFL) _reparentKeepLocal(spFL, wheelsGrp);
+            if (spFR) _reparentKeepLocal(spFR, wheelsGrp);
+            if (wRL) _reparentKeepLocal(wRL, wheelsGrp);
+            if (wRR) _reparentKeepLocal(wRR, wheelsGrp);
+
+            bodyGrp.add(glbTruckRoot);
+
+            // Hide Trash_Inside_Volume helper box
+            const trashVol = glbTruckRoot.getObjectByName('Trash_Inside_Volume');
+            if (trashVol) trashVol.visible = false;
+
+            // Attach packedTrashMesh & ejectorPlate inside Blender Compactor_Body
+            if (packedTrashMesh) {
+                packedTrashMesh.position.set(0, 1.5, -0.4);
+                bodyGrp.add(packedTrashMesh);
+            }
+            if (ejectorPlate) {
+                ejectorPlate.position.set(0, 1.95, 1.18);
+                bodyGrp.add(ejectorPlate);
+            }
+
+            // Rebind all gameplay animation handles to Blender GLB pivots!
+            const glbTailgateHinge = glbTruckRoot.getObjectByName('Tailgate_Hinge');
+            const glbLifterPivot = glbTruckRoot.getObjectByName('Lifter_Pivot');
+            const glbSlidePlate = glbTruckRoot.getObjectByName('Compactor_SlidePlate');
+            const glbSweepBlade = glbTruckRoot.getObjectByName('Compactor_SweepBlade');
+            const glbControlBox = glbTruckRoot.getObjectByName('Control_Box_R');
+            const glbBeacon = glbTruckRoot.getObjectByName('Beacon_Light');
+
+            if (glbTailgateHinge) {
+                tailgateHinge = glbTailgateHinge;
+                // CRITICAL: Rebind tailgateBody so workers & hopper trash attach to Blender's visible Tailgate_Hinge!
+                tailgateBody = glbTailgateHinge;
+                workers.forEach(w => {
+                    w.mountLocal.set(w.side * 1.24, -2.34, -1.07);
+                    if (!state.isAnimating) {
+                        tailgateBody.add(w.group);
+                        w.group.position.copy(w.mountLocal);
+                        w.group.rotation.set(0, 0, 0);
+                    }
+                });
+            }
+            if (glbLifterPivot) {
+                lifterPivot = glbLifterPivot;
+                // Attach binAttachPoint cleanly onto Blender's Lifter_Pivot!
+                if (!binAttachPoint) binAttachPoint = new THREE.Group();
+                binAttachPoint.position.set(0, -0.46, -0.58);
+                binAttachPoint.rotation.set(0, 0, 0);
+                lifterPivot.add(binAttachPoint);
+            }
+            if (glbSlidePlate) {
+                compactorSlidePlate = glbSlidePlate;
+                blenderGarbage.slideBasePos.copy(glbSlidePlate.position);
+            }
+            if (glbSweepBlade) compactorSweepBlade = glbSweepBlade;
+            if (glbControlBox) controlBoxR = glbControlBox;
+            if (glbBeacon) beaconLight = glbBeacon;
+
+            // Mark Blender wheels with forward rollSign = +1
+            const gWheels = [wFL, wFR, wRL, wRR].filter(Boolean);
+            gWheels.forEach(w => { w.userData.rollSign = 1; });
+
+            blenderGarbage.bodyGroup = bodyGrp;
+            blenderGarbage.wheelsGroup = wheelsGrp;
+            blenderGarbage.steerPivotFL = spFL;
+            blenderGarbage.steerPivotFR = spFR;
+            blenderGarbage.rollingWheels = gWheels;
+            blenderGarbage.beaconMats = _collectMatByName(bodyGrp, 'Mat_Light_Amber');
+            blenderGarbage.brakeMats = _collectMatByName(bodyGrp, 'Mat_Light_Red');
+            blenderGarbage.reverseMats = _collectMatByName(bodyGrp, 'Mat_Light_White');
+            blenderGarbage.loaded = true;
+
+            truckSuspensionGroup.add(bodyGrp);
+            truckRoot.add(wheelsGrp);
+
+            // Hide procedural garbage truck meshes now that Blender GLB is active!
+            proceduralGarbageRefs.bodyChildren.forEach(c => { c.visible = false; });
+            proceduralGarbageRefs.wheelChildren.forEach(c => { c.visible = false; });
+            state.usingBlenderGarbage = true;
+
+            // Apply active vehicle visibility & bindings
+            applyActiveVehicleVisuals();
+            console.log('Blender Çöp Kamyonu (assets/garbage_truck.glb) başarıyla yüklendi.');
+        },
+        undefined,
+        err => {
+            console.warn('garbage_truck.glb yüklenemedi, prosedürel model kullanılıyor:', err);
+        }
+    );
+
+    // 2. Load Blender Vacuum Road Sweeper (assets/sweeper/road_sweeper.glb)
+    loader.load(
+        'assets/sweeper/road_sweeper.glb',
+        gltf => {
+            const root = gltf.scene;
+            _prepGLBMeshes(root);
+
+            const glbSweeperRoot = root.getObjectByName('Sweeper_Root') || root;
+
+            const bodyGrp = new THREE.Group();
+            bodyGrp.name = 'GLB_Sweeper_Body';
+            const wheelsGrp = new THREE.Group();
+            wheelsGrp.name = 'GLB_Sweeper_Wheels';
+
+            const spFL = glbSweeperRoot.getObjectByName('SteerPivot_FL');
+            const spFR = glbSweeperRoot.getObjectByName('SteerPivot_FR');
+            const wFL = glbSweeperRoot.getObjectByName('Wheel_FL');
+            const wFR = glbSweeperRoot.getObjectByName('Wheel_FR');
+            const wRL = glbSweeperRoot.getObjectByName('Wheel_RL');
+            const wRR = glbSweeperRoot.getObjectByName('Wheel_RR');
+
+            if (spFL) _reparentKeepLocal(spFL, wheelsGrp);
+            if (spFR) _reparentKeepLocal(spFR, wheelsGrp);
+            if (wRL) _reparentKeepLocal(wRL, wheelsGrp);
+            if (wRR) _reparentKeepLocal(wRR, wheelsGrp);
+
+            bodyGrp.add(glbSweeperRoot);
+
+            const sWheels = [wFL, wFR, wRL, wRR].filter(Boolean);
+            sWheels.forEach(w => { w.userData.rollSign = 1; });
+
+            blenderSweeper.bodyGroup = bodyGrp;
+            blenderSweeper.wheelsGroup = wheelsGrp;
+            blenderSweeper.steerPivotFL = spFL;
+            blenderSweeper.steerPivotFR = spFR;
+            blenderSweeper.rollingWheels = sWheels;
+
+            blenderSweeper.sweeperAssembly = glbSweeperRoot.getObjectByName('Sweeper_Assembly');
+            if (blenderSweeper.sweeperAssembly) {
+                blenderSweeper.asmBaseY = blenderSweeper.sweeperAssembly.position.y;
+            }
+            blenderSweeper.brushArmL = glbSweeperRoot.getObjectByName('Brush_Arm_L');
+            blenderSweeper.brushArmR = glbSweeperRoot.getObjectByName('Brush_Arm_R');
+            blenderSweeper.gutterBrushL = glbSweeperRoot.getObjectByName('Gutter_Brush_L');
+            blenderSweeper.gutterBrushR = glbSweeperRoot.getObjectByName('Gutter_Brush_R');
+            blenderSweeper.centerRoller = glbSweeperRoot.getObjectByName('Center_Roller_Brush');
+            blenderSweeper.hopperHinge = glbSweeperRoot.getObjectByName('Hopper_Hinge_Pivot');
+            blenderSweeper.hopperCylinder = glbSweeperRoot.getObjectByName('Hopper_Hydraulic_Cylinder');
+            blenderSweeper.tailgateHinge = glbSweeperRoot.getObjectByName('Tailgate_Hinge');
+            blenderSweeper.beaconMats = _collectMatByName(bodyGrp, 'Mat_Amber_Beacon');
+            blenderSweeper.loaded = true;
+            state.sweeperLoaded = true;
+
+            truckSuspensionGroup.add(bodyGrp);
+            truckRoot.add(wheelsGrp);
+
+            applyActiveVehicleVisuals();
+            console.log('Blender Yol Süpürme Aracı (assets/sweeper/road_sweeper.glb) başarıyla yüklendi.');
+        },
+        undefined,
+        err => {
+            console.warn('road_sweeper.glb yüklenemedi:', err);
+        }
+    );
+
+    // 3. Load Blender Articulated Sanitation Worker (assets/worker/sanitation_worker.glb)
+    loader.load(
+        'assets/worker/sanitation_worker.glb',
+        gltf => {
+            const templateRoot = gltf.scene;
+            _prepGLBMeshes(templateRoot);
+
+            workers.forEach((w, idx) => {
+                const clone = templateRoot.clone(true);
+                const workerRoot = clone.getObjectByName('Worker_Root') || clone;
+
+                // Give Worker 1 a distinct yellow municipal cap
+                if (idx === 1) {
+                    workerRoot.traverse(obj => {
+                        if (!obj.isMesh || !obj.material) return;
+                        const replaceCap = m => {
+                            if (m && m.name && m.name.indexOf('Mat_Worker_Cap') === 0) {
+                                const cMat = m.clone();
+                                cMat.color.setHex(0xeab308);
+                                return cMat;
+                            }
+                            return m;
+                        };
+                        obj.material = Array.isArray(obj.material)
+                            ? obj.material.map(replaceCap)
+                            : replaceCap(obj.material);
+                    });
+                }
+
+                // Clear procedural cylinders from w.group and insert Blender articulated worker
+                while (w.group.children.length > 0) {
+                    w.group.remove(w.group.children[0]);
+                }
+                w.group.add(workerRoot);
+
+                // Rebind animation joints to Blender GLB pivots
+                const pelvis = workerRoot.getObjectByName('Pelvis');
+                const torso = workerRoot.getObjectByName('Torso');
+                const head = workerRoot.getObjectByName('Head');
+                const shR = workerRoot.getObjectByName('Shoulder_R'); // at -X
+                const elR = workerRoot.getObjectByName('Elbow_R');
+                const shL = workerRoot.getObjectByName('Shoulder_L'); // at +X
+                const elL = workerRoot.getObjectByName('Elbow_L');
+                const hipR = workerRoot.getObjectByName('Hip_R');     // at -X
+                const knR = workerRoot.getObjectByName('Knee_R');
+                const hipL = workerRoot.getObjectByName('Hip_L');     // at +X
+                const knL = workerRoot.getObjectByName('Knee_L');
+
+                if (pelvis) w.pelvis = pelvis;
+                if (torso) w.torsoGroup = torso;
+                if (head) w.headGroup = head;
+                if (shR && elR) w.leftArm = { shoulder: shR, elbow: elR };   // -X side
+                if (shL && elL) w.rightArm = { shoulder: shL, elbow: elL };  // +X side
+                if (hipR && knR) w.leftLeg = { hip: hipR, knee: knR };       // -X side
+                if (hipL && knL) w.rightLeg = { hip: hipL, knee: knL };      // +X side
+                w.pelvisBaseY = pelvis ? pelvis.position.y : 0.90;
+                w.usingBlenderModel = true;
+            });
+
+            applyActiveVehicleVisuals();
+            console.log('Blender Temizlik Görevlileri (assets/worker/sanitation_worker.glb) başarıyla yüklendi.');
+        },
+        undefined,
+        err => {
+            console.warn('sanitation_worker.glb yüklenemedi:', err);
+        }
+    );
+}
+
+function applyActiveVehicleVisuals() {
+    const isGarbage = state.activeVehicle === 'garbage';
+
+    if (blenderGarbage.loaded) {
+        blenderGarbage.bodyGroup.visible = isGarbage;
+        blenderGarbage.wheelsGroup.visible = isGarbage;
+    } else {
+        proceduralGarbageRefs.bodyChildren.forEach(c => { c.visible = isGarbage; });
+        proceduralGarbageRefs.wheelChildren.forEach(c => { c.visible = isGarbage; });
+    }
+
+    if (blenderSweeper.loaded) {
+        blenderSweeper.bodyGroup.visible = !isGarbage;
+        blenderSweeper.wheelsGroup.visible = !isGarbage;
+    }
+
+    // Rebind active steering & wheel roll arrays
+    if (isGarbage) {
+        if (blenderGarbage.loaded) {
+            steerPivotFL = blenderGarbage.steerPivotFL;
+            steerPivotFR = blenderGarbage.steerPivotFR;
+            rollingWheels = blenderGarbage.rollingWheels;
+        } else {
+            steerPivotFL = proceduralGarbageRefs.steerPivotFL;
+            steerPivotFR = proceduralGarbageRefs.steerPivotFR;
+            rollingWheels = proceduralGarbageRefs.rollingWheels;
+        }
+    } else if (blenderSweeper.loaded) {
+        steerPivotFL = blenderSweeper.steerPivotFL;
+        steerPivotFR = blenderSweeper.steerPivotFR;
+        rollingWheels = blenderSweeper.rollingWheels;
+    }
+
+    // Show rear garbage workers only when driving the Garbage Truck
+    workers.forEach(w => {
+        if (w && w.group) w.group.visible = isGarbage;
+    });
+
+    // Update HUD Vehicle Switcher label
+    const iconEl = document.getElementById('veh-icon');
+    const labelEl = document.getElementById('veh-label');
+    if (iconEl && labelEl) {
+        if (isGarbage) {
+            iconEl.textContent = '🚛';
+            labelEl.textContent = 'Çöp Kamyonu';
+            labelEl.className = 'text-emerald-300';
+        } else {
+            iconEl.textContent = '🧹';
+            labelEl.textContent = 'Yol Süpürme';
+            labelEl.className = 'text-sky-300';
+        }
+    }
+
+    if (typeof updateMissionUI === 'function') updateMissionUI();
+}
+
+function switchVehicle() {
+    if (state.isAnimating) return;
+    audio.unlock();
+    if (state.activeVehicle === 'garbage') {
+        if (!blenderSweeper.loaded) return;
+        state.activeVehicle = 'sweeper';
+    } else {
+        state.activeVehicle = 'garbage';
+        state.sweeperActive = false;
+        state.sweeperDumping = false;
+    }
+    audio.playAirBrake();
+    applyActiveVehicleVisuals();
+}
+
+function toggleSweeperMode() {
+    if (state.activeVehicle !== 'sweeper' || state.isAnimating) return;
+    audio.unlock();
+    state.sweeperActive = !state.sweeperActive;
+    if (state.sweeperActive) state.sweeperDumping = false;
+    audio.playHydraulic(0.5, 130, 195);
+    updateMissionUI();
+}
+
+function toggleSweeperDump() {
+    if (state.activeVehicle !== 'sweeper' || state.isAnimating) return;
+    audio.unlock();
+    state.sweeperDumping = !state.sweeperDumping;
+    if (state.sweeperDumping) {
+        state.sweeperActive = false;
+        if (state.sweeperCargo > 0 && vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18) {
+            state.sweeperCargo = 0;
+        }
+    }
+    audio.playHydraulic(0.9, 105, 165);
+    updateMissionUI();
+}
+
+function updateBlenderVehicles(dt, elapsed) {
+    // 1. Pulse amber beacon emissive on Blender models
+    const pulse = state.lightsOn ? (0.8 + 1.4 * Math.max(0, Math.sin(elapsed * 9.0))) : 0.0;
+    if (blenderGarbage.loaded && state.activeVehicle === 'garbage') {
+        blenderGarbage.beaconMats.forEach(m => {
+            if (m.emissiveIntensity !== undefined) m.emissiveIntensity = pulse;
+        });
+    }
+
+    // 2. Road Sweeper mechanism animations
+    if (!blenderSweeper.loaded || state.activeVehicle !== 'sweeper') return;
+
+    blenderSweeper.beaconMats.forEach(m => {
+        if (m.emissiveIntensity !== undefined) m.emissiveIntensity = pulse;
+    });
+
+    // Smoothly lower/deploy sweeper assembly & swing gutter brush arms out
+    const targetDeploy = state.sweeperActive ? 1.0 : 0.0;
+    blenderSweeper.deployAmount += (targetDeploy - blenderSweeper.deployAmount) * Math.min(1, dt * 5.0);
+    const d = blenderSweeper.deployAmount;
+
+    if (blenderSweeper.sweeperAssembly) {
+        blenderSweeper.sweeperAssembly.position.y = blenderSweeper.asmBaseY - d * 0.05;
+    }
+    if (blenderSweeper.brushArmL) {
+        blenderSweeper.brushArmL.rotation.y = -d * 0.38;
+    }
+    if (blenderSweeper.brushArmR) {
+        blenderSweeper.brushArmR.rotation.y = d * 0.38;
+    }
+
+    // Spin rotary gutter brushes & center horizontal roller brush when active!
+    if (d > 0.15) {
+        const spin = dt * 9.5 * d;
+        if (blenderSweeper.gutterBrushL) blenderSweeper.gutterBrushL.rotation.y += spin;
+        if (blenderSweeper.gutterBrushR) blenderSweeper.gutterBrushR.rotation.y -= spin;
+        if (blenderSweeper.centerRoller) blenderSweeper.centerRoller.rotation.x += spin * 1.1;
+
+        // While driving & sweeping, fill sweeper cargo and emit subtle road water/dust mist
+        const absSpd = Math.abs(vehicle.speed);
+        if (absSpd > 0.4) {
+            state.sweeperCargo = Math.min(100, state.sweeperCargo + absSpd * dt * 0.85);
+            const nowMs = performance.now();
+            if (nowMs - blenderSweeper.lastMistMs > 220) {
+                blenderSweeper.lastMistMs = nowMs;
+                const mistPos = new THREE.Vector3(0, 0.22, -0.75)
+                    .applyAxisAngle(new THREE.Vector3(0, 1, 0), vehicle.heading)
+                    .add(vehicle.pos);
+                spawnDustPuff(mistPos);
+            }
+            const pct = Math.round(state.sweeperCargo);
+            document.getElementById('cargo-pct').textContent = pct + '%';
+            document.getElementById('cargo-bar').style.width = pct + '%';
+        }
+    }
+
+    // Smoothly tip hopper & open rear tailgate when dumping
+    const targetDump = state.sweeperDumping ? 1.0 : 0.0;
+    blenderSweeper.dumpAmount += (targetDump - blenderSweeper.dumpAmount) * Math.min(1, dt * 2.6);
+    const du = blenderSweeper.dumpAmount;
+
+    if (blenderSweeper.hopperHinge) {
+        blenderSweeper.hopperHinge.rotation.x = -du * 0.62; // -35.5 deg tips front of hopper UP!
+    }
+    if (blenderSweeper.tailgateHinge) {
+        blenderSweeper.tailgateHinge.rotation.x = du * 0.55; // +31.5 deg opens tailgate!
+    }
+    if (blenderSweeper.hopperCylinder) {
+        blenderSweeper.hopperCylinder.scale.y = 1.0 + du * 1.15;
+    }
+}

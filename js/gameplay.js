@@ -1,0 +1,496 @@
+/**
+ * ============================================================
+ * 9. COHERENT ZERO-CLIPPING COLLECTION & LANDFILL DUMPING
+ * ============================================================
+ */
+function updatePackedTrashVisual() {
+    if (!packedTrashMesh) return;
+    if (state.cargoCount <= 0) {
+        packedTrashMesh.visible = false;
+    } else {
+        packedTrashMesh.visible = true;
+        const ratio = Math.min(1, state.cargoCount / state.totalBins);
+        packedTrashMesh.scale.set(1, 0.22 + ratio * 0.78, 1);
+        packedTrashMesh.position.set(0, 1.15 + ratio * 0.72, -0.35);
+    }
+}
+
+function spawnHopperTrash() {
+    const bagColors = [0x1f2937, 0x1e3a8a, 0x3f3f46, 0x78350f, 0x14532d];
+    for (let i = 0; i < 16; i++) {
+        let geo;
+        if (i % 3 === 0) geo = new THREE.BoxGeometry(0.28, 0.22, 0.26);
+        else if (i % 3 === 1) geo = new THREE.DodecahedronGeometry(0.18, 0);
+        else geo = new THREE.CylinderGeometry(0.06, 0.06, 0.24, 6);
+
+        const mesh = new THREE.Mesh(
+            geo,
+            new THREE.MeshStandardMaterial({ color: bagColors[i % bagColors.length], roughness: 0.85 })
+        );
+        mesh.position.set(
+            (Math.random() - 0.5) * 1.4,
+            -1.12 + Math.random() * 0.35,
+            -1.08 + Math.random() * 0.45
+        );
+        tailgateBody.add(mesh);
+        activeTrashItems.push({
+            mesh: mesh,
+            vy: -0.4 - Math.random() * 0.8,
+            vz: 0.22 + Math.random() * 0.35
+        });
+    }
+}
+
+function updateHopperTrash(dt) {
+    for (let i = activeTrashItems.length - 1; i >= 0; i--) {
+        const t = activeTrashItems[i];
+        t.vy -= 9.5 * dt;
+        t.mesh.position.y += t.vy * dt;
+        t.mesh.position.z += t.vz * dt;
+        t.mesh.position.x = Math.max(-0.85, Math.min(0.85, t.mesh.position.x));
+        t.mesh.position.z = Math.max(-1.22, Math.min(-0.18, t.mesh.position.z));
+        if (t.mesh.position.y < -1.88) {
+            t.mesh.position.y = -1.88;
+            t.vy = 0;
+            t.vz *= 0.8;
+        }
+    }
+}
+
+function clearHopperTrash() {
+    activeTrashItems.forEach(t => tailgateBody.remove(t.mesh));
+    activeTrashItems = [];
+}
+
+function runCollectionSequence(bin) {
+    state.isAnimating = true;
+    state.animType = 'collect';
+    state.hazardsOn = true;
+    vehicle.speed = 0;
+    bin.state = 'animating';
+    bin.marker.visible = false;
+    bin.collider.active = false;
+    document.getElementById('btn-action').classList.add('hidden');
+    const statusEl = document.getElementById('status-msg');
+    statusEl.textContent = 'Görevliler basamaklardan inip konteynere gidiyor...';
+
+    // Disembark workers cleanly to exterior stepOff positions
+    const stepOffL = truckLocalToWorldXZ(1.88, -3.15);
+    const stepOffR = truckLocalToWorldXZ(-1.88, -3.15);
+    const rearClearL = truckLocalToWorldXZ(1.85, -4.75);
+    const controlStandR = truckLocalToWorldXZ(-1.88, -3.18);
+    const rearCenterStaging = truckLocalToWorldXZ(0, -4.65);
+
+    const controlBoxWorld = new THREE.Vector3();
+    controlBoxR.getWorldPosition(controlBoxWorld);
+    const attachWorld = new THREE.Vector3();
+    binAttachPoint.getWorldPosition(attachWorld);
+    attachWorld.y = 0.06;
+
+    workers.forEach((w, i) => {
+        const wp = new THREE.Vector3();
+        w.group.getWorldPosition(wp);
+        scene.add(w.group);
+        w.group.position.set(wp.x, 0.05, wp.z);
+        w.group.rotation.y = vehicle.heading;
+    });
+
+    // Bin grab point (0.62m behind bin)
+    const binGrabW = bin.homePos.clone();
+    const w0Path = [stepOffL.clone(), ...buildExteriorPath(stepOffL, binGrabW)];
+    const w1Path = [stepOffR.clone(), ...buildExteriorPath(stepOffR, controlStandR)];
+
+    let phase = 0, phaseT = 0, trashSpawned = false;
+    let binReturnPath = [];
+    let w0ReturnPath = [], w1ReturnPath = [];
+    let w0WatchPath = [];
+
+    const stepInterval = setInterval(() => {
+        const dt = 0.016;
+        phaseT += dt;
+
+        if (phase === 0) {
+            const done0 = stepWorkerAlongPath(workers[0], w0Path, 2.7, dt, false);
+            const done1 = stepWorkerAlongPath(workers[1], w1Path, 2.5, dt, false);
+            if (done1) {
+                const dx = controlBoxWorld.x - workers[1].group.position.x;
+                const dz = controlBoxWorld.z - workers[1].group.position.z;
+                workers[1].group.rotation.y = lerpAngle(workers[1].group.rotation.y, Math.atan2(dx, dz), dt * 8);
+                setWorkerWatchPose(workers[1], phaseT, false);
+            }
+            if (done0 && done1) {
+                phase = 1; phaseT = 0;
+                w0Path.length = 0;
+                w0Path.push(...buildExteriorPath(bin.homePos, rearCenterStaging));
+                statusEl.textContent = 'Görevli konteyneri arka kaldırıcıya getiriyor...';
+            }
+        } else if (phase === 1) {
+            // Worker 0 wheels bin cleanly along exterior path to rear staging
+            const target = w0Path[0];
+            if (target) {
+                const dx = target.x - bin.group.position.x;
+                const dz = target.z - bin.group.position.z;
+                const dist = Math.hypot(dx, dz);
+                if (dist < 0.12) {
+                    w0Path.shift();
+                } else {
+                    const step = Math.min(dist, 2.4 * dt);
+                    bin.group.position.x += (dx / dist) * step;
+                    bin.group.position.z += (dz / dist) * step;
+                    const moveHeading = Math.atan2(dx, dz);
+                    bin.group.rotation.y = lerpAngle(bin.group.rotation.y, moveHeading, dt * 8);
+                    bin.casterWheels.forEach(cw => { cw.rotation.x += step * 3.5; });
+
+                    // Worker 0 positioned cleanly 0.62m behind bin handle
+                    const behindX = bin.group.position.x - (dx / dist) * 0.64;
+                    const behindZ = bin.group.position.z - (dz / dist) * 0.64;
+                    workers[0].group.position.set(behindX, 0.05, behindZ);
+                    enforceWorkerTruckExclusion(workers[0].group.position);
+                    workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, moveHeading, dt * 10);
+                    workers[0].walkPhase += step * 3.1;
+                    stepWorkerAlongPath(workers[0], [new THREE.Vector3(behindX, 0.05, behindZ)], 0, dt, true);
+                }
+            }
+            setWorkerWatchPose(workers[1], phaseT, false);
+
+            if (w0Path.length === 0) {
+                binAttachPoint.add(bin.group);
+                bin.group.position.set(0, 0, 0);
+                bin.group.rotation.set(0, 0, 0);
+                w0WatchPath = buildExteriorPath(workers[0].group.position, rearClearL);
+                phase = 2; phaseT = 0;
+                audio.playHydraulic(1.6, 115, 185);
+                statusEl.textContent = 'Görevli kumanda kutusundan konteyneri kaldırıyor...';
+            }
+        } else if (phase === 2) {
+            const doneWatch = stepWorkerAlongPath(workers[0], w0WatchPath, 2.5, dt, false);
+            if (doneWatch) {
+                const dx = attachWorld.x - workers[0].group.position.x;
+                const dz = attachWorld.z - workers[0].group.position.z;
+                workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, Math.atan2(dx, dz), dt * 8);
+                setWorkerWatchPose(workers[0], phaseT, phaseT < 0.7);
+            }
+
+            const dxC = controlBoxWorld.x - workers[1].group.position.x;
+            const dzC = controlBoxWorld.z - workers[1].group.position.z;
+            workers[1].group.rotation.y = lerpAngle(workers[1].group.rotation.y, Math.atan2(dxC, dzC), dt * 8);
+            setWorkerOperateControlPose(workers[1], phaseT);
+
+            const p = Math.min(1, phaseT / 1.9);
+            const liftP = Math.min(1, p / 0.62);
+            const eased = liftP < 0.5 ? 2 * liftP * liftP : 1 - Math.pow(-2 * liftP + 2, 2) / 2;
+            let shake = 0;
+            if (p > 0.64 && p < 0.94) shake = Math.sin((p - 0.64) * 42) * 0.09;
+            lifterPivot.rotation.x = eased * 2.30 + shake;
+            bin.lidPivot.rotation.x = -eased * 1.95;
+            lifterPistons.forEach(r => { r.scale.y = 0.3 + eased * 1.25; });
+
+            if (p > 0.56 && !trashSpawned) {
+                trashSpawned = true;
+                spawnHopperTrash();
+                audio.playTrashRustle(0.8);
+            }
+            if (p >= 1) {
+                phase = 3; phaseT = 0;
+                audio.playCrunch();
+                statusEl.textContent = 'Kızaklı pres ve süpürme bıçağı çöpleri sıkıştırıyor...';
+            }
+        } else if (phase === 3) {
+            const p = Math.min(1, phaseT / 1.55);
+            lifterPivot.rotation.x = (1 - p) * 2.30;
+            bin.lidPivot.rotation.x = -(1 - p) * 1.95;
+            lifterPistons.forEach(r => { r.scale.y = 0.3 + (1 - p) * 1.25; });
+
+            const sweep = Math.sin(p * Math.PI);
+            if (state.usingBlenderGarbage && compactorSlidePlate) {
+                compactorSlidePlate.position.y = blenderGarbage.slideBasePos.y + sweep * 0.36;
+                compactorSlidePlate.position.z = blenderGarbage.slideBasePos.z + sweep * 0.14;
+            } else if (compactorSlidePlate) {
+                compactorSlidePlate.position.y = -0.68 - sweep * 1.02;
+                compactorSlidePlate.position.z = -0.75 + sweep * 0.32;
+            }
+            if (compactorSweepBlade) compactorSweepBlade.rotation.x = -sweep * 0.65;
+            if (p > 0.62) clearHopperTrash();
+
+            setWorkerWatchPose(workers[0], phaseT, false);
+            setWorkerOperateControlPose(workers[1], phaseT);
+
+            if (p >= 1) {
+                if (state.usingBlenderGarbage && compactorSlidePlate) {
+                    compactorSlidePlate.position.copy(blenderGarbage.slideBasePos);
+                } else if (compactorSlidePlate) {
+                    compactorSlidePlate.position.set(0, -0.68, -0.75);
+                }
+                if (compactorSweepBlade) compactorSweepBlade.rotation.x = 0;
+                const curW = new THREE.Vector3();
+                bin.group.getWorldPosition(curW);
+                scene.add(bin.group);
+                bin.group.position.set(curW.x, 0.06, curW.z);
+                bin.group.rotation.set(0, vehicle.heading, 0);
+                binReturnPath = buildExteriorPath(bin.group.position, bin.homePos);
+                phase = 4; phaseT = 0;
+                statusEl.textContent = 'Görevli boş konteyneri yerine bırakıyor...';
+            }
+        } else if (phase === 4) {
+            const target = binReturnPath[0];
+            if (target) {
+                const dx = target.x - bin.group.position.x;
+                const dz = target.z - bin.group.position.z;
+                const dist = Math.hypot(dx, dz);
+                if (dist < 0.12) {
+                    binReturnPath.shift();
+                } else {
+                    const step = Math.min(dist, 2.5 * dt);
+                    bin.group.position.x += (dx / dist) * step;
+                    bin.group.position.z += (dz / dist) * step;
+                    const moveHeading = Math.atan2(dx, dz);
+                    bin.group.rotation.y = lerpAngle(bin.group.rotation.y, moveHeading, dt * 8);
+                    bin.casterWheels.forEach(cw => { cw.rotation.x += step * 3.5; });
+
+                    const behindX = bin.group.position.x - (dx / dist) * 0.64;
+                    const behindZ = bin.group.position.z - (dz / dist) * 0.64;
+                    workers[0].group.position.set(behindX, 0.05, behindZ);
+                    enforceWorkerTruckExclusion(workers[0].group.position);
+                    workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, moveHeading, dt * 10);
+                    workers[0].walkPhase += step * 3.1;
+                }
+            }
+            setWorkerWatchPose(workers[1], phaseT, false);
+
+            if (binReturnPath.length === 0) {
+                bin.group.position.copy(bin.homePos);
+                bin.group.rotation.set(0, bin.homeRotY, 0);
+                bin.collider.active = true;
+                w0ReturnPath = buildExteriorPath(workers[0].group.position, stepOffL);
+                w1ReturnPath = buildExteriorPath(workers[1].group.position, stepOffR);
+                phase = 5; phaseT = 0;
+                statusEl.textContent = 'Görevliler basamaklara biniyor...';
+            }
+        } else if (phase === 5) {
+            const d0 = stepWorkerAlongPath(workers[0], w0ReturnPath, 2.7, dt, false);
+            const d1 = stepWorkerAlongPath(workers[1], w1ReturnPath, 2.7, dt, false);
+            if (d0 && d1) {
+                clearInterval(stepInterval);
+                workers.forEach(w => {
+                    tailgateBody.add(w.group);
+                    w.group.position.copy(w.mountLocal);
+                    w.group.rotation.set(0, 0, 0);
+                });
+                bin.state = 'empty';
+                state.collectedCount++;
+                state.cargoCount++;
+                updatePackedTrashVisual();
+                state.isAnimating = false;
+                state.animType = null;
+                state.hazardsOn = false;
+                updateMissionUI();
+            }
+        }
+    }, 16);
+}
+
+function spawnDumpTrashChunk() {
+    const localExit = new THREE.Vector3(
+        (Math.random() - 0.5) * 1.68,
+        1.35 + Math.random() * 0.95,
+        -2.08
+    );
+    const worldExit = localExit.clone();
+    compactorBody.localToWorld(worldExit);
+
+    const backDir = new THREE.Vector3(-Math.sin(vehicle.heading), 0, -Math.cos(vehicle.heading));
+    const rightDir = new THREE.Vector3(Math.cos(vehicle.heading), 0, -Math.sin(vehicle.heading));
+
+    const palette = [0x1c2128, 0x1e3a8a, 0x14532d, 0xd6d3d1, 0x7c4a21, 0x3f3f46];
+    const kind = Math.floor(Math.random() * 3);
+    let geo;
+    if (kind === 0) geo = new THREE.DodecahedronGeometry(0.28 + Math.random() * 0.14, 0);
+    else if (kind === 1) geo = new THREE.BoxGeometry(0.46 + Math.random() * 0.24, 0.32 + Math.random() * 0.18, 0.42 + Math.random() * 0.22);
+    else geo = new THREE.CylinderGeometry(0.14, 0.16, 0.44, 7);
+
+    const mesh = new THREE.Mesh(
+        geo,
+        new THREE.MeshStandardMaterial({ color: palette[Math.floor(Math.random() * palette.length)], roughness: 0.88 })
+    );
+    mesh.position.copy(worldExit);
+    mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+
+    const vel = backDir.clone().multiplyScalar(2.6 + Math.random() * 2.8)
+        .addScaledVector(rightDir, (Math.random() - 0.5) * 2.1);
+    vel.y = -0.5 - Math.random() * 1.1;
+
+    dumpFallingItems.push({
+        mesh: mesh,
+        vel: vel,
+        rotVel: new THREE.Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6)
+    });
+}
+
+function spawnDustPuff(pos) {
+    const p = new THREE.Mesh(
+        new THREE.SphereGeometry(0.45, 7, 6),
+        new THREE.MeshBasicMaterial({ color: 0x8c7b6b, transparent: true, opacity: 0.42 })
+    );
+    p.position.set(pos.x + (Math.random() - 0.5) * 0.8, pos.y + 0.3, pos.z + (Math.random() - 0.5) * 0.8);
+    scene.add(p);
+    dustPuffs.push({ mesh: p, life: 0 });
+}
+
+function updateDumpFallingTrash(dt) {
+    for (let i = dumpFallingItems.length - 1; i >= 0; i--) {
+        const it = dumpFallingItems[i];
+        it.vel.y -= 13.5 * dt;
+        it.mesh.position.addScaledVector(it.vel, dt);
+        it.mesh.rotation.x += it.rotVel.x * dt;
+        it.mesh.rotation.y += it.rotVel.y * dt;
+        it.mesh.rotation.z += it.rotVel.z * dt;
+
+        const distToMound = Math.hypot(it.mesh.position.x - DUMP_MOUND_CENTER.x, it.mesh.position.z - DUMP_MOUND_CENTER.z);
+        const floorY = distToMound < 8.5 ? 0.35 + (1 - distToMound / 8.5) * 2.1 : 0.32;
+
+        if (it.mesh.position.y <= floorY) {
+            it.mesh.position.y = floorY;
+            if (Math.abs(it.vel.y) > 2.2) {
+                it.vel.y = -it.vel.y * 0.25;
+                it.vel.x *= 0.65;
+                it.vel.z *= 0.65;
+                if (Math.random() < 0.35) spawnDustPuff(it.mesh.position);
+            } else {
+                dumpPermanentItems.push(it.mesh);
+                dumpFallingItems.splice(i, 1);
+            }
+        }
+    }
+}
+
+function updateParticles(dt) {
+    for (let i = dustPuffs.length - 1; i >= 0; i--) {
+        const p = dustPuffs[i];
+        p.life += dt;
+        p.mesh.position.y += dt * 0.85;
+        const sc = 1 + p.life * 2.2;
+        p.mesh.scale.set(sc, sc, sc);
+        p.mesh.material.opacity = Math.max(0, 0.42 * (1 - p.life / 1.4));
+        if (p.life >= 1.4) {
+            scene.remove(p.mesh);
+            dustPuffs.splice(i, 1);
+        }
+    }
+    for (let i = exhaustPuffs.length - 1; i >= 0; i--) {
+        const p = exhaustPuffs[i];
+        p.life += dt;
+        p.mesh.position.y += dt * 0.6;
+        const sc = 1 + p.life * 1.8;
+        p.mesh.scale.set(sc, sc, sc);
+        p.mesh.material.opacity = Math.max(0, 0.30 * (1 - p.life / 0.9));
+        if (p.life >= 0.9) {
+            scene.remove(p.mesh);
+            exhaustPuffs.splice(i, 1);
+        }
+    }
+}
+
+function runDumpSequence() {
+    state.isAnimating = true;
+    state.animType = 'dump';
+    state.hazardsOn = true;
+    vehicle.speed = 0;
+    document.getElementById('btn-action').classList.add('hidden');
+    const statusEl = document.getElementById('status-msg');
+    statusEl.textContent = 'Görevliler güvenli alana çekiliyor, arka kapak hidrolikle açılıyor...';
+    audio.playHydraulic(1.8, 105, 168);
+
+    const safeL = truckLocalToWorldXZ(2.8, -1.8);
+    const controlStandR = truckLocalToWorldXZ(-1.95, -2.6);
+    const controlBoxWorld = new THREE.Vector3();
+    controlBoxR.getWorldPosition(controlBoxWorld);
+
+    workers.forEach(w => {
+        const wp = new THREE.Vector3();
+        w.group.getWorldPosition(wp);
+        scene.add(w.group);
+        w.group.position.set(wp.x, 0.05, wp.z);
+    });
+    const p0 = [safeL.clone()];
+    const p1 = [controlStandR.clone()];
+
+    let t = 0;
+    let spawnedCount = 0;
+    const totalToSpawn = Math.min(64, 48 + state.cargoCount * 3);
+    let lastSpawnT = 0;
+
+    const dumpInt = setInterval(() => {
+        const dt = 0.016;
+        t += dt;
+
+        const d0 = stepWorkerAlongPath(workers[0], p0, 2.6, dt, false);
+        if (d0) {
+            const dx = vehicle.pos.x - workers[0].group.position.x;
+            const dz = vehicle.pos.z - workers[0].group.position.z;
+            workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, Math.atan2(dx, dz), dt * 8);
+            setWorkerWatchPose(workers[0], t, false);
+        }
+        const d1 = stepWorkerAlongPath(workers[1], p1, 2.6, dt, false);
+        if (d1) {
+            const dx = controlBoxWorld.x - workers[1].group.position.x;
+            const dz = controlBoxWorld.z - workers[1].group.position.z;
+            workers[1].group.rotation.y = lerpAngle(workers[1].group.rotation.y, Math.atan2(dx, dz), dt * 8);
+            setWorkerOperateControlPose(workers[1], t);
+        }
+
+        if (t < 1.6) {
+            const p = t / 1.6;
+            tailgateHinge.rotation.x = p * 1.18; // +68°
+            updateTailgateHydraulics();
+        } else if (t < 4.5) {
+            statusEl.textContent = 'İtici plaka çöpleri döküm sahasına boşaltıyor...';
+            const ep = (t - 1.6) / 2.9;
+            ejectorPlate.position.z = 1.18 - ep * 2.95;
+
+            if (spawnedCount < totalToSpawn && t - lastSpawnT > 0.042) {
+                lastSpawnT = t;
+                spawnDumpTrashChunk();
+                spawnedCount++;
+                if (spawnedCount % 12 === 1) audio.playTrashRustle(0.9);
+                if (spawnedCount % 16 === 0) audio.playHeavyThud();
+                if (packedTrashMesh) {
+                    const rem = Math.max(0.02, 1 - ep);
+                    packedTrashMesh.scale.z = rem;
+                    packedTrashMesh.position.z = -1.92 + rem * 1.57;
+                }
+            }
+        } else if (t < 6.2) {
+            statusEl.textContent = 'İtici plaka geri çekiliyor, arka kapak kapanıyor...';
+            const p = 1 - (t - 4.5) / 1.7;
+            ejectorPlate.position.z = 1.18 - p * 2.95;
+            tailgateHinge.rotation.x = p * 1.18;
+            updateTailgateHydraulics();
+        } else {
+            clearInterval(dumpInt);
+            audio.playHeavyThud();
+            tailgateHinge.rotation.x = 0;
+            ejectorPlate.position.z = 1.18;
+            updateTailgateHydraulics();
+            if (packedTrashMesh) { packedTrashMesh.scale.z = 1; packedTrashMesh.visible = false; }
+
+            workers.forEach(w => {
+                tailgateBody.add(w.group);
+                w.group.position.copy(w.mountLocal);
+                w.group.rotation.set(0, 0, 0);
+            });
+
+            state.cargoCount = 0;
+            state.isAnimating = false;
+            state.animType = null;
+            state.hazardsOn = false;
+            updateMissionUI();
+            if (state.collectedCount >= state.totalBins && !state.shiftDone) {
+                state.shiftDone = true;
+                document.getElementById('shift-modal').classList.remove('hidden');
+            }
+        }
+    }, 16);
+}
