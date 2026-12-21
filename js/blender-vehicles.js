@@ -330,10 +330,12 @@ function loadBlenderVehicles() {
             // Apply active vehicle visibility & bindings
             applyActiveVehicleVisuals();
             console.log('Blender Çöp Kamyonu (assets/garbage_truck.glb) başarıyla yüklendi.');
+            if (typeof window.markAssetLoaded === 'function') window.markAssetLoaded('truck');
         },
         undefined,
         err => {
             console.warn('garbage_truck.glb yüklenemedi, prosedürel model kullanılıyor:', err);
+            if (typeof window.markAssetLoaded === 'function') window.markAssetLoaded('truck');
         }
     );
 
@@ -399,10 +401,12 @@ function loadBlenderVehicles() {
 
             applyActiveVehicleVisuals();
             console.log('Blender Yol Süpürme Aracı (assets/sweeper/road_sweeper.glb) başarıyla yüklendi.');
+            if (typeof window.markAssetLoaded === 'function') window.markAssetLoaded('sweeper');
         },
         undefined,
         err => {
             console.warn('road_sweeper.glb yüklenemedi:', err);
+            if (typeof window.markAssetLoaded === 'function') window.markAssetLoaded('sweeper');
         }
     );
 
@@ -467,10 +471,12 @@ function loadBlenderVehicles() {
 
             applyActiveVehicleVisuals();
             console.log('Blender Temizlik Görevlileri (assets/worker/sanitation_worker.glb) başarıyla yüklendi.');
+            if (typeof window.markAssetLoaded === 'function') window.markAssetLoaded('worker');
         },
         undefined,
         err => {
             console.warn('sanitation_worker.glb yüklenemedi:', err);
+            if (typeof window.markAssetLoaded === 'function') window.markAssetLoaded('worker');
         }
     );
 }

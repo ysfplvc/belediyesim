@@ -71,11 +71,16 @@ function bootGame() {
     scene.add(sunLight);
     scene.add(sunLight.target);
 
+    if (typeof window.setLoadingProgress === 'function') window.setLoadingProgress(20, 'Şehir ve ışıklar hazırlanıyor...');
     buildTextures();
     buildSkyAndClouds();
     buildCity();
     buildTruckHierarchy();
+    if (typeof window.setLoadingProgress === 'function') window.setLoadingProgress(35, '3D araç modelleri yükleniyor (0/3)...');
     if (typeof loadBlenderVehicles === 'function') loadBlenderVehicles();
+    setTimeout(() => {
+        if (typeof window.hideLoadingScreen === 'function') window.hideLoadingScreen();
+    }, 12000);
     setTimeOfDay(0);
     bindControls();
     updateMissionUI();
@@ -87,9 +92,19 @@ function bootGame() {
         toggleTouchControls(true);
     }
 
-    // Register PWA Service Worker & install prompt (HTTPS / localhost only)
+    // Register PWA Service Worker with auto-update check (HTTPS / localhost only)
     if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        const hadController = !!navigator.serviceWorker.controller;
+        let refreshing = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (hadController && !refreshing) {
+                refreshing = true;
+                location.reload();
+            }
+        });
+        navigator.serviceWorker.register('./sw.js?v=1.5.0').then(reg => {
+            if (reg.update) reg.update().catch(() => {});
+        }).catch(() => {});
     }
     let deferredInstallPrompt = null;
     const installBtn = document.getElementById('btn-pwa-install');

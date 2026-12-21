@@ -1,4 +1,4 @@
-const CACHE_NAME = 'belediyesim-v1';
+const CACHE_NAME = 'belediyesim-v1.5.0';
 const CORE_ASSETS = [
     './',
     './index.html',
@@ -59,14 +59,14 @@ self.addEventListener('fetch', event => {
         return;
     }
 
-    // Network-first for HTML/JS/CSS & CDN scripts so game updates arrive promptly
+    // Network-first (bypassing browser HTTP cache) for HTML/JS/CSS & manifest so mobile updates arrive immediately
     event.respondWith(
-        fetch(req).then(res => {
+        fetch(req, { cache: 'no-store' }).then(res => {
             if (res && res.ok && isSameOrigin) {
                 const copy = res.clone();
                 caches.open(CACHE_NAME).then(c => c.put(req, copy));
             }
             return res;
-        }).catch(() => caches.match(req))
+        }).catch(() => caches.match(req, { ignoreSearch: true }))
     );
 });
