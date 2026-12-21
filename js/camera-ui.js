@@ -123,13 +123,17 @@ function triggerContextAction() {
     const stopped = Math.abs(vehicle.speed) < 1.3;
     if (inFuelZone && stopped && state.fuel < 99) {
         state.isRefueling = true;
+        if (typeof fuelAttendant !== 'undefined' && fuelAttendant) {
+            fuelAttendant.phase = 'walkToTruck';
+            fuelAttendant.timer = 0;
+        }
         if (typeof audio.playFuelPump === 'function') audio.playFuelPump();
         const statusEl = document.getElementById('status-msg');
-        if (statusEl) statusEl.textContent = '⛽ Dizel yakıt dolduruluyor...';
+        if (statusEl) statusEl.textContent = '⛽ İstasyon görevlisi yakıt doldurmaya geliyor...';
         return;
     }
     if (inDepotZone && stopped && typeof switchVehicle === 'function') {
-        switchVehicle(true);
+        switchVehicle();
         return;
     }
     if (state.activeVehicle === 'sweeper') {
@@ -354,18 +358,19 @@ function updateCamera(dt, elapsed = 0) {
     const setCockpitVisibility = (inCockpit, targetFov) => {
         document.body.classList.toggle('cockpit-mode', !!inCockpit);
         if (cockpitInteriorGroup) cockpitInteriorGroup.visible = inCockpit;
+        const isGarbage = state.activeVehicle === 'garbage';
         if (blenderGarbage && blenderGarbage.loaded && blenderGarbage.bodyGroup) {
             const gCab = blenderGarbage.bodyGroup.getObjectByName('Cab_Body');
-            if (gCab) gCab.visible = !inCockpit;
+            if (gCab) gCab.visible = !(inCockpit && isGarbage);
         }
         if (blenderSweeper && blenderSweeper.loaded && blenderSweeper.bodyGroup) {
             const sCab = blenderSweeper.bodyGroup.getObjectByName('Cab_Body');
-            if (sCab) sCab.visible = !inCockpit;
+            if (sCab) sCab.visible = !(inCockpit && !isGarbage);
         }
         const outerCab = cabBody ? cabBody.getObjectByName('Cab_Shell_Outer') : null;
         const wsGasket = cabBody ? cabBody.getObjectByName('Windshield_Gasket') : null;
-        if (outerCab) outerCab.visible = !inCockpit;
-        if (wsGasket) wsGasket.visible = !inCockpit;
+        if (outerCab) outerCab.visible = !(inCockpit && isGarbage);
+        if (wsGasket) wsGasket.visible = !(inCockpit && isGarbage);
 
         if (Math.abs(camera.fov - targetFov) > 0.15) {
             camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
@@ -424,15 +429,28 @@ function updateCamera(dt, elapsed = 0) {
             camera.updateProjectionMatrix();
         }
         const eyeLocal = isShortMobile
-            ? new THREE.Vector3(0.12, 2.38 + seatH, 1.46)
-            : new THREE.Vector3(0.12, 2.42 + seatH, 1.48);
+            ? new THREE.Vector3(0.14, 2.38 + seatH, 1.40)
+            : new THREE.Vector3(0.14, 2.42 + seatH, 1.42);
         const lookLocal = isShortMobile
             ? new THREE.Vector3(0.08, 1.00 - seatH * 0.85, 14.0)
             : new THREE.Vector3(0.08, 1.06 - seatH * 0.90, 14.0);
-        if (truckRoot && truckSuspensionGroup) {
-            truckRoot.updateMatrixWorld(true);
-            eyeLocal.applyMatrix4(truckSuspensionGroup.matrixWorld);
-            lookLocal.applyMatrix4(truckSuspensionGroup.matrixWorld);
+        const activeSusp = (state.activeVehicle === 'sweeper' && sweeperWorldSusp) ? sweeperWorldSusp : truckSuspensionGroup;
+        const activeRoot = (state.activeVehicle === 'sweeper' && sweeperWorldRoot) ? sweeperWorldRoot : truckRoot;
+        if (activeRoot && activeSusp) {
+            activeRoot.updateMatrixWorld(true);
+            eyeLocal.applyMatrix4(activeSusp.matrixWorld);
+            lookLocal.applyMatrix4(activeSusp.matrixWorld);
+        }
+        if (typeof camTransition !== 'undefined' && camTransition.active) {
+            camTransition.t += dt;
+            const p = Math.min(1, camTransition.t / camTransition.dur);
+            const ease = p * p * (3 - 2 * p);
+            camera.position.lerpVectors(camTransition.fromPos, eyeLocal, ease);
+            camera.position.y += Math.sin(p * Math.PI) * 3.8;
+            camera.up.set(0, 1, 0);
+            camera.lookAt(camTransition.fromLook.clone().lerp(lookLocal, ease));
+            if (p >= 1) camTransition.active = false;
+            return;
         }
         camera.position.copy(eyeLocal);
         camera.up.set(0, 1, 0);
@@ -484,6 +502,19 @@ function updateCamera(dt, elapsed = 0) {
     targetPos.copy(vehicle.pos)
         .addScaledVector(forward, -backDist * _smoothCamScale)
         .add(new THREE.Vector3(0, Math.max(2.65, camHeight * (0.35 + 0.65 * _smoothCamScale) + roadBob), 0));
+
+    // Smooth cinematic camera fly transition when switching vehicles (vehicles stay put!)
+    if (typeof camTransition !== 'undefined' && camTransition.active) {
+        camTransition.t += dt;
+        const p = Math.min(1, camTransition.t / camTransition.dur);
+        const ease = p * p * (3 - 2 * p);
+        camera.position.lerpVectors(camTransition.fromPos, targetPos, ease);
+        camera.position.y += Math.sin(p * Math.PI) * 6.5;
+        camera.up.set(0, 1, 0);
+        camera.lookAt(camTransition.fromLook.clone().lerp(lookAtPos, ease));
+        if (p >= 1) camTransition.active = false;
+        return;
+    }
 
     // Snap immediately on camera-mode switch so camera NEVER flies through the solid cab or buildings!
     if (modeChanged || camera.position.distanceTo(targetPos) > 22) {
@@ -562,6 +593,15 @@ function drawMiniMap() {
         ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.2; ctx.stroke();
         ctx.fillStyle = '#ffffff'; ctx.font = 'bold 8px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText('P', dx, dz + 0.5);
+    }
+
+    // Show parked other vehicle position on radar!
+    if (typeof vehiclesState !== 'undefined') {
+        const otherKey = state.activeVehicle === 'garbage' ? 'sweeper' : 'garbage';
+        const op = vehiclesState[otherKey].pos;
+        ctx.fillStyle = otherKey === 'sweeper' ? '#38bdf8' : '#22c55e';
+        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(toMX(op.x), toMZ(op.z), 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
     // Guide line to active waypoint

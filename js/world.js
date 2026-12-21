@@ -795,6 +795,8 @@ function buildCity() {
 
     // 4. LARGE AUTOMATED GATED LANDFILL (80m x 72m: X = 112..192, Z = -84..-12)
     buildLargeLandfill(fencePostPositions, bulbMat);
+    // 5. Winter Snow Blanket Layer & Curb Snow Banks (visible in Karlı mode, ready for Snow Plow!)
+    buildSnowWorld(roadCoords, blockCenters);
 
     // Instanced Fence Posts around Landfill
     if (fencePostPositions.length > 0) {
@@ -1187,6 +1189,179 @@ function buildFuelStation(bx, bz) {
     const fLight = new THREE.PointLight(0xffe8b8, 0.85, 28, 1.7);
     fLight.position.set(bx, canopyY - 1.1, bz - 2.0);
     scene.add(fLight);
+
+    // Animated Fuel Station Attendant (Akaryakıt Görevlisi) with nozzle & flexible black hose!
+    buildFuelAttendant(bx, bz);
+}
+
+function buildFuelAttendant(bx, bz) {
+    const homePos = new THREE.Vector3(bx - 5.1, 0.26, bz - 2.0);
+    const pumpAnchor = new THREE.Vector3(bx - 6.1, 1.42, bz - 2.0);
+    const grp = new THREE.Group();
+    grp.position.copy(homePos);
+
+    const suitMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.72 }); // Red attendant polo
+    const vestMat = new THREE.MeshStandardMaterial({ color: 0xeef200, emissive: 0x3b3e00, emissiveIntensity: 0.2, roughness: 0.55 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe2b18c, roughness: 0.7 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.75 });
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.65 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 });
+
+    const pelvis = new THREE.Group();
+    pelvis.position.set(0, 0.92, 0);
+    grp.add(pelvis);
+
+    const makeLeg = (sx) => {
+        const hip = new THREE.Group(); hip.position.set(sx, 0, 0); pelvis.add(hip);
+        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 0.44, 12), pantsMat);
+        thigh.position.y = -0.22; thigh.castShadow = true; hip.add(thigh);
+        const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee);
+        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.40, 12), pantsMat);
+        shin.position.y = -0.20; shin.castShadow = true; knee.add(shin);
+        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.22), bootMat);
+        boot.position.set(0, -0.42, 0.05); boot.castShadow = true; knee.add(boot);
+        return { hip, knee };
+    };
+    const legL = makeLeg(0.10);
+    const legR = makeLeg(-0.10);
+
+    const torso = new THREE.Group(); pelvis.add(torso);
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.22), suitMat);
+    chest.position.y = 0.28; chest.castShadow = true; torso.add(chest);
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.26, 0.235), vestMat);
+    vest.position.y = 0.22; torso.add(vest);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.08, 12), skinMat);
+    neck.position.y = 0.56; torso.add(neck);
+    const head = new THREE.Group(); head.position.y = 0.68; torso.add(head);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 14), skinMat);
+    skull.castShadow = true; head.add(skull);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.126, 0.132, 0.08, 16), capMat);
+    cap.position.y = 0.08; head.add(cap);
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.12), capMat);
+    brim.position.set(0, 0.045, 0.12); head.add(brim);
+
+    const makeArm = (sx) => {
+        const sh = new THREE.Group(); sh.position.set(sx, 0.46, 0); torso.add(sh);
+        const uArm = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.30, 12), suitMat);
+        uArm.position.y = -0.15; uArm.castShadow = true; sh.add(uArm);
+        const el = new THREE.Group(); el.position.y = -0.30; sh.add(el);
+        const fArm = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.038, 0.26, 12), skinMat);
+        fArm.position.y = -0.13; fArm.castShadow = true; el.add(fArm);
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), skinMat);
+        hand.position.y = -0.27; el.add(hand);
+        return { sh, el, hand };
+    };
+    const armL = makeArm(0.24);
+    const armR = makeArm(-0.24);
+
+    // 3D Diesel Fuel Nozzle held in right hand when fueling!
+    const nozzleGrp = new THREE.Group();
+    const nHandle = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.13, 0.06), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.45 }));
+    nozzleGrp.add(nHandle);
+    const nSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.22, 12), metalMat);
+    nSpout.rotation.x = Math.PI / 2; nSpout.position.set(0, 0.04, 0.12); nozzleGrp.add(nSpout);
+    nozzleGrp.position.set(0, -0.28, 0.06);
+    nozzleGrp.visible = false;
+    armR.el.add(nozzleGrp);
+
+    // Dynamic flexible black fuel hose connecting pump to attendant nozzle!
+    const hosePts = [];
+    for (let i = 0; i <= 12; i++) hosePts.push(pumpAnchor.clone());
+    const hoseGeo = new THREE.BufferGeometry().setFromPoints(hosePts);
+    const hoseLine = new THREE.Line(hoseGeo, new THREE.LineBasicMaterial({ color: 0x0f172a, linewidth: 3 }));
+    hoseLine.visible = false;
+    hoseLine.frustumCulled = false;
+    scene.add(hoseLine);
+
+    scene.add(grp);
+    fuelAttendant = {
+        group: grp, pelvis, torso, head, armL, armR, legL, legR, nozzleGrp, hoseLine,
+        homePos, pumpAnchor, phase: 'idle', timer: 0, walkPhase: 0, targetPos: homePos.clone()
+    };
+}
+
+function buildSnowWorld(roadCoords, blockCenters) {
+    snowWorldGroup = new THREE.Group();
+    snowWorldGroup.name = 'Snow_World_Layer';
+    snowWorldGroup.visible = false;
+
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xeef5fc, roughness: 0.92, metalness: 0.0 });
+    const snowRoadMat = new THREE.MeshStandardMaterial({
+        map: Tex.snowRoad, transparent: true, opacity: 0.88, roughness: 0.85,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4
+    });
+
+    // 1. Patchy snowy road overlay with darker tire tracks down lane centers!
+    const nsGeo = new THREE.PlaneGeometry(12.0, 204);
+    nsGeo.rotateX(-Math.PI / 2);
+    const ewGeo = new THREE.PlaneGeometry(12.0, 204);
+    ewGeo.rotateX(-Math.PI / 2); ewGeo.rotateY(Math.PI / 2);
+    roadCoords.forEach(c => {
+        const ns = new THREE.Mesh(nsGeo, snowRoadMat);
+        ns.position.set(c, 0.046, 0); ns.receiveShadow = true; snowWorldGroup.add(ns);
+        const ew = new THREE.Mesh(ewGeo, snowRoadMat);
+        ew.position.set(0, 0.048, c); ew.receiveShadow = true; snowWorldGroup.add(ew);
+    });
+
+    // 2. Crisp white snow blankets on ALL 16 city block sidewalks & park lawns
+    const slabSnowGeo = new THREE.BoxGeometry(36.0, 0.05, 36.0);
+    blockCenters.forEach((bx, bi) => {
+        blockCenters.forEach((bz, bj) => {
+            if ((bi === 1 && bj === 3) || (bi === 2 && bj === 0)) return; // keep fuel/depot aprons semi-clear
+            const ss = new THREE.Mesh(slabSnowGeo, snowMat);
+            ss.position.set(bx, 0.258, bz); ss.receiveShadow = true; snowWorldGroup.add(ss);
+        });
+    });
+
+    // 3. Sculpted snow banks / mounds lining BOTH sides of roads (ready for future Snow Plow vehicle!)
+    const bankTransforms = [];
+    const nearInter = (v) => roadCoords.some(r => Math.abs(v - r) < 8.5);
+    roadCoords.forEach(rc => {
+        for (let p = -94; p <= 94; p += 5.2) {
+            if (nearInter(p)) continue;
+            [-1, 1].forEach(side => {
+                bankTransforms.push({ x: rc + side * 5.25, z: p, s: 0.75 + Math.random() * 0.55, ry: Math.random() * Math.PI });
+                if (Math.random() < 0.65) {
+                    bankTransforms.push({ x: p, z: rc + side * 5.25, s: 0.70 + Math.random() * 0.55, ry: Math.random() * Math.PI });
+                }
+            });
+        }
+    });
+    const bankGeo = new THREE.DodecahedronGeometry(0.85, 2);
+    bankGeo.scale(1.25, 0.42, 1.95);
+    snowBanksIM = new THREE.InstancedMesh(bankGeo, snowMat, bankTransforms.length);
+    snowBanksIM.receiveShadow = true;
+    const dObj = new THREE.Object3D();
+    bankTransforms.forEach((bt, i) => {
+        dObj.position.set(bt.x, 0.14, bt.z);
+        dObj.rotation.set(0, bt.ry, 0);
+        dObj.scale.set(bt.s, bt.s, bt.s);
+        dObj.updateMatrix();
+        snowBanksIM.setMatrixAt(i, dObj.matrix);
+    });
+    snowBanksIM.instanceMatrix.needsUpdate = true;
+    snowWorldGroup.add(snowBanksIM);
+
+    // 4. White snow caps over surrounding building roofs (subtle visual punch!)
+    const roofCapMat = new THREE.MeshStandardMaterial({ color: 0xf1f6fc, roughness: 0.90 });
+    blockCenters.forEach((bx, bi) => {
+        blockCenters.forEach((bz, bj) => {
+            if ((bi === 1 && bj === 2) || (bi === 2 && bj === 1) || (bi === 1 && bj === 3) || (bi === 2 && bj === 0)) return;
+            [
+                { ox: -7.5, oz: -7.5, w: 12.1, d: 11.9, h: 11 + ((bi + bj) % 3) * 3.8 },
+                { ox: 7.5, oz: -7.5, w: 11.9, d: 12.1, h: 14 + ((bi * 2 + bj) % 3) * 3.2 },
+                { ox: -7.5, oz: 7.5, w: 11.9, d: 11.7, h: 9.5 + ((bi + bj * 2) % 3) * 3.4 },
+                { ox: 7.5, oz: 7.5, w: 12.1, d: 11.9, h: 13 + ((bi + bj) % 2) * 4.5 }
+            ].forEach(sp => {
+                const cap = new THREE.Mesh(new THREE.BoxGeometry(sp.w, 0.22, sp.d), roofCapMat);
+                cap.position.set(bx + sp.ox, sp.h + 0.44, bz + sp.oz);
+                snowWorldGroup.add(cap);
+            });
+        });
+    });
+
+    scene.add(snowWorldGroup);
 }
 
 function buildMunicipalDepot(bx, bz) {

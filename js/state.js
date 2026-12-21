@@ -53,6 +53,10 @@ const DEPOT_POS = new THREE.Vector3(24, 0, -72);
 let landfillMoundMesh = null;
 let depotParkedGarbage = null, depotParkedSweeper = null;
 let rainSystem = null, snowSystem = null, groundMeshRef = null;
+let snowWorldGroup = null, snowBanksIM = null;
+let fuelAttendant = null;
+let sweeperWorldRoot = null, sweeperWorldSusp = null;
+let camTransition = { active: false, t: 0, dur: 0.90, fromPos: new THREE.Vector3(), fromLook: new THREE.Vector3() };
 
 const gateObj = {
     leftPivot: null,
@@ -102,7 +106,24 @@ const state = {
     masterVolume: 1.0,
     baseFov: 62,
     cameraHeightOffset: 0.18, // Airy ETS 2 high seat default (-0.20..+0.45)
-    curbBumpEnabled: true
+    curbBumpEnabled: true,
+    graphicsQuality: 'high',  // 'low' | 'medium' | 'high' | 'ultra'
+    showFps: false
+};
+
+const vehiclesState = {
+    garbage: {
+        pos: new THREE.Vector3(3.1, 0, 28),
+        heading: Math.PI,
+        speed: 0, steerAngle: 0, gear: 'D',
+        roll: 0, pitch: 0, fuel: 100
+    },
+    sweeper: {
+        pos: new THREE.Vector3(DEPOT_POS.x + 5.5, 0.24, DEPOT_POS.z - 2.0),
+        heading: Math.PI,
+        speed: 0, steerAngle: 0, gear: 'D',
+        roll: 0, pitch: 0, fuel: 100
+    }
 };
 
 const vehicle = {

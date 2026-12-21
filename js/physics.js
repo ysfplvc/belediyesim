@@ -249,21 +249,32 @@ function updateVehiclePhysics(dt, elapsed) {
     }
     vehicle.speed = Math.max(-vehicle.maxRevSpeed, Math.min(vehicle.maxFwdSpeed, vehicle.speed));
 
-    // Fuel consumption & smooth refueling at AKARYAKIT station
+    // Fuel consumption & attendant-driven smooth refueling at AKARYAKIT station
     if (state.isRefueling) {
         vehicle.speed = 0;
-        if (typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 14.5) {
-            state.fuel = Math.min(100, state.fuel + dt * 38);
-            if (Math.random() < dt * 2.5 && typeof audio.playFuelPump === 'function') audio.playFuelPump();
-            if (state.fuel >= 100) {
-                state.fuel = 100;
-                state.isRefueling = false;
-                audio.playAirBrake();
+        const attReady = (typeof fuelAttendant === 'undefined' || !fuelAttendant || fuelAttendant.phase === 'fueling');
+        if (typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 15.0) {
+            if (attReady) {
+                state.fuel = Math.min(100, state.fuel + dt * 28);
+                if (Math.random() < dt * 2.5 && typeof audio.playFuelPump === 'function') audio.playFuelPump();
                 const st = document.getElementById('status-msg');
-                if (st) st.textContent = '✅ Yakıt deposu tamamen dolduruldu (%100)!';
+                if (st) st.textContent = '⛽ Görevli yakıt dolduruyor... %' + Math.round(state.fuel);
+                if (state.fuel >= 100) {
+                    state.fuel = 100;
+                    state.isRefueling = false;
+                    if (typeof fuelAttendant !== 'undefined' && fuelAttendant) {
+                        fuelAttendant.phase = 'wave';
+                        fuelAttendant.timer = 0;
+                    }
+                    audio.playAirBrake();
+                    if (st) st.textContent = '✅ Yakıt deposu tamamen dolduruldu (%100)! İyi yolculuklar.';
+                }
             }
         } else {
             state.isRefueling = false;
+            if (typeof fuelAttendant !== 'undefined' && fuelAttendant && fuelAttendant.phase !== 'idle') {
+                fuelAttendant.phase = 'walkHome';
+            }
         }
     } else if (typeof state.fuel === 'number') {
         const burn = Math.abs(vehicle.speed) > 0.3 ? (0.14 + Math.abs(vehicle.speed) * 0.022) : 0.008;
@@ -330,10 +341,27 @@ function updateVehiclePhysics(dt, elapsed) {
     vehicle.roll += (targetRoll - vehicle.roll) * Math.min(1, dt * 7);
     vehicle.pitch += (targetPitch - vehicle.pitch) * Math.min(1, dt * 7);
 
-    truckRoot.position.copy(vehicle.pos);
-    truckRoot.rotation.y = vehicle.heading;
-    truckSuspensionGroup.rotation.z = vehicle.roll + vehicle.joltRoll;
-    truckSuspensionGroup.rotation.x = vehicle.pitch + vehicle.joltPitch;
+    // Apply physics ONLY to the active vehicle root; inactive vehicle stays parked where left!
+    const activeRoot = (state.activeVehicle === 'sweeper' && typeof sweeperWorldRoot !== 'undefined' && sweeperWorldRoot)
+        ? sweeperWorldRoot : truckRoot;
+    const activeSusp = (state.activeVehicle === 'sweeper' && typeof sweeperWorldSusp !== 'undefined' && sweeperWorldSusp)
+        ? sweeperWorldSusp : truckSuspensionGroup;
+    if (activeRoot) {
+        activeRoot.position.copy(vehicle.pos);
+        activeRoot.rotation.y = vehicle.heading;
+    }
+    if (activeSusp) {
+        activeSusp.rotation.z = vehicle.roll + vehicle.joltRoll;
+        activeSusp.rotation.x = vehicle.pitch + vehicle.joltPitch;
+    }
+    if (typeof vehiclesState !== 'undefined') {
+        const vs = vehiclesState[state.activeVehicle];
+        if (vs) {
+            vs.pos.copy(vehicle.pos);
+            vs.heading = vehicle.heading;
+            vs.fuel = state.fuel;
+        }
+    }
 
     if (steerPivotFL) steerPivotFL.rotation.y = vehicle.steerAngle;
     if (steerPivotFR) steerPivotFR.rotation.y = vehicle.steerAngle;
@@ -373,5 +401,111 @@ function updateVehiclePhysics(dt, elapsed) {
     else {
         const sd = document.getElementById('speed-display');
         if (sd) sd.textContent = kmh;
+    }
+}
+
+// Animated Fuel Station Attendant (zero-slide walk, 3D fuel nozzle + sagging hose, wave goodbye!)
+function updateFuelAttendant(dt, elapsed) {
+    if (typeof fuelAttendant === 'undefined' || !fuelAttendant) return;
+    const fa = fuelAttendant;
+    const setWalk = (speed) => {
+        fa.walkPhase += speed * dt * 4.4;
+        const s = Math.sin(fa.walkPhase);
+        fa.legL.hip.rotation.x = s * 0.52;
+        fa.legR.hip.rotation.x = -s * 0.52;
+        fa.legL.knee.rotation.x = Math.max(0, -s * 0.55);
+        fa.legR.knee.rotation.x = Math.max(0, s * 0.55);
+        fa.armL.sh.rotation.x = -s * 0.42;
+        fa.armR.sh.rotation.x = s * 0.42;
+        fa.armL.el.rotation.x = -0.25;
+        fa.armR.el.rotation.x = -0.25;
+        fa.pelvis.position.y = 0.92 + Math.abs(Math.cos(fa.walkPhase)) * 0.04;
+    };
+    const setIdle = () => {
+        fa.legL.hip.rotation.x *= 0.85; fa.legR.hip.rotation.x *= 0.85;
+        fa.legL.knee.rotation.x *= 0.85; fa.legR.knee.rotation.x *= 0.85;
+        fa.armL.sh.rotation.x *= 0.85; fa.armR.sh.rotation.x *= 0.85;
+        fa.armL.sh.rotation.z = 0.06; fa.armR.sh.rotation.z = -0.06;
+        fa.armL.el.rotation.x = -0.10; fa.armR.el.rotation.x = -0.10;
+        fa.pelvis.position.y = 0.92 + Math.sin(elapsed * 2.2) * 0.01;
+    };
+
+    const moveToward = (target, spd) => {
+        const dx = target.x - fa.group.position.x;
+        const dz = target.z - fa.group.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.16) return true;
+        const step = Math.min(d, spd * dt);
+        fa.group.position.x += (dx / d) * step;
+        fa.group.position.z += (dz / d) * step;
+        fa.group.rotation.y = lerpAngle(fa.group.rotation.y, Math.atan2(dx, dz), dt * 9);
+        setWalk(spd);
+        return false;
+    };
+
+    if (fa.phase === 'idle') {
+        fa.nozzleGrp.visible = false;
+        fa.hoseLine.visible = false;
+        setIdle();
+    } else if (fa.phase === 'walkToTruck') {
+        // Walk to left/right side of truck fuel tank nearest pump
+        const sideL = truckLocalToWorldXZ(2.05, 0.7);
+        const sideR = truckLocalToWorldXZ(-2.05, 0.7);
+        const target = sideL.distanceTo(fa.homePos) <= sideR.distanceTo(fa.homePos) ? sideL : sideR;
+        fa.targetPos.copy(target);
+        fa.nozzleGrp.visible = true;
+        fa.hoseLine.visible = true;
+        if (moveToward(fa.targetPos, 2.35)) {
+            fa.phase = 'fueling';
+            fa.timer = 0;
+        }
+    } else if (fa.phase === 'fueling') {
+        fa.timer += dt;
+        const dx = vehicle.pos.x - fa.group.position.x;
+        const dz = vehicle.pos.z - fa.group.position.z;
+        fa.group.rotation.y = lerpAngle(fa.group.rotation.y, Math.atan2(dx, dz), dt * 10);
+        setIdle();
+        // Right arm reaches forward holding fuel nozzle steadily into tank
+        fa.armR.sh.rotation.x = -1.18 + Math.sin(fa.timer * 3.0) * 0.03;
+        fa.armR.el.rotation.x = -0.35;
+        fa.nozzleGrp.visible = true;
+        fa.hoseLine.visible = true;
+    } else if (fa.phase === 'wave') {
+        fa.timer += dt;
+        fa.nozzleGrp.visible = false;
+        fa.hoseLine.visible = false;
+        setIdle();
+        // Friendly goodbye wave!
+        fa.armR.sh.rotation.x = -0.2;
+        fa.armR.sh.rotation.z = -2.45 + Math.sin(fa.timer * 10.5) * 0.35;
+        fa.armR.el.rotation.x = -0.5;
+        if (fa.timer > 0.85) {
+            fa.phase = 'walkHome';
+            fa.timer = 0;
+        }
+    } else if (fa.phase === 'walkHome') {
+        fa.nozzleGrp.visible = false;
+        fa.hoseLine.visible = false;
+        fa.armR.sh.rotation.z = -0.06;
+        if (moveToward(fa.homePos, 2.15)) {
+            fa.phase = 'idle';
+        }
+    }
+
+    // Update dynamic sagging flexible hose curve between pump & attendant nozzle!
+    if (fa.hoseLine.visible) {
+        const tip = new THREE.Vector3();
+        fa.nozzleGrp.getWorldPosition(tip);
+        const attr = fa.hoseLine.geometry.attributes.position;
+        const p0 = fa.pumpAnchor;
+        for (let i = 0; i <= 12; i++) {
+            const t = i / 12;
+            const hx = p0.x + (tip.x - p0.x) * t;
+            const hz = p0.z + (tip.z - p0.z) * t;
+            const sag = Math.sin(t * Math.PI) * 0.72;
+            const hy = p0.y + (tip.y - p0.y) * t - sag;
+            attr.setXYZ(i, hx, Math.max(0.32, hy), hz);
+        }
+        attr.needsUpdate = true;
     }
 }

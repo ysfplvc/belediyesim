@@ -1186,6 +1186,51 @@ function buildTextures() {
     snCtx.fillStyle = snG; snCtx.fillRect(0, 0, 32, 32);
     Tex.snowFlake = new THREE.CanvasTexture(snC);
 
+    // Patchy snowy road overlay texture (thick white shoulders + realistic dark tire tracks down lane centers!)
+    const srC = document.createElement('canvas');
+    srC.width = 512; srC.height = 512;
+    const sr = srC.getContext('2d');
+    sr.fillStyle = 'rgba(232,240,248,0.88)';
+    sr.fillRect(0, 0, 512, 512);
+    // Darker slushy wheel-track ruts in both lanes so driving stays super readable!
+    [118, 178, 334, 394].forEach(tx => {
+        const tg = sr.createLinearGradient(tx - 32, 0, tx + 32, 0);
+        tg.addColorStop(0.0, 'rgba(95,112,130,0.0)');
+        tg.addColorStop(0.5, 'rgba(72,88,106,0.78)');
+        tg.addColorStop(1.0, 'rgba(95,112,130,0.0)');
+        sr.fillStyle = tg;
+        sr.fillRect(tx - 32, 0, 64, 512);
+    });
+    // Crisp bright center & shoulder snow drifts
+    for (let i = 0; i < 4200; i++) {
+        const sx = Math.random() * 512;
+        const sy = Math.random() * 512;
+        const isEdge = sx < 78 || sx > 434 || Math.abs(sx - 256) < 34;
+        sr.fillStyle = isEdge ? 'rgba(255,255,255,0.42)' : 'rgba(220,234,248,0.16)';
+        sr.fillRect(sx, sy, 3 + Math.random() * 6, 3 + Math.random() * 10);
+    }
+    Tex.snowRoad = new THREE.CanvasTexture(srC);
+    Tex.snowRoad.wrapS = Tex.snowRoad.wrapT = THREE.RepeatWrapping;
+    Tex.snowRoad.repeat.set(1, 14);
+    Tex.snowRoad.encoding = THREE.sRGBEncoding;
+
+    // Allison-style heavy truck push-button gear keypad texture (R / N / D / MODE)
+    const kpC = document.createElement('canvas');
+    kpC.width = 192; kpC.height = 384;
+    const kp = kpC.getContext('2d');
+    kp.fillStyle = '#1b2028'; kp.fillRect(0, 0, 192, 384);
+    kp.strokeStyle = '#64748b'; kp.lineWidth = 6; kp.strokeRect(6, 6, 180, 372);
+    kp.fillStyle = '#09111a'; kp.fillRect(28, 22, 136, 52);
+    kp.fillStyle = '#22c55e'; kp.font = 'bold 34px ui-monospace, monospace'; kp.textAlign = 'center'; kp.textBaseline = 'middle';
+    kp.fillText('D  D', 96, 49);
+    [['R', 102, '#991b1b'], ['N', 164, '#334155'], ['D', 226, '#15803d'], ['M', 288, '#1e3a8a']].forEach(([lbl, yy, bg]) => {
+        kp.fillStyle = bg; kp.fillRect(34, yy, 124, 46);
+        kp.strokeStyle = '#94a3b8'; kp.lineWidth = 2; kp.strokeRect(34, yy, 124, 46);
+        kp.fillStyle = '#f8fafc'; kp.font = 'bold 28px sans-serif'; kp.fillText(lbl, 96, yy + 24);
+    });
+    Tex.allisonKeypad = new THREE.CanvasTexture(kpC);
+    Tex.allisonKeypad.encoding = THREE.sRGBEncoding;
+
     // 14. Upgraded High-Detail Architectural Facades (512x1024 + Bump + Night Emissive!)
     Tex.awnings = [
         makeAwningTex('#991b1b', '#f5efe6'),

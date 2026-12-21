@@ -103,7 +103,7 @@ function bootGame() {
                 location.reload();
             }
         });
-        navigator.serviceWorker.register('./sw.js?v=1.6.0').then(reg => {
+        navigator.serviceWorker.register('./sw.js?v=1.7.0').then(reg => {
             if (reg.update) reg.update().catch(() => {});
         }).catch(() => {});
     }
@@ -139,13 +139,31 @@ function bootGame() {
     animate();
 }
 
+let _fpsFrames = 0, _fpsAccum = 0;
 function animate() {
     requestAnimationFrame(animate);
     try {
         const dt = Math.min(0.05, clock.getDelta());
         const elapsed = clock.elapsedTime;
 
+        // Live FPS Counter badge updater
+        if (state.showFps) {
+            _fpsFrames++;
+            _fpsAccum += Math.max(0.001, dt);
+            if (_fpsAccum >= 0.35) {
+                const fps = Math.round(_fpsFrames / _fpsAccum);
+                const ms = Math.round((_fpsAccum / _fpsFrames) * 1000);
+                const el = document.getElementById('fps-badge');
+                if (el) {
+                    el.textContent = `${fps} FPS • ${ms} ms`;
+                    el.style.color = fps >= 50 ? '#4ade80' : (fps >= 30 ? '#fbbf24' : '#f87171');
+                }
+                _fpsFrames = 0; _fpsAccum = 0;
+            }
+        }
+
         updateVehiclePhysics(dt, elapsed);
+        if (typeof updateFuelAttendant === 'function') updateFuelAttendant(dt, elapsed);
         if (typeof updateBlenderVehicles === 'function') updateBlenderVehicles(dt, elapsed);
         if (typeof updateActiveSequence === 'function') updateActiveSequence(dt);
         if (typeof updateLivingCity === 'function') updateLivingCity(dt);
@@ -219,23 +237,28 @@ function animate() {
             cockpitSwitchMats.lights.color.setHex(state.lightsOn ? 0x38bdf8 : 0x163144);
         }
 
-        // Active windshield wipers during Rain (fast) / Snow (steady), subtle idle park otherwise
+        // Active dual-bar pantograph windshield wipers sweeping smoothly across the glass
         if (state.cameraMode === 3 && typeof cockpitWipers !== 'undefined' && cockpitWipers.length > 0) {
             if (state.weather === 1) {
-                const sweep = Math.abs(Math.sin(elapsed * 3.8));
-                cockpitWipers.forEach(w => { w.rotation.z = sweep * 0.92; });
+                const sweep = 0.5 - 0.5 * Math.cos(elapsed * 4.4);
+                cockpitWipers.forEach(w => { w.rotation.z = (w.userData.baseZ || 0) + sweep * 1.18; });
             } else if (state.weather === 2) {
-                const sweep = Math.abs(Math.sin(elapsed * 1.9));
-                cockpitWipers.forEach(w => { w.rotation.z = sweep * 0.85; });
+                const sweep = 0.5 - 0.5 * Math.cos(elapsed * 2.2);
+                cockpitWipers.forEach(w => { w.rotation.z = (w.userData.baseZ || 0) + sweep * 1.05; });
             } else {
-                cockpitWipers.forEach(w => { w.rotation.z *= 0.85; });
+                cockpitWipers.forEach(w => {
+                    const target = w.userData.baseZ || 0;
+                    w.rotation.z += (target - w.rotation.z) * Math.min(1, dt * 6);
+                });
             }
         }
 
         // Live 3-Mirror Round-Robin Render Pass (ONLY active in cockpit view, 1 tiny render per frame = 60 FPS!)
         if (state.cameraMode === 3 && !state.isAnimating && rearMirrorRT && rearMirrorCamera) {
             animate._mf = ((animate._mf || 0) + 1) % 3;
-            if (truckRoot) truckRoot.updateMatrixWorld(true);
+            const activeRootM = (state.activeVehicle === 'sweeper' && typeof sweeperWorldRoot !== 'undefined' && sweeperWorldRoot)
+                ? sweeperWorldRoot : truckRoot;
+            if (activeRootM) activeRootM.updateMatrixWorld(true);
             const fwd = new THREE.Vector3(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
             const right = new THREE.Vector3(Math.cos(vehicle.heading), 0, -Math.sin(vehicle.heading));
             const prevTarget = renderer.getRenderTarget();

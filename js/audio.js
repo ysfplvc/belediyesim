@@ -435,63 +435,76 @@ class DieselTruckAudio {
         this.playLoudTrashDump(dur);
     }
 
-    // LOUD, heavy cascading garbage dump & metal hopper bang!
+    // Realistic multi-stage mechanical garbage dump foley (ZERO continuous static hiss!)
     playLoudTrashDump(dur = 2.6) {
         this.unlock();
         if (!this.ctx || this.muted || !this.brownBuffer || !this.whiteBuffer) return;
         const now = this.ctx.currentTime;
 
-        // 1. Heavy metallic hopper slam at start
-        const slam = this.ctx.createOscillator();
-        slam.type = 'sawtooth';
-        slam.frequency.setValueAtTime(145, now);
-        slam.frequency.exponentialRampToValueAtTime(38, now + 0.28);
-        const slamG = this.ctx.createGain();
-        slamG.gain.setValueAtTime(0.45, now);
-        slamG.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
-        slam.connect(slamG); slamG.connect(this.masterGain);
-        slam.start(now); slam.stop(now + 0.32);
-
-        // 2. Loud low-mid cascading garbage avalanche rumble
-        const lowSrc = this.ctx.createBufferSource();
-        lowSrc.buffer = this.brownBuffer; lowSrc.loop = true;
-        const lowF = this.ctx.createBiquadFilter();
-        lowF.type = 'lowpass'; lowF.frequency.value = 480;
-        const lowG = this.ctx.createGain();
-        lowG.gain.setValueAtTime(0.001, now);
-        lowG.gain.linearRampToValueAtTime(0.58, now + 0.12);
-        lowG.gain.setValueAtTime(0.50, now + Math.max(0.2, dur - 0.45));
-        lowG.gain.exponentialRampToValueAtTime(0.001, now + dur);
-        lowSrc.connect(lowF); lowF.connect(lowG); lowG.connect(this.masterGain);
-        lowSrc.start(now); lowSrc.stop(now + dur + 0.06);
-
-        // 3. Loud crashing plastic/cardboard/debris cascade
-        const hiSrc = this.ctx.createBufferSource();
-        hiSrc.buffer = this.whiteBuffer; hiSrc.loop = true;
-        const hiF = this.ctx.createBiquadFilter();
-        hiF.type = 'bandpass'; hiF.frequency.value = 1150; hiF.Q.value = 0.6;
-        const hiG = this.ctx.createGain();
-        hiG.gain.setValueAtTime(0.001, now);
-        hiG.gain.linearRampToValueAtTime(0.38, now + 0.10);
-        hiG.gain.exponentialRampToValueAtTime(0.001, now + dur);
-        hiSrc.connect(hiF); hiF.connect(hiG); hiG.connect(this.masterGain);
-        hiSrc.start(now); hiSrc.stop(now + dur + 0.06);
-
-        // 4. Multiple loud metallic bin clangs & bottle crashes
-        const clanks = Math.max(6, Math.floor(dur * 6));
-        for (let i = 0; i < clanks; i++) {
-            const t0 = now + 0.06 + Math.random() * Math.max(0.2, dur - 0.25);
+        const playThud = (t0, fStart, fEnd, gainVal, qDur) => {
             const osc = this.ctx.createOscillator();
-            osc.type = i % 2 === 0 ? 'triangle' : 'sawtooth';
-            const fStart = i % 3 === 0 ? (680 + Math.random() * 900) : (160 + Math.random() * 240);
+            osc.type = 'triangle';
             osc.frequency.setValueAtTime(fStart, t0);
-            osc.frequency.exponentialRampToValueAtTime(fStart * 0.42, t0 + 0.18);
-            const cg = this.ctx.createGain();
-            cg.gain.setValueAtTime(0.22 + Math.random() * 0.12, t0);
-            cg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.20);
-            osc.connect(cg); cg.connect(this.masterGain);
-            osc.start(t0); osc.stop(t0 + 0.22);
+            osc.frequency.exponentialRampToValueAtTime(fEnd, t0 + qDur);
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(0.001, t0);
+            g.gain.linearRampToValueAtTime(gainVal, t0 + 0.012);
+            g.gain.exponentialRampToValueAtTime(0.001, t0 + qDur + 0.04);
+            osc.connect(g); g.connect(this.masterGain);
+            osc.start(t0); osc.stop(t0 + qDur + 0.06);
+        };
+
+        const playMetallicKnock = (t0, baseFreq, amp) => {
+            // Hollow steel container ring (two detuned resonant partials)
+            [1.0, 1.47].forEach((mult, idx) => {
+                const o = this.ctx.createOscillator();
+                o.type = idx === 0 ? 'triangle' : 'square';
+                o.frequency.setValueAtTime(baseFreq * mult, t0);
+                o.frequency.exponentialRampToValueAtTime(baseFreq * mult * 0.72, t0 + 0.14);
+                const bp = this.ctx.createBiquadFilter();
+                bp.type = 'bandpass'; bp.frequency.value = baseFreq * mult * 1.1; bp.Q.value = 5.5;
+                const g = this.ctx.createGain();
+                g.gain.setValueAtTime(amp * (idx === 0 ? 0.8 : 0.3), t0);
+                g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
+                o.connect(bp); bp.connect(g); g.connect(this.masterGain);
+                o.start(t0); o.stop(t0 + 0.20);
+            });
+        };
+
+        const playShortCrunch = (t0, cFreq, cDur, cAmp) => {
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.whiteBuffer;
+            const bp = this.ctx.createBiquadFilter();
+            bp.type = 'bandpass'; bp.frequency.value = cFreq; bp.Q.value = 1.6;
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(0.001, t0);
+            g.gain.linearRampToValueAtTime(cAmp, t0 + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.001, t0 + cDur);
+            src.connect(bp); bp.connect(g); g.connect(this.masterGain);
+            src.start(t0, Math.random() * 1.0, cDur + 0.03);
+        };
+
+        // 1. Heavy steel container lid slam + latch knock
+        playThud(now, 138, 36, 0.44, 0.22);
+        playMetallicKnock(now + 0.01, 310, 0.28);
+        playMetallicKnock(now + 0.11, 245, 0.20);
+
+        // 2. Irregular cascading heavy trash bags thumping into hollow steel hopper
+        const bagDrops = Math.max(7, Math.floor(dur * 4.5));
+        for (let i = 0; i < bagDrops; i++) {
+            const tDrop = now + 0.16 + (i / bagDrops) * Math.max(0.5, dur - 0.55) + (Math.random() - 0.5) * 0.10;
+            const heavy = i % 2 === 0;
+            playThud(tDrop, heavy ? 112 + Math.random() * 32 : 165 + Math.random() * 55, 34, heavy ? 0.30 : 0.18, heavy ? 0.16 : 0.10);
+            playShortCrunch(tDrop + 0.01, 680 + Math.random() * 900, 0.09 + Math.random() * 0.09, 0.14 + Math.random() * 0.09);
+            if (Math.random() < 0.48) {
+                playMetallicKnock(tDrop + 0.02, 420 + Math.random() * 560, 0.14 + Math.random() * 0.08);
+            }
         }
+
+        // 3. Final hydraulic shake & deep steel hopper thud
+        const tEnd = now + Math.max(0.45, dur - 0.28);
+        playMetallicKnock(tEnd, 200, 0.26);
+        playThud(tEnd + 0.04, 96, 28, 0.36, 0.26);
     }
 
     playHeavyThud() {

@@ -211,17 +211,6 @@ function loadBlenderVehicles() {
             const root = gltf.scene;
             _prepGLBMeshes(root);
 
-            // Clone static display copy BEFORE reparenting wheels/body out of gltf.scene!
-            if (typeof DEPOT_POS !== 'undefined') {
-                depotParkedGarbage = root.clone(true);
-                const tVol0 = depotParkedGarbage.getObjectByName('Trash_Inside_Volume');
-                if (tVol0) tVol0.visible = false;
-                depotParkedGarbage.position.set(DEPOT_POS.x - 5.5, 0.24, DEPOT_POS.z - 2.0);
-                depotParkedGarbage.rotation.y = Math.PI;
-                depotParkedGarbage.visible = (state.activeVehicle !== 'garbage');
-                scene.add(depotParkedGarbage);
-            }
-
             const glbTruckRoot = root.getObjectByName('Truck_Root') || root;
 
             const bodyGrp = new THREE.Group();
@@ -364,15 +353,6 @@ function loadBlenderVehicles() {
             const root = gltf.scene;
             _prepGLBMeshes(root);
 
-            // Clone static display copy BEFORE reparenting wheels/body out of gltf.scene!
-            if (typeof DEPOT_POS !== 'undefined') {
-                depotParkedSweeper = root.clone(true);
-                depotParkedSweeper.position.set(DEPOT_POS.x + 5.5, 0.24, DEPOT_POS.z - 2.0);
-                depotParkedSweeper.rotation.y = Math.PI;
-                depotParkedSweeper.visible = (state.activeVehicle === 'garbage');
-                scene.add(depotParkedSweeper);
-            }
-
             const glbSweeperRoot = root.getObjectByName('Sweeper_Root') || root;
 
             const bodyGrp = new THREE.Group();
@@ -419,8 +399,19 @@ function loadBlenderVehicles() {
             blenderSweeper.loaded = true;
             state.sweeperLoaded = true;
 
-            truckSuspensionGroup.add(bodyGrp);
-            truckRoot.add(wheelsGrp);
+            // Give the Road Sweeper its OWN persistent world root so BOTH vehicles exist simultaneously!
+            sweeperWorldRoot = new THREE.Group();
+            sweeperWorldRoot.name = 'Sweeper_World_Root';
+            sweeperWorldSusp = new THREE.Group();
+            sweeperWorldSusp.name = 'Sweeper_World_Susp';
+            sweeperWorldRoot.add(sweeperWorldSusp);
+            sweeperWorldSusp.add(bodyGrp);
+            sweeperWorldRoot.add(wheelsGrp);
+            if (typeof vehiclesState !== 'undefined') {
+                sweeperWorldRoot.position.copy(vehiclesState.sweeper.pos);
+                sweeperWorldRoot.rotation.y = vehiclesState.sweeper.heading;
+            }
+            scene.add(sweeperWorldRoot);
 
             const hzS = _attachHazardBlinkers(bodyGrp, true);
             blenderHazardState.sweeperMeshes = hzS.meshes;
@@ -511,19 +502,19 @@ function loadBlenderVehicles() {
 function applyActiveVehicleVisuals() {
     const isGarbage = state.activeVehicle === 'garbage';
 
+    // BOTH vehicles stay physically visible simultaneously in the world!
     if (blenderGarbage.loaded) {
-        blenderGarbage.bodyGroup.visible = isGarbage;
-        blenderGarbage.wheelsGroup.visible = isGarbage;
+        blenderGarbage.bodyGroup.visible = true;
+        blenderGarbage.wheelsGroup.visible = true;
     } else {
         proceduralGarbageRefs.bodyChildren.forEach(c => {
-            if (c !== cockpitInteriorGroup && c.name !== 'Shared_Vehicle_Lights') c.visible = isGarbage;
+            if (c !== cockpitInteriorGroup && c.name !== 'Shared_Vehicle_Lights') c.visible = true;
         });
-        proceduralGarbageRefs.wheelChildren.forEach(c => { c.visible = isGarbage; });
+        proceduralGarbageRefs.wheelChildren.forEach(c => { c.visible = true; });
     }
-
     if (blenderSweeper.loaded) {
-        blenderSweeper.bodyGroup.visible = !isGarbage;
-        blenderSweeper.wheelsGroup.visible = !isGarbage;
+        blenderSweeper.bodyGroup.visible = true;
+        blenderSweeper.wheelsGroup.visible = true;
     }
 
     // Rebind active steering & wheel roll arrays
@@ -543,9 +534,9 @@ function applyActiveVehicleVisuals() {
         rollingWheels = blenderSweeper.rollingWheels;
     }
 
-    // Show rear garbage workers only when driving the Garbage Truck
+    // Workers remain physically mounted on the Garbage Truck at all times!
     workers.forEach(w => {
-        if (w && w.group) w.group.visible = isGarbage;
+        if (w && w.group) w.group.visible = true;
     });
 
     // Update HUD Vehicle Switcher label & speedometer badge
@@ -566,46 +557,107 @@ function applyActiveVehicleVisuals() {
     if (speedoBadge) {
         speedoBadge.textContent = isGarbage ? 'BELEDİYE' : 'SÜPÜRME';
     }
-    if (depotParkedGarbage) depotParkedGarbage.visible = !isGarbage;
-    if (depotParkedSweeper) depotParkedSweeper.visible = isGarbage;
+    // Keep Shared_Vehicle_Lights & cockpitInteriorGroup attached to the active vehicle root!
+    const targetSusp = (!isGarbage && sweeperWorldSusp) ? sweeperWorldSusp : truckSuspensionGroup;
+    if (targetSusp) {
+        if (cockpitInteriorGroup && cockpitInteriorGroup.parent !== targetSusp) {
+            targetSusp.add(cockpitInteriorGroup);
+        }
+        const sharedL = scene.getObjectByName('Shared_Vehicle_Lights') ||
+                        (truckSuspensionGroup && truckSuspensionGroup.getObjectByName('Shared_Vehicle_Lights')) ||
+                        (sweeperWorldSusp && sweeperWorldSusp.getObjectByName('Shared_Vehicle_Lights'));
+        if (sharedL && sharedL.parent !== targetSusp) targetSusp.add(sharedL);
+    }
 
     if (typeof updateMissionUI === 'function') updateMissionUI();
 }
 
 function isNearDepot() {
-    return typeof DEPOT_POS !== 'undefined' && vehicle.pos.distanceTo(DEPOT_POS) < 20.0;
+    return typeof DEPOT_POS !== 'undefined' && vehicle.pos.distanceTo(DEPOT_POS) < 22.0;
 }
 
 function teleportToDepot() {
     if (state.isAnimating || typeof DEPOT_POS === 'undefined') return;
-    vehicle.pos.set(DEPOT_POS.x, 0.24, DEPOT_POS.z + 9.5);
+    vehicle.pos.set(DEPOT_POS.x - 4.5, 0.24, DEPOT_POS.z + 9.0);
     vehicle.heading = Math.PI;
     vehicle.speed = 0;
     vehicle.steerAngle = 0;
+    if (typeof vehiclesState !== 'undefined') {
+        const vs = vehiclesState[state.activeVehicle];
+        vs.pos.copy(vehicle.pos);
+        vs.heading = vehicle.heading;
+    }
     const status = document.getElementById('status-msg');
-    if (status) status.textContent = 'Belediye Park Alanı\'na geldiniz. Araç değiştirmek için V tuşuna basın!';
+    if (status) status.textContent = 'Belediye Park Alanı\'na geldiniz. V tuşuyla araçlar arası kamera geçişi yapabilirsiniz!';
 }
 
-function switchVehicle(forceAllow = false) {
+function switchVehicle() {
     if (state.isAnimating) return;
-    if (!forceAllow && !isNearDepot()) {
-        const status = document.getElementById('status-msg');
-        if (status) status.textContent = '🅿️ Araç değiştirmek için Belediye Park Alanı\'na gidin (haritada mavi P).';
-        audio.playAirBrake();
-        return;
-    }
+    if (!blenderSweeper.loaded) return;
     audio.unlock();
-    if (state.activeVehicle === 'garbage') {
-        if (!blenderSweeper.loaded) return;
-        state.activeVehicle = 'sweeper';
-    } else {
-        state.activeVehicle = 'garbage';
+
+    // Save current vehicle exact world state so it STAYS right where you parked it!
+    const oldKey = state.activeVehicle;
+    const newKey = oldKey === 'garbage' ? 'sweeper' : 'garbage';
+    if (typeof vehiclesState !== 'undefined') {
+        const oldS = vehiclesState[oldKey];
+        oldS.pos.copy(vehicle.pos);
+        oldS.heading = vehicle.heading;
+        oldS.speed = 0;
+        oldS.steerAngle = vehicle.steerAngle;
+        oldS.gear = vehicle.gear;
+        oldS.roll = vehicle.roll;
+        oldS.pitch = vehicle.pitch;
+        oldS.fuel = state.fuel;
+    }
+
+    // Begin smooth cinematic camera fly transition from old vehicle to new vehicle!
+    if (typeof camTransition !== 'undefined' && camera) {
+        camTransition.active = true;
+        camTransition.t = 0;
+        camTransition.dur = 0.85;
+        camTransition.fromPos.copy(camera.position);
+        camTransition.fromLook.copy(vehicle.pos).add(new THREE.Vector3(0, 1.8, 0));
+    }
+
+    state.activeVehicle = newKey;
+    state.isRefueling = false;
+    if (newKey === 'garbage') {
         state.sweeperActive = false;
         state.sweeperDumping = false;
     }
+
+    // Load target vehicle exact world state (NO vehicle teleporting!)
+    if (typeof vehiclesState !== 'undefined') {
+        const newS = vehiclesState[newKey];
+        vehicle.pos.copy(newS.pos);
+        vehicle.heading = newS.heading;
+        vehicle.speed = 0;
+        vehicle.steerAngle = newS.steerAngle || 0;
+        vehicle.gear = newS.gear || 'D';
+        vehicle.roll = newS.roll || 0;
+        vehicle.pitch = newS.pitch || 0;
+        state.fuel = (typeof newS.fuel === 'number') ? newS.fuel : 100;
+    }
+
+    // Ensure inactive vehicle group stays parked at its exact spot
+    if (oldKey === 'garbage' && truckRoot) {
+        truckRoot.position.copy(vehiclesState.garbage.pos);
+        truckRoot.rotation.y = vehiclesState.garbage.heading;
+    } else if (oldKey === 'sweeper' && sweeperWorldRoot) {
+        sweeperWorldRoot.position.copy(vehiclesState.sweeper.pos);
+        sweeperWorldRoot.rotation.y = vehiclesState.sweeper.heading;
+    }
+
     audio.playAirBrake();
     applyActiveVehicleVisuals();
     if (typeof updateDockUI === 'function') updateDockUI();
+    const status = document.getElementById('status-msg');
+    if (status) {
+        status.textContent = newKey === 'sweeper'
+            ? '🧹 Kamera Yol Süpürme Aracına geçti. Çöp kamyonu bıraktığınız yerde park halinde!'
+            : '🚛 Kamera Çöp Kamyonuna geçti. Süpürme aracı bıraktığınız yerde park halinde!';
+    }
 }
 
 function toggleSweeperMode() {

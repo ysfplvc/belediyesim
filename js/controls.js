@@ -101,7 +101,9 @@ function saveSettings() {
             masterVolume: state.masterVolume,
             baseFov: state.baseFov,
             cameraHeightOffset: state.cameraHeightOffset,
-            curbBumpEnabled: state.curbBumpEnabled
+            curbBumpEnabled: state.curbBumpEnabled,
+            graphicsQuality: state.graphicsQuality,
+            showFps: state.showFps
         }));
     } catch (e) {}
 }
@@ -117,12 +119,51 @@ function loadSettings() {
         if (typeof d.baseFov === 'number') state.baseFov = Math.max(54, Math.min(82, d.baseFov));
         if (typeof d.cameraHeightOffset === 'number') state.cameraHeightOffset = Math.max(-0.20, Math.min(0.45, d.cameraHeightOffset));
         if (typeof d.curbBumpEnabled === 'boolean') state.curbBumpEnabled = d.curbBumpEnabled;
+        if (['low', 'medium', 'high', 'ultra'].indexOf(d.graphicsQuality) !== -1) state.graphicsQuality = d.graphicsQuality;
+        if (typeof d.showFps === 'boolean') state.showFps = d.showFps;
     } catch (e) {}
+}
+
+function applyGraphicsQuality() {
+    if (!renderer || !camera) return;
+    const q = state.graphicsQuality || 'high';
+    const dpr = window.devicePixelRatio || 1;
+    let targetDpr = 1.0, shadowOn = true, shadowSize = 2048, bloomOn = true, bloomStr = 0.16, farDist = 620;
+    if (q === 'low') {
+        targetDpr = 0.80; shadowOn = false; shadowSize = 512; bloomOn = false; bloomStr = 0; farDist = 300;
+    } else if (q === 'medium') {
+        targetDpr = 1.0; shadowOn = true; shadowSize = 1024; bloomOn = true; bloomStr = 0.10; farDist = 420;
+    } else if (q === 'high') {
+        targetDpr = Math.min(dpr, 1.5); shadowOn = true; shadowSize = 2048; bloomOn = true; bloomStr = 0.16; farDist = 620;
+    } else { // ultra
+        targetDpr = Math.min(dpr, 2.0); shadowOn = true; shadowSize = 4096; bloomOn = true; bloomStr = 0.24; farDist = 800;
+    }
+    renderer.setPixelRatio(targetDpr);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = shadowOn;
+    if (sunLight) {
+        sunLight.castShadow = shadowOn;
+        if (sunLight.shadow.mapSize.width !== shadowSize) {
+            sunLight.shadow.mapSize.width = shadowSize;
+            sunLight.shadow.mapSize.height = shadowSize;
+            if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+        }
+    }
+    if (bloomPass) {
+        bloomPass.enabled = bloomOn;
+        if (bloomOn) bloomPass.strength = bloomStr;
+    }
+    if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+    camera.far = farDist;
+    camera.updateProjectionMatrix();
 }
 
 function applySettings() {
     vehicle.maxFwdSpeed = (state.maxSpeedKmh || 44) / 3.6;
     if (typeof audio.setMasterVolume === 'function') audio.setMasterVolume(state.masterVolume);
+    applyGraphicsQuality();
+    const fpsEl = document.getElementById('fps-badge');
+    if (fpsEl) fpsEl.classList.toggle('hidden', !state.showFps);
     syncSettingsUI();
 }
 
@@ -156,6 +197,22 @@ function syncSettingsUI() {
     if (wSetBtn && typeof WEATHER_MODES !== 'undefined') {
         const wm = WEATHER_MODES[state.weather || 0] || WEATHER_MODES[0];
         wSetBtn.textContent = `${wm.icon} Hava: ${wm.label}`;
+    }
+
+    ['low', 'medium', 'high', 'ultra'].forEach(lv => {
+        const qb = document.getElementById('set-gfx-' + lv);
+        if (!qb) return;
+        const active = (state.graphicsQuality || 'high') === lv;
+        qb.className = active
+            ? 'py-1.5 rounded-lg bg-emerald-600/30 border border-emerald-400/70 text-emerald-200 font-bold'
+            : 'py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
+    });
+    const fpsB = document.getElementById('set-fps-btn');
+    if (fpsB) {
+        fpsB.textContent = state.showFps ? '📊 FPS Sayacı: Açık' : '📊 FPS Sayacı: Kapalı';
+        fpsB.className = state.showFps
+            ? 'w-full py-2 rounded-xl bg-sky-600/25 border border-sky-400/60 text-sky-200 font-semibold'
+            : 'w-full py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
     }
 
     const trB = document.getElementById('set-traffic-btn');
@@ -307,6 +364,10 @@ function bindControls() {
     bindClick('set-height-reset', () => { state.cameraHeightOffset = 0.18; state.baseFov = 62; applySettings(); saveSettings(); });
     bindClick('set-weather-btn', () => { if (typeof cycleWeather === 'function') cycleWeather(); syncSettingsUI(); });
     bindClick('set-goto-depot', () => { if (typeof teleportToDepot === 'function') teleportToDepot(); toggleSettingsModal(false); });
+    ['low', 'medium', 'high', 'ultra'].forEach(lv => {
+        bindClick('set-gfx-' + lv, () => { state.graphicsQuality = lv; applySettings(); saveSettings(); });
+    });
+    bindClick('set-fps-btn', () => { state.showFps = !state.showFps; applySettings(); saveSettings(); });
     bindClick('set-traffic-btn', () => { if (typeof toggleTraffic === 'function') toggleTraffic(); syncSettingsUI(); });
     bindClick('set-curb-btn', () => { state.curbBumpEnabled = !state.curbBumpEnabled; saveSettings(); syncSettingsUI(); });
     bindClick('set-view-pc', () => toggleTouchControls(false));

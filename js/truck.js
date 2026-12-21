@@ -1066,45 +1066,55 @@ function buildCockpitInterior() {
     phoneGrp.add(pScreen);
     cockpitInteriorGroup.add(phoneGrp);
 
-    // Sleek recessed AC/Heater vents flush in dash face
-    const addVent = (vx, vy, vz, ry = 0, vw = 0.155, vh = 0.064) => {
+    // Circular Turbine AC/Heater Vents (high-poly concentric rings + louvers!)
+    const addTurbineVent = (vx, vy, vz, ry = 0, rad = 0.056) => {
         const vg = new THREE.Group();
         vg.position.set(vx, vy, vz);
         vg.rotation.y = ry;
-        const recess = new THREE.Mesh(new THREE.BoxGeometry(vw, vh, 0.024), gasketMat);
-        vg.add(recess);
-        const topTrim = new THREE.Mesh(new THREE.BoxGeometry(vw + 0.010, 0.008, 0.028), brushedAluMat);
-        topTrim.position.set(0, vh * 0.5 + 0.002, 0.0);
-        vg.add(topTrim);
-        for (let i = -1; i <= 1; i++) {
-            const slat = new THREE.Mesh(new THREE.BoxGeometry(vw - 0.020, 0.006, 0.026), gunmetalMat);
-            slat.position.set(0, i * (vh * 0.24), -0.002);
+        const bezel = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.0085, 16, 36), brushedAluMat);
+        vg.add(bezel);
+        const well = new THREE.Mesh(new THREE.CylinderGeometry(rad - 0.003, rad - 0.005, 0.026, 32), gasketMat);
+        well.rotation.x = Math.PI / 2;
+        well.position.z = 0.010;
+        vg.add(well);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(rad * 0.56, 0.0035, 10, 28), gunmetalMat);
+        ring.position.z = -0.002;
+        vg.add(ring);
+        const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.016, 18), brushedAluMat);
+        boss.rotation.x = Math.PI / 2;
+        boss.position.z = -0.004;
+        vg.add(boss);
+        for (let i = -2; i <= 2; i++) {
+            const slat = new THREE.Mesh(new THREE.BoxGeometry(rad * 1.72, 0.0045, 0.014), gunmetalMat);
+            slat.position.set(0, i * (rad * 0.28), 0.001);
             vg.add(slat);
         }
         cockpitInteriorGroup.add(vg);
     };
-    addVent(0.90, 1.81, 2.775, 0.08);
-    addVent(-0.96, 1.81, 2.775, -0.08);
+    addTurbineVent(0.90, 1.82, 2.775, 0.14, 0.054);
+    addTurbineVent(-0.96, 1.82, 2.775, -0.14, 0.054);
+    addTurbineVent(-0.62, 1.89, 2.765, -0.12, 0.044);
 
     // =========================================================================
-    // 3. RECESSED ETS 2 INSTRUMENT CLUSTER (framed cleanly inside wheel arch!)
+    // 3. RECESSED HIGH-POLY ETS 2 INSTRUMENT CLUSTER (framed cleanly inside BIG wheel!)
     // =========================================================================
-    const clusterFrame = new THREE.Mesh(new THREE.BoxGeometry(0.470, 0.140, 0.018), pianoBlackMat);
-    clusterFrame.position.set(0.32, 2.008, 2.944);
+    const clusterFrame = new THREE.Mesh(new THREE.BoxGeometry(0.478, 0.156, 0.018), pianoBlackMat);
+    clusterFrame.position.set(0.32, 2.028, 2.944);
     clusterFrame.rotation.x = -0.07;
     cockpitInteriorGroup.add(clusterFrame);
 
     const clusterScreen = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.452, 0.126),
+        new THREE.PlaneGeometry(0.456, 0.138),
         new THREE.MeshBasicMaterial({ map: Tex.dashTex })
     );
-    clusterScreen.position.set(0.32, 2.008, 2.928);
+    clusterScreen.position.set(0.32, 2.028, 2.928);
     clusterScreen.rotation.y = Math.PI;
     clusterScreen.rotation.x = -0.07;
     cockpitInteriorGroup.add(clusterScreen);
 
     // =========================================================================
-    // 4. LOW-PROFILE RECLINED CENTER FASCIA (wide open right windshield!)
+    // 4. HIGH-DETAIL FREIGHTLINER / ETS 2 CENTER FASCIA
+    //    Allison keypad, dual Yellow/Red air-brake knobs, hazard triangle & NAV!
     // =========================================================================
     const consoleGrp = new THREE.Group();
     consoleGrp.position.set(-0.32, 1.970, 2.752);
@@ -1113,151 +1123,218 @@ function buildCockpitInterior() {
     consoleGrp.rotation.x = -0.20;
 
     const fasShape = new THREE.Shape();
-    const fw = 0.245, fhBot = -0.105, fhTop = 0.095;
-    fasShape.moveTo(-fw + 0.022, fhBot);
-    fasShape.lineTo(fw - 0.022, fhBot);
-    fasShape.quadraticCurveTo(fw, fhBot, fw, fhBot + 0.022);
-    fasShape.lineTo(fw - 0.016, fhTop - 0.022);
-    fasShape.quadraticCurveTo(fw - 0.018, fhTop, fw - 0.040, fhTop);
-    fasShape.lineTo(-fw + 0.040, fhTop);
-    fasShape.quadraticCurveTo(-fw + 0.018, fhTop, -fw + 0.016, fhTop - 0.022);
-    fasShape.lineTo(-fw, fhBot + 0.022);
-    fasShape.quadraticCurveTo(-fw, fhBot, -fw + 0.022, fhBot);
+    const fw = 0.258, fhBot = -0.112, fhTop = 0.098;
+    fasShape.moveTo(-fw + 0.026, fhBot);
+    fasShape.lineTo(fw - 0.026, fhBot);
+    fasShape.quadraticCurveTo(fw, fhBot, fw, fhBot + 0.026);
+    fasShape.lineTo(fw - 0.018, fhTop - 0.026);
+    fasShape.quadraticCurveTo(fw - 0.020, fhTop, fw - 0.044, fhTop);
+    fasShape.lineTo(-fw + 0.044, fhTop);
+    fasShape.quadraticCurveTo(-fw + 0.020, fhTop, -fw + 0.018, fhTop - 0.026);
+    fasShape.lineTo(-fw, fhBot + 0.026);
+    fasShape.quadraticCurveTo(-fw, fhBot, -fw + 0.026, fhBot);
     fasShape.closePath();
     const fasGeo = new THREE.ExtrudeGeometry(fasShape, {
-        depth: 0.16, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.010, bevelSegments: 4
+        depth: 0.16, bevelEnabled: true, bevelThickness: 0.016, bevelSize: 0.012, bevelSegments: 6
     });
     const conShell = new THREE.Mesh(fasGeo, trimMat);
     conShell.position.set(0, 0, -0.004);
     consoleGrp.add(conShell);
 
-    const navBezel = new THREE.Mesh(new THREE.BoxGeometry(0.365, 0.138, 0.016), pianoBlackMat);
-    navBezel.position.set(-0.012, 0.016, -0.016);
+    // Allison-style push-button transmission keypad on left edge of center fascia
+    const keypadBase = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.132, 0.018), pianoBlackMat);
+    keypadBase.position.set(0.192, 0.010, -0.016);
+    consoleGrp.add(keypadBase);
+    const keypadFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.058, 0.118),
+        new THREE.MeshBasicMaterial({ map: Tex.allisonKeypad })
+    );
+    keypadFace.position.set(0.192, 0.010, -0.027);
+    keypadFace.rotation.y = Math.PI;
+    consoleGrp.add(keypadFace);
+
+    const navBezel = new THREE.Mesh(new THREE.BoxGeometry(0.326, 0.134, 0.016), pianoBlackMat);
+    navBezel.position.set(-0.028, 0.018, -0.016);
     consoleGrp.add(navBezel);
     const navScreen = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.342, 0.122),
+        new THREE.PlaneGeometry(0.306, 0.118),
         new THREE.MeshBasicMaterial({ map: Tex.gpsTex })
     );
-    navScreen.position.set(-0.012, 0.016, -0.026);
+    navScreen.position.set(-0.028, 0.018, -0.026);
     navScreen.rotation.y = Math.PI;
     consoleGrp.add(navScreen);
 
-    const volKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.016, 16), brushedAluMat);
+    const volKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.013, 0.018, 24), brushedAluMat);
     volKnob.rotation.x = Math.PI / 2;
-    volKnob.position.set(0.188, 0.016, -0.022);
+    volKnob.position.set(-0.210, 0.018, -0.022);
     consoleGrp.add(volKnob);
 
-    cockpitSwitchMats.hazard = new THREE.MeshBasicMaterial({ color: 0x7f1d1d });
+    // Backlit rocker switches + glowing red hazard triangle center cap!
+    cockpitSwitchMats.hazard = new THREE.MeshBasicMaterial({ color: 0x991b1b });
     cockpitSwitchMats.beacon = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
     cockpitSwitchMats.lights = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     const ptoMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
     [
-        { x: -0.12, mat: cockpitSwitchMats.hazard },
-        { x: -0.04, mat: cockpitSwitchMats.lights },
-        { x:  0.04, mat: cockpitSwitchMats.beacon },
-        { x:  0.12, mat: ptoMat }
+        { x: -0.145, mat: cockpitSwitchMats.lights },
+        { x: -0.068, mat: cockpitSwitchMats.hazard, isTri: true },
+        { x:  0.010, mat: cockpitSwitchMats.beacon },
+        { x:  0.088, mat: ptoMat }
     ].forEach(sw => {
-        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.022, 0.012), gasketMat);
-        housing.position.set(sw.x, -0.068, -0.016);
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.026, 0.014), gasketMat);
+        housing.position.set(sw.x, -0.070, -0.016);
         consoleGrp.add(housing);
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.012, 0.010), sw.mat);
-        cap.position.set(sw.x, -0.068, -0.022);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.015, 0.012), sw.mat);
+        cap.position.set(sw.x, -0.070, -0.023);
         consoleGrp.add(cap);
+        if (sw.isTri) {
+            const tri = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.012, 3), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+            tri.position.set(sw.x, -0.070, -0.030);
+            tri.rotation.y = Math.PI;
+            consoleGrp.add(tri);
+        }
     });
 
-    [-0.09, 0.0, 0.09].forEach(kx => {
-        const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.014, 16), brushedAluMat);
+    [-0.10, 0.0, 0.10].forEach(kx => {
+        const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.016, 24), brushedAluMat);
         dial.rotation.x = Math.PI / 2;
-        dial.position.set(kx, -0.095, -0.018);
+        dial.position.set(kx, -0.098, -0.018);
         consoleGrp.add(dial);
-        const dCap = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.016, 12), pianoBlackMat);
+        const dCap = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.018, 20), pianoBlackMat);
         dCap.rotation.x = Math.PI / 2;
-        dCap.position.set(kx, -0.095, -0.020);
+        dCap.position.set(kx, -0.098, -0.020);
         consoleGrp.add(dCap);
     });
     cockpitInteriorGroup.add(consoleGrp);
 
-    // Sleek Heavy-Truck Air Parking Brake Valve
-    const brakeValveBase = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.042, 0.082), darkTrimMat);
-    brakeValveBase.position.set(-0.64, 1.835, 2.79);
-    cockpitInteriorGroup.add(brakeValveBase);
-    const brakeStem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.042, 10), gunmetalMat);
-    brakeStem.rotation.x = -0.50;
-    brakeStem.position.set(-0.64, 1.855, 2.74);
-    cockpitInteriorGroup.add(brakeStem);
-    const brakeKnob = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.020, 0.018), new THREE.MeshMatcapMaterial({ matcap: satinCap, color: 0xef4444 }));
-    brakeKnob.rotation.x = -0.50;
-    brakeKnob.position.set(-0.64, 1.868, 2.72);
-    cockpitInteriorGroup.add(brakeKnob);
+    // Classic DUAL Heavy-Truck Air Brake Knobs: YELLOW Park + RED Aux!
+    const brakePanel = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.068, 0.068), darkTrimMat);
+    brakePanel.position.set(-0.69, 1.855, 2.78);
+    cockpitInteriorGroup.add(brakePanel);
+    [
+        { x: -0.66, col: 0xfacc15, sides: 4 }, // Yellow diamond park brake knob
+        { x: -0.72, col: 0xef4444, sides: 8 }  // Red octagonal trailer/aux valve knob
+    ].forEach(kb => {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.042, 12), gunmetalMat);
+        stem.rotation.x = -0.52;
+        stem.position.set(kb.x, 1.870, 2.735);
+        cockpitInteriorGroup.add(stem);
+        const head = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.017, 0.020, kb.sides), new THREE.MeshMatcapMaterial({ matcap: satinCap, color: kb.col }));
+        head.rotation.x = Math.PI / 2 - 0.52;
+        head.position.set(kb.x, 1.880, 2.716);
+        cockpitInteriorGroup.add(head);
+    });
 
     // =========================================================================
-    // 5. ERGONOMIC 4-SPOKE COMMERCIAL TRUCK STEERING WHEEL (ETS 2 positioning!)
+    // 5. FULL-SIZE HIGH-POLY COMMERCIAL TRUCK STEERING WHEEL (ETS 2 / Freightliner!)
+    //    Bold real-world 43cm diameter, thick sculpted rim, 4 tapered spokes + button pods!
     // =========================================================================
-    const colBoot = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.076, 0.30, 16), gasketMat);
-    colBoot.position.set(0.32, 1.92, 2.82);
-    colBoot.rotation.x = -1.01;
+    const colBoot = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.094, 0.34, 28), gasketMat);
+    colBoot.position.set(0.32, 1.90, 2.78);
+    colBoot.rotation.x = -1.03;
     cockpitInteriorGroup.add(colBoot);
 
-    const colShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.058, 0.14, 16), darkTrimMat);
-    colShroud.position.set(0.32, 1.975, 2.725);
-    colShroud.rotation.x = -1.01;
+    const colShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.070, 0.16, 28), darkTrimMat);
+    colShroud.position.set(0.32, 1.965, 2.665);
+    colShroud.rotation.x = -1.03;
     cockpitInteriorGroup.add(colShroud);
 
+    // Heavy-duty steering stalks (left: signal/wiper, right: retarder/engine brake)
     [-1, 1].forEach(dir => {
-        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.009, 0.165, 10), darkTrimMat);
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.012, 0.21, 16), darkTrimMat);
         stalk.rotation.z = Math.PI / 2 - dir * 0.16;
-        stalk.position.set(0.32 + dir * 0.115, 2.00, 2.735);
+        stalk.position.set(0.32 + dir * 0.155, 2.005, 2.675);
         cockpitInteriorGroup.add(stalk);
-        const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.0115, 0.010, 0.042, 10), trimMat);
+        const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.012, 0.056, 16), trimMat);
         knob.rotation.z = Math.PI / 2 - dir * 0.16;
-        knob.position.set(0.32 + dir * 0.198, 2.014, 2.735);
+        knob.position.set(0.32 + dir * 0.258, 2.022, 2.675);
         cockpitInteriorGroup.add(knob);
     });
 
     const cockpitWheel = new THREE.Group();
     cockpitWheel.name = 'Steering_Wheel';
-    cockpitWheel.position.set(0.32, 2.015, 2.66);
-    cockpitWheel.rotation.x = 0.56;
+    cockpitWheel.position.set(0.32, 2.025, 2.57);
+    cockpitWheel.rotation.x = 0.54; // ~31° authentic heavy truck steering rake
 
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.146, 0.0165, 24, 56), gasketMat);
+    // High-poly thick sculpted leather/polyurethane rim (34x88 segments!)
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.216, 0.0235, 34, 88), gasketMat);
     cockpitWheel.add(rim);
+    // Ergonomic sculpted 9-and-3 & 10-and-2 grip bolsters
     [-1, 1].forEach(side => {
-        const grip = new THREE.Mesh(new THREE.TorusGeometry(0.146, 0.0192, 14, 12, 0.44), darkTrimMat);
-        grip.rotation.z = side > 0 ? -0.22 : Math.PI - 0.22;
+        const grip = new THREE.Mesh(new THREE.TorusGeometry(0.216, 0.0272, 20, 18, 0.46), darkTrimMat);
+        grip.rotation.z = side > 0 ? -0.23 : Math.PI - 0.23;
         cockpitWheel.add(grip);
+        const thumb = new THREE.Mesh(new THREE.TorusGeometry(0.216, 0.0265, 16, 10, 0.18), trimMat);
+        thumb.rotation.z = side > 0 ? 0.50 : Math.PI - 0.68;
+        cockpitWheel.add(thumb);
     });
+    // Crisp straight 12-o'clock amber centering marker
     const topBand = new THREE.Mesh(
-        new THREE.TorusGeometry(0.146, 0.0185, 12, 10, 0.14),
+        new THREE.TorusGeometry(0.216, 0.0258, 16, 12, 0.12),
         new THREE.MeshMatcapMaterial({ matcap: satinCap, color: 0xf59e0b })
     );
-    topBand.rotation.z = Math.PI / 2 - 0.07;
+    topBand.rotation.z = Math.PI / 2 - 0.06;
     cockpitWheel.add(topBand);
 
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.060, 0.042, 28), darkTrimMat);
-    hub.rotation.x = Math.PI / 2;
+    // Wide sculpted trapezoidal brandless heavy-truck airbag horn pad (ExtrudeGeometry, bevelSegments: 6!)
+    const padShape = new THREE.Shape();
+    padShape.moveTo(-0.095, 0.048);
+    padShape.quadraticCurveTo(0, 0.064, 0.095, 0.048);
+    padShape.quadraticCurveTo(0.112, 0.008, 0.090, -0.056);
+    padShape.quadraticCurveTo(0, -0.072, -0.090, -0.056);
+    padShape.quadraticCurveTo(-0.112, 0.008, -0.095, 0.048);
+    const padGeo = new THREE.ExtrudeGeometry(padShape, {
+        depth: 0.040, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.010, bevelSegments: 6
+    });
+    padGeo.center();
+    const hub = new THREE.Mesh(padGeo, darkTrimMat);
+    hub.position.z = 0.002;
     cockpitWheel.add(hub);
-    const hubRing = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.0035, 10, 28), brushedAluMat);
-    hubRing.position.z = -0.022;
+    // Subtle silver brandless center ring emblem
+    const hubRing = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.004, 14, 36), brushedAluMat);
+    hubRing.position.z = -0.032;
     cockpitWheel.add(hubRing);
 
+    // 4 thick tapered sculpted spokes + multifunction steering wheel button pods!
     [-1, 1].forEach(dir => {
-        const hSpoke = new THREE.Mesh(new THREE.BoxGeometry(0.100, 0.031, 0.020), darkTrimMat);
-        hSpoke.position.set(dir * 0.090, -0.004, 0.002);
+        // Horizontal thick upper spoke
+        const hShape = new THREE.Shape();
+        hShape.moveTo(0, -0.028);
+        hShape.lineTo(dir * 0.145, -0.022);
+        hShape.lineTo(dir * 0.145, 0.026);
+        hShape.lineTo(0, 0.036);
+        hShape.closePath();
+        const hGeo = new THREE.ExtrudeGeometry(hShape, {
+            depth: 0.024, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.005, bevelSegments: 4
+        });
+        const hSpoke = new THREE.Mesh(hGeo, darkTrimMat);
+        hSpoke.position.set(dir * 0.068, 0.002, -0.012);
         cockpitWheel.add(hSpoke);
-        const btnPad = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.020, 0.024), gunmetalMat);
-        btnPad.position.set(dir * 0.090, -0.004, -0.001);
-        cockpitWheel.add(btnPad);
 
-        const vSpoke = new THREE.Mesh(new THREE.BoxGeometry(0.027, 0.104, 0.020), gunmetalMat);
+        // Multifunction thumb button pod (with 4 crisp micro-caps!)
+        const pod = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.040, 0.022), pianoBlackMat);
+        pod.position.set(dir * 0.128, 0.008, -0.014);
+        cockpitWheel.add(pod);
+        [[-0.015, 0.009], [0.015, 0.009], [-0.015, -0.009], [0.015, -0.009]].forEach(([bx, by]) => {
+            const mb = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.011, 0.008), gunmetalMat);
+            mb.position.set(dir * 0.128 + bx, 0.008 + by, -0.025);
+            cockpitWheel.add(mb);
+        });
+
+        // Lower angled sculpted V-spoke with brushed-aluminum spear inlay
+        const vSpoke = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.155, 0.024), darkTrimMat);
         vSpoke.rotation.z = dir * 0.56;
-        vSpoke.position.set(dir * 0.050, -0.080, 0.003);
+        vSpoke.position.set(dir * 0.078, -0.118, 0.003);
         cockpitWheel.add(vSpoke);
+        const vTrim = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.130, 0.026), brushedAluMat);
+        vTrim.rotation.z = dir * 0.56;
+        vTrim.position.set(dir * 0.078, -0.118, 0.001);
+        cockpitWheel.add(vTrim);
     });
     cockpitInteriorGroup.add(cockpitWheel);
     steeringWheel = cockpitWheel;
 
     // =========================================================================
-    // 6. EXTRA-TALL PANORAMIC WINDSHIELD, WIDE A-PILLARS, SLIM HEADER & WIPERS
+    // 6. EXTRA-TALL PANORAMIC WINDSHIELD, WIDE A-PILLARS, YELLOW GRAB BAR & PANTOGRAPH WIPERS
     // =========================================================================
     const gBot = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.032, 0.04), gasketMat);
     gBot.position.set(0, 1.955, 3.165); cockpitInteriorGroup.add(gBot);
@@ -1286,17 +1363,29 @@ function buildCockpitInterior() {
         sideRail.position.set(dir * 1.26, 3.20, 2.15);
         cockpitInteriorGroup.add(sideRail);
     });
-    const rGrab = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.34, 10), gunmetalMat);
+    // Iconic safety-YELLOW entry grab rail on LEFT (+X) driver A-pillar (Freightliner style!)
+    const yellowGrabMat = new THREE.MeshMatcapMaterial({ matcap: satinCap, color: 0xfacc15 });
+    const lGrab = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.44, 16), yellowGrabMat);
+    lGrab.position.set(1.135, 2.38, 3.04);
+    lGrab.rotation.x = -0.085;
+    cockpitInteriorGroup.add(lGrab);
+    [2.18, 2.58].forEach(gy => {
+        const brk = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.024, 0.032), yellowGrabMat);
+        brk.position.set(1.17, gy, 3.06);
+        cockpitInteriorGroup.add(brk);
+    });
+    // Right (-X) passenger entry grab bar
+    const rGrab = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.36, 14), gunmetalMat);
     rGrab.position.set(-1.155, 2.48, 3.045);
     rGrab.rotation.x = -0.085;
     cockpitInteriorGroup.add(rGrab);
     [2.32, 2.64].forEach(gy => {
-        const brk = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.020, 0.030), darkTrimMat);
+        const brk = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.020, 0.030), darkTrimMat);
         brk.position.set(-1.182, gy, 3.065);
         cockpitInteriorGroup.add(brk);
     });
 
-    // High slim headliner, overhead console & sun visors (keeps upper windshield airy!)
+    // High slim headliner, overhead console & sun visors
     const headliner = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.24, 2.25), headlinerMat);
     headliner.position.set(0, 3.30, 2.18);
     cockpitInteriorGroup.add(headliner);
@@ -1316,19 +1405,62 @@ function buildCockpitInterior() {
         cockpitInteriorGroup.add(visor);
     });
 
-    // 2 Realistic Windshield Wipers resting flush along new lower windshield edge
+    // 2 REALISTIC HIGH-POLY DUAL-BAR PANTOGRAPH COMMERCIAL TRUCK WIPERS
+    // Heavy pivot boot + twin articulated steel bars + multi-claw pressure yoke + squeegee blade!
     cockpitWipers = [];
-    [-0.42, 0.44].forEach(wx => {
+    const wiperMetal = new THREE.MeshMatcapMaterial({ matcap: satinCap, color: 0x262c36 });
+    [-0.58, 0.34].forEach((wx, idx) => {
         const piv = new THREE.Group();
-        piv.position.set(wx - 0.24, 1.985, 3.135);
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.013, 0.014), gasketMat);
-        arm.position.set(0.14, 0.014, 0);
-        arm.rotation.z = 0.06;
-        piv.add(arm);
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.017, 0.016), gasketMat);
-        blade.position.set(0.28, 0.025, 0.002);
-        blade.rotation.z = 0.02;
-        piv.add(blade);
+        piv.position.set(wx, 1.965, 3.135);
+        piv.userData.baseZ = -0.02;
+
+        // Cowl mounting cap & hex nut
+        const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.030, 0.030, 16), gasketMat);
+        boot.rotation.x = Math.PI / 2;
+        piv.add(boot);
+        const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.036, 6), brushedAluMat);
+        nut.rotation.x = Math.PI / 2;
+        piv.add(nut);
+
+        // Twin parallel pantograph wiper arm bars (heavy-duty truck linkage!)
+        const bar1 = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.011, 0.012), wiperMetal);
+        bar1.position.set(0.24, 0.020, -0.008);
+        bar1.rotation.z = 0.07;
+        piv.add(bar1);
+        const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.008, 0.010), wiperMetal);
+        bar2.position.set(0.23, 0.036, -0.008);
+        bar2.rotation.z = 0.07;
+        piv.add(bar2);
+        // Tension spring sleeve near base
+        const spring = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.10, 10), gunmetalMat);
+        spring.rotation.z = Math.PI / 2 - 0.07;
+        spring.position.set(0.075, 0.024, -0.006);
+        piv.add(spring);
+
+        // Curved articulated bridge yoke & 4 secondary claw arms gripping the blade!
+        const bladeGrp = new THREE.Group();
+        bladeGrp.position.set(0.46, 0.056, -0.012);
+        bladeGrp.rotation.z = -0.04;
+        const mainYoke = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.012, 0.013), wiperMetal);
+        mainYoke.position.set(0, 0.014, 0);
+        bladeGrp.add(mainYoke);
+        [-0.14, 0.14].forEach(ox => {
+            const subYoke = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.009, 0.011), wiperMetal);
+            subYoke.position.set(ox, 0.006, 0);
+            bladeGrp.add(subYoke);
+            [-0.08, 0.08].forEach(cx => {
+                const claw = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.014, 0.014), wiperMetal);
+                claw.position.set(ox + cx, -0.001, 0);
+                bladeGrp.add(claw);
+            });
+        });
+        // Tapered black rubber squeegee blade
+        const rubber = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.011, 0.008), gasketMat);
+        rubber.position.set(0, -0.006, 0.003);
+        bladeGrp.add(rubber);
+
+        piv.add(bladeGrp);
+        piv.userData.phaseOff = idx * 0.08;
         cockpitInteriorGroup.add(piv);
         cockpitWipers.push(piv);
     });

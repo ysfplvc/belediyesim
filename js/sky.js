@@ -240,10 +240,13 @@ function setWeather(modeIdx) {
     const wm = WEATHER_MODES[state.weather];
     if (rainSystem) rainSystem.visible = (state.weather === 1);
     if (snowSystem) snowSystem.visible = (state.weather === 2);
+    if (typeof snowWorldGroup !== 'undefined' && snowWorldGroup) {
+        snowWorldGroup.visible = (state.weather === 2);
+    }
 
-    // Subtle ground frost tint during snow
+    // Bright frosty ground & snow-dusted mountain tint during snow!
     if (typeof groundMeshRef !== 'undefined' && groundMeshRef && groundMeshRef.material) {
-        groundMeshRef.material.color.setHex(state.weather === 2 ? 0xe6eff8 : 0xffffff);
+        groundMeshRef.material.color.setHex(state.weather === 2 ? 0xf2f7fc : 0xffffff);
     }
 
     // Re-apply time-of-day mood blended with weather atmosphere
