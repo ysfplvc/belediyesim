@@ -50,6 +50,7 @@ function _attachHazardBlinkers(bodyGrp, isSweeper) {
         const m = new THREE.Mesh(geo, blenderHazardState.matOff);
         m.rotation.x = rx;
         m.name = 'Shared_Hazard_Blinker';
+        m.userData.side = lx > 0 ? 'left' : 'right'; // +X = driver's LEFT, -X = driver's RIGHT
         if (lz < 0 && targetRear !== bodyGrp) {
             m.position.set(lx, ly + rearOffsetY, lz + rearOffsetZ);
             targetRear.add(m);
@@ -84,15 +85,21 @@ function syncBlenderHeadlightGlow() {
     blenderHazardState.frontGlowMat.color.setHex(state.lightsOn ? 0xfff3cc : 0x7c8694);
 }
 
-function updateHazardBlinkers(blinkOn) {
-    const activeMat = blinkOn ? blenderHazardState.matOn : blenderHazardState.matOff;
-    blenderHazardState.garbageMeshes.forEach(m => { m.material = activeMat; });
-    blenderHazardState.sweeperMeshes.forEach(m => { m.material = activeMat; });
+function updateHazardBlinkers(leftOn, rightOn) {
+    const lOn = !!leftOn;
+    const rOn = (rightOn === undefined) ? lOn : !!rightOn;
+    const applySide = m => {
+        const on = m.userData.side === 'right' ? rOn : lOn;
+        m.material = on ? blenderHazardState.matOn : blenderHazardState.matOff;
+    };
+    blenderHazardState.garbageMeshes.forEach(applySide);
+    blenderHazardState.sweeperMeshes.forEach(applySide);
+    const anyOn = lOn || rOn;
     if (blenderHazardState.garbageLight) {
-        blenderHazardState.garbageLight.intensity = (blinkOn && state.activeVehicle === 'garbage') ? 1.25 : 0.0;
+        blenderHazardState.garbageLight.intensity = (anyOn && state.activeVehicle === 'garbage') ? 1.25 : 0.0;
     }
     if (blenderHazardState.sweeperLight) {
-        blenderHazardState.sweeperLight.intensity = (blinkOn && state.activeVehicle === 'sweeper') ? 1.25 : 0.0;
+        blenderHazardState.sweeperLight.intensity = (anyOn && state.activeVehicle === 'sweeper') ? 1.25 : 0.0;
     }
 }
 
@@ -203,6 +210,17 @@ function loadBlenderVehicles() {
         gltf => {
             const root = gltf.scene;
             _prepGLBMeshes(root);
+
+            // Clone static display copy BEFORE reparenting wheels/body out of gltf.scene!
+            if (typeof DEPOT_POS !== 'undefined') {
+                depotParkedGarbage = root.clone(true);
+                const tVol0 = depotParkedGarbage.getObjectByName('Trash_Inside_Volume');
+                if (tVol0) tVol0.visible = false;
+                depotParkedGarbage.position.set(DEPOT_POS.x - 5.5, 0.24, DEPOT_POS.z - 2.0);
+                depotParkedGarbage.rotation.y = Math.PI;
+                depotParkedGarbage.visible = (state.activeVehicle !== 'garbage');
+                scene.add(depotParkedGarbage);
+            }
 
             const glbTruckRoot = root.getObjectByName('Truck_Root') || root;
 
@@ -345,6 +363,15 @@ function loadBlenderVehicles() {
         gltf => {
             const root = gltf.scene;
             _prepGLBMeshes(root);
+
+            // Clone static display copy BEFORE reparenting wheels/body out of gltf.scene!
+            if (typeof DEPOT_POS !== 'undefined') {
+                depotParkedSweeper = root.clone(true);
+                depotParkedSweeper.position.set(DEPOT_POS.x + 5.5, 0.24, DEPOT_POS.z - 2.0);
+                depotParkedSweeper.rotation.y = Math.PI;
+                depotParkedSweeper.visible = (state.activeVehicle === 'garbage');
+                scene.add(depotParkedSweeper);
+            }
 
             const glbSweeperRoot = root.getObjectByName('Sweeper_Root') || root;
 
@@ -539,12 +566,34 @@ function applyActiveVehicleVisuals() {
     if (speedoBadge) {
         speedoBadge.textContent = isGarbage ? 'BELEDİYE' : 'SÜPÜRME';
     }
+    if (depotParkedGarbage) depotParkedGarbage.visible = !isGarbage;
+    if (depotParkedSweeper) depotParkedSweeper.visible = isGarbage;
 
     if (typeof updateMissionUI === 'function') updateMissionUI();
 }
 
-function switchVehicle() {
+function isNearDepot() {
+    return typeof DEPOT_POS !== 'undefined' && vehicle.pos.distanceTo(DEPOT_POS) < 20.0;
+}
+
+function teleportToDepot() {
+    if (state.isAnimating || typeof DEPOT_POS === 'undefined') return;
+    vehicle.pos.set(DEPOT_POS.x, 0.24, DEPOT_POS.z + 9.5);
+    vehicle.heading = Math.PI;
+    vehicle.speed = 0;
+    vehicle.steerAngle = 0;
+    const status = document.getElementById('status-msg');
+    if (status) status.textContent = 'Belediye Park Alanı\'na geldiniz. Araç değiştirmek için V tuşuna basın!';
+}
+
+function switchVehicle(forceAllow = false) {
     if (state.isAnimating) return;
+    if (!forceAllow && !isNearDepot()) {
+        const status = document.getElementById('status-msg');
+        if (status) status.textContent = '🅿️ Araç değiştirmek için Belediye Park Alanı\'na gidin (haritada mavi P).';
+        audio.playAirBrake();
+        return;
+    }
     audio.unlock();
     if (state.activeVehicle === 'garbage') {
         if (!blenderSweeper.loaded) return;

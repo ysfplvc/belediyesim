@@ -48,7 +48,11 @@ const CITY_LIMIT = 112;
 const LANDFILL_GATE_POS = new THREE.Vector3(112, 0, -48);
 const DUMP_BAY_CENTER = new THREE.Vector3(148, 0, -48);
 const DUMP_MOUND_CENTER = new THREE.Vector3(172, 0, -48);
+const FUEL_STATION_POS = new THREE.Vector3(-24, 0, 72);
+const DEPOT_POS = new THREE.Vector3(24, 0, -72);
 let landfillMoundMesh = null;
+let depotParkedGarbage = null, depotParkedSweeper = null;
+let rainSystem = null, snowSystem = null, groundMeshRef = null;
 
 const gateObj = {
     leftPivot: null,
@@ -76,6 +80,10 @@ const state = {
     cameraMode: 0,     // Default: Dış (Sinematik alçak)
     prevCameraMode: 0, // Restored after action camera ends
     timeOfDay: 0,      // 0: Gündüz, 1: Akşamüstü, 2: Gece
+    weather: 0,        // 0: Güneşli, 1: Yağmurlu, 2: Karlı
+    turnSignal: 0,     // 0: Kapalı, -1: Sol, 1: Sağ
+    fuel: 100,         // 0..100 %
+    isRefueling: false,
     trafficEnabled: true,
     touchControlsVisible: false, // Hidden by default on PC!
     shiftDone: false,
@@ -93,6 +101,7 @@ const state = {
     steerSensitivity: 1.0,
     masterVolume: 1.0,
     baseFov: 62,
+    cameraHeightOffset: 0.18, // Airy ETS 2 high seat default (-0.20..+0.45)
     curbBumpEnabled: true
 };
 

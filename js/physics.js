@@ -249,6 +249,43 @@ function updateVehiclePhysics(dt, elapsed) {
     }
     vehicle.speed = Math.max(-vehicle.maxRevSpeed, Math.min(vehicle.maxFwdSpeed, vehicle.speed));
 
+    // Fuel consumption & smooth refueling at AKARYAKIT station
+    if (state.isRefueling) {
+        vehicle.speed = 0;
+        if (typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 14.5) {
+            state.fuel = Math.min(100, state.fuel + dt * 38);
+            if (Math.random() < dt * 2.5 && typeof audio.playFuelPump === 'function') audio.playFuelPump();
+            if (state.fuel >= 100) {
+                state.fuel = 100;
+                state.isRefueling = false;
+                audio.playAirBrake();
+                const st = document.getElementById('status-msg');
+                if (st) st.textContent = '✅ Yakıt deposu tamamen dolduruldu (%100)!';
+            }
+        } else {
+            state.isRefueling = false;
+        }
+    } else if (typeof state.fuel === 'number') {
+        const burn = Math.abs(vehicle.speed) > 0.3 ? (0.14 + Math.abs(vehicle.speed) * 0.022) : 0.008;
+        state.fuel = Math.max(0, state.fuel - burn * dt);
+        if (state.fuel <= 0.1 && vehicle.speed > 3.2) {
+            vehicle.speed = 3.2; // Gentle limp mode so player can always reach station!
+        }
+    }
+
+    // Automatic turn-signal cancel after completing a turn & straightening wheel
+    if (state.turnSignal !== 0) {
+        const absS = Math.abs(vehicle.steerAngle);
+        if (absS > 0.24) updateVehiclePhysics._sigTurned = true;
+        else if (updateVehiclePhysics._sigTurned && absS < 0.06) {
+            state.turnSignal = 0;
+            updateVehiclePhysics._sigTurned = false;
+            if (typeof updateDockUI === 'function') updateDockUI();
+        }
+    } else {
+        updateVehiclePhysics._sigTurned = false;
+    }
+
     // Sub-stepping (max 0.15m per step) so the truck NEVER tunnels through any collider!
     const totalMove = Math.abs(vehicle.speed * dt);
     const subSteps = Math.max(1, Math.ceil(totalMove / 0.15));

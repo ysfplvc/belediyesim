@@ -21,6 +21,12 @@ function updateDockUI() {
     const hBtn = document.getElementById('dock-hazards');
     if (hBtn) hBtn.className = state.hazardsOn ? 'dock-btn active-amber' : 'dock-btn';
 
+    const slBtn = document.getElementById('dock-sig-l');
+    if (slBtn) slBtn.className = state.turnSignal === -1 ? 'dock-btn active-green' : 'dock-btn';
+
+    const srBtn = document.getElementById('dock-sig-r');
+    if (srBtn) srBtn.className = state.turnSignal === 1 ? 'dock-btn active-green' : 'dock-btn';
+
     const bBtn = document.getElementById('dock-beacon');
     if (bBtn) bBtn.className = state.beaconOn ? 'dock-btn active-amber' : 'dock-btn';
 
@@ -55,6 +61,17 @@ function toggleHeadlights() {
 
 function toggleHazards() {
     state.hazardsOn = !state.hazardsOn;
+    if (state.hazardsOn) state.turnSignal = 0;
+    updateDockUI();
+}
+
+function toggleTurnSignal(dir) {
+    audio.unlock();
+    if (state.turnSignal === dir) state.turnSignal = 0;
+    else {
+        state.turnSignal = dir;
+        state.hazardsOn = false;
+    }
     updateDockUI();
 }
 
@@ -83,6 +100,7 @@ function saveSettings() {
             steerSensitivity: state.steerSensitivity,
             masterVolume: state.masterVolume,
             baseFov: state.baseFov,
+            cameraHeightOffset: state.cameraHeightOffset,
             curbBumpEnabled: state.curbBumpEnabled
         }));
     } catch (e) {}
@@ -97,6 +115,7 @@ function loadSettings() {
         if (typeof d.steerSensitivity === 'number') state.steerSensitivity = Math.max(0.6, Math.min(1.6, d.steerSensitivity));
         if (typeof d.masterVolume === 'number') state.masterVolume = Math.max(0, Math.min(1, d.masterVolume));
         if (typeof d.baseFov === 'number') state.baseFov = Math.max(54, Math.min(82, d.baseFov));
+        if (typeof d.cameraHeightOffset === 'number') state.cameraHeightOffset = Math.max(-0.20, Math.min(0.45, d.cameraHeightOffset));
         if (typeof d.curbBumpEnabled === 'boolean') state.curbBumpEnabled = d.curbBumpEnabled;
     } catch (e) {}
 }
@@ -127,6 +146,17 @@ function syncSettingsUI() {
     const fvV = document.getElementById('set-fov-val');
     if (fv) fv.value = state.baseFov;
     if (fvV) fvV.textContent = state.baseFov + '°';
+
+    const ht = document.getElementById('set-height');
+    const htV = document.getElementById('set-height-val');
+    if (ht) ht.value = state.cameraHeightOffset.toFixed(2);
+    if (htV) htV.textContent = (state.cameraHeightOffset >= 0 ? '+' : '') + Math.round(state.cameraHeightOffset * 100) + ' cm';
+
+    const wSetBtn = document.getElementById('set-weather-btn');
+    if (wSetBtn && typeof WEATHER_MODES !== 'undefined') {
+        const wm = WEATHER_MODES[state.weather || 0] || WEATHER_MODES[0];
+        wSetBtn.textContent = `${wm.icon} Hava: ${wm.label}`;
+    }
 
     const trB = document.getElementById('set-traffic-btn');
     if (trB) {
@@ -173,6 +203,9 @@ function resetShift() {
     state.cargoCount = 0;
     state.sweeperCargo = 0;
     state.sweptCount = 0;
+    state.fuel = 100;
+    state.isRefueling = false;
+    state.turnSignal = 0;
     if (typeof resetRoadLitter === 'function') resetRoadLitter();
     state.shiftDone = false;
     state.shiftStarted = false;
@@ -240,7 +273,9 @@ function bindControls() {
 
     bindClick('dock-traffic', () => { if (typeof toggleTraffic === 'function') toggleTraffic(); });
     bindClick('dock-lights', toggleHeadlights);
+    bindClick('dock-sig-l', () => toggleTurnSignal(-1));
     bindClick('dock-hazards', toggleHazards);
+    bindClick('dock-sig-r', () => toggleTurnSignal(1));
     bindClick('dock-beacon', toggleBeacon);
     bindClick('dock-action', triggerContextAction);
     bindClick('dock-damper', () => {
@@ -252,6 +287,7 @@ function bindControls() {
     bindClick('btn-camera', cycleCamera);
     bindClick('btn-vehicle', () => { if (typeof switchVehicle === 'function') switchVehicle(); });
     bindClick('btn-time', cycleTimeOfDay);
+    bindClick('btn-weather', () => { if (typeof cycleWeather === 'function') cycleWeather(); });
     bindClick('btn-touch-toggle', () => toggleTouchControls());
     bindClick('btn-settings', () => toggleSettingsModal());
     bindClick('btn-settings-close', () => toggleSettingsModal(false));
@@ -266,6 +302,11 @@ function bindControls() {
     if (sVl) sVl.addEventListener('input', e => { state.masterVolume = Number(e.target.value) / 100; applySettings(); saveSettings(); });
     const sFv = document.getElementById('set-fov');
     if (sFv) sFv.addEventListener('input', e => { state.baseFov = Number(e.target.value); applySettings(); saveSettings(); });
+    const sHt = document.getElementById('set-height');
+    if (sHt) sHt.addEventListener('input', e => { state.cameraHeightOffset = Number(e.target.value); applySettings(); saveSettings(); });
+    bindClick('set-height-reset', () => { state.cameraHeightOffset = 0.18; state.baseFov = 62; applySettings(); saveSettings(); });
+    bindClick('set-weather-btn', () => { if (typeof cycleWeather === 'function') cycleWeather(); syncSettingsUI(); });
+    bindClick('set-goto-depot', () => { if (typeof teleportToDepot === 'function') teleportToDepot(); toggleSettingsModal(false); });
     bindClick('set-traffic-btn', () => { if (typeof toggleTraffic === 'function') toggleTraffic(); syncSettingsUI(); });
     bindClick('set-curb-btn', () => { state.curbBumpEnabled = !state.curbBumpEnabled; saveSettings(); syncSettingsUI(); });
     bindClick('set-view-pc', () => toggleTouchControls(false));
@@ -297,6 +338,9 @@ function bindControls() {
         if (k === 'v' && typeof switchVehicle === 'function') switchVehicle();
         if (k === 'f' && typeof toggleSweeperDump === 'function') toggleSweeperDump();
         if (k === 't') cycleTimeOfDay();
+        if (k === 'm' && typeof cycleWeather === 'function') cycleWeather();
+        if (k === 'q') toggleTurnSignal(-1);
+        if (k === 'g') toggleTurnSignal(1);
         if (k === 'y' && typeof toggleTraffic === 'function') toggleTraffic();
         if (k === 'l') toggleHeadlights();
         if (k === 'x') toggleHazards();

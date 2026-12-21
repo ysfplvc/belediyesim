@@ -74,6 +74,7 @@ function bootGame() {
     if (typeof window.setLoadingProgress === 'function') window.setLoadingProgress(20, 'Şehir ve ışıklar hazırlanıyor...');
     buildTextures();
     buildSkyAndClouds();
+    if (typeof buildWeatherSystems === 'function') buildWeatherSystems();
     buildCity();
     buildTruckHierarchy();
     if (typeof window.setLoadingProgress === 'function') window.setLoadingProgress(35, '3D araç modelleri yükleniyor (0/3)...');
@@ -102,7 +103,7 @@ function bootGame() {
                 location.reload();
             }
         });
-        navigator.serviceWorker.register('./sw.js?v=1.5.0').then(reg => {
+        navigator.serviceWorker.register('./sw.js?v=1.6.0').then(reg => {
             if (reg.update) reg.update().catch(() => {});
         }).catch(() => {});
     }
@@ -152,6 +153,7 @@ function animate() {
         updateHopperTrash(dt);
         updateDumpFallingTrash(dt);
         updateParticles(dt);
+        if (typeof updateWeather === 'function') updateWeather(dt, elapsed);
         checkInteractions();
         updateCamera(dt, elapsed);
 
@@ -181,13 +183,16 @@ function animate() {
             if (state.beaconOn) beaconInnerBeam.rotation.y += dt * 8.5;
         }
         const blinkPhase = Math.floor(elapsed * 4.5);
-        const blinkOn = state.hazardsOn && (blinkPhase % 2 === 0);
-        hazardLights.forEach(h => h.material.color.setHex(blinkOn ? 0xFF8F00 : 0x78350f));
-        if (typeof updateHazardBlinkers === 'function') updateHazardBlinkers(blinkOn);
-        // Relay tick-tock click when hazards are blinking!
-        if (state.hazardsOn && animate._lastBlinkPhase !== blinkPhase) {
+        const pulseOn = (blinkPhase % 2 === 0);
+        const leftBlinkOn = pulseOn && (state.hazardsOn || state.turnSignal === -1);
+        const rightBlinkOn = pulseOn && (state.hazardsOn || state.turnSignal === 1);
+        const anyBlink = state.hazardsOn || state.turnSignal !== 0;
+        hazardLights.forEach(h => h.material.color.setHex((leftBlinkOn || rightBlinkOn) ? 0xFF8F00 : 0x78350f));
+        if (typeof updateHazardBlinkers === 'function') updateHazardBlinkers(leftBlinkOn, rightBlinkOn);
+        // Relay tick-tock click when hazards OR turn signals are blinking!
+        if (anyBlink && animate._lastBlinkPhase !== blinkPhase) {
             animate._lastBlinkPhase = blinkPhase;
-            if (typeof audio.playBlinkerTick === 'function') audio.playBlinkerTick(blinkOn);
+            if (typeof audio.playBlinkerTick === 'function') audio.playBlinkerTick(pulseOn);
         }
         // Update sweeper litter pickup & sound
         if (typeof updateRoadLitter === 'function') updateRoadLitter(dt, elapsed);
@@ -209,15 +214,22 @@ function animate() {
 
         // Sync glowing dashboard rocker switches in cockpit view
         if (typeof cockpitSwitchMats !== 'undefined' && cockpitSwitchMats.hazard) {
-            cockpitSwitchMats.hazard.color.setHex(blinkOn ? 0xff3b30 : (state.hazardsOn ? 0x991b1b : 0x451212));
+            cockpitSwitchMats.hazard.color.setHex((leftBlinkOn && rightBlinkOn) ? 0xff3b30 : (state.hazardsOn ? 0x991b1b : 0x451212));
             cockpitSwitchMats.beacon.color.setHex(state.beaconOn ? 0xf59e0b : 0x4b330c);
             cockpitSwitchMats.lights.color.setHex(state.lightsOn ? 0x38bdf8 : 0x163144);
         }
 
-        // Subtle periodic wiper motion in cockpit view
+        // Active windshield wipers during Rain (fast) / Snow (steady), subtle idle park otherwise
         if (state.cameraMode === 3 && typeof cockpitWipers !== 'undefined' && cockpitWipers.length > 0) {
-            const sweep = Math.max(0, Math.sin(elapsed * 2.2) - 0.85) * 3.2;
-            cockpitWipers.forEach(w => { w.rotation.z = sweep * 0.45; });
+            if (state.weather === 1) {
+                const sweep = Math.abs(Math.sin(elapsed * 3.8));
+                cockpitWipers.forEach(w => { w.rotation.z = sweep * 0.92; });
+            } else if (state.weather === 2) {
+                const sweep = Math.abs(Math.sin(elapsed * 1.9));
+                cockpitWipers.forEach(w => { w.rotation.z = sweep * 0.85; });
+            } else {
+                cockpitWipers.forEach(w => { w.rotation.z *= 0.85; });
+            }
         }
 
         // Live 3-Mirror Round-Robin Render Pass (ONLY active in cockpit view, 1 tiny render per frame = 60 FPS!)

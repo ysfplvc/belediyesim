@@ -14,6 +14,7 @@ function buildCity() {
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
+    groundMeshRef = ground;
     scene.add(ground);
 
     const roadCoords = [-96, -48, 0, 48, 96];
@@ -251,7 +252,13 @@ function buildCity() {
 
             // Make two central/opposite blocks lush Neighborhood Parks!
             const isPark = (bi === 1 && bj === 2) || (bi === 2 && bj === 1);
-            if (isPark) {
+            const isFuel = (bi === 1 && bj === 3);  // (-24, 72) — AKARYAKIT Fuel Station!
+            const isDepot = (bi === 2 && bj === 0); // (24, -72) — BELEDİYE Araç Park Alanı!
+            if (isFuel) {
+                buildFuelStation(bx, bz);
+            } else if (isDepot) {
+                buildMunicipalDepot(bx, bz);
+            } else if (isPark) {
                 const grassPad = new THREE.Mesh(new THREE.BoxGeometry(30, 0.08, 30), new THREE.MeshStandardMaterial({ map: Tex.grass, bumpMap: Tex.grassBump, bumpScale: 0.06, roughness: 0.96 }));
                 grassPad.position.set(bx, 0.26, bz);
                 grassPad.receiveShadow = true;
@@ -396,15 +403,16 @@ function buildCity() {
                 lampPositions.push({ x: bx + ox, z: bz + oz, rotY: ox < 0 ? 0 : Math.PI });
                 addCircleCollider(bx + ox, bz + oz, 0.30, 6.5, false, true);
             });
-            treePositions.push({ x: bx - 16.2, z: bz + 15.8, s: 0.9 });
-            addCircleCollider(bx - 16.2, bz + 15.8, 0.55, 5, false, true);
-            // Sidewalk corner bollards
-            [[-17.4, -15.4], [-15.4, -17.4], [17.4, 15.4], [15.4, 17.4]].forEach(([ox, oz]) => {
-                bollardPositions.push({ x: bx + ox, z: bz + oz });
-            });
-            if ((bi + bj) % 2 === 0) {
-                trashBasketPositions.push({ x: bx + 16.6, z: bz - 14.5 });
-                pedSignPositions.push({ x: bx - 17.2, z: bz - 16.5, rotY: 0 });
+            if (!isFuel && !isDepot) {
+                treePositions.push({ x: bx - 16.2, z: bz + 15.8, s: 0.9 });
+                addCircleCollider(bx - 16.2, bz + 15.8, 0.55, 5, false, true);
+                [[-17.4, -15.4], [-15.4, -17.4], [17.4, 15.4], [15.4, 17.4]].forEach(([ox, oz]) => {
+                    bollardPositions.push({ x: bx + ox, z: bz + oz });
+                });
+                if ((bi + bj) % 2 === 0) {
+                    trashBasketPositions.push({ x: bx + 16.6, z: bz - 14.5 });
+                    pedSignPositions.push({ x: bx - 17.2, z: bz - 16.5, rotY: 0 });
+                }
             }
         });
     });
@@ -1079,6 +1087,165 @@ function buildSurroundingMountains() {
     const mtnMesh = new THREE.Mesh(geo, mtnMat);
     mtnMesh.receiveShadow = true;
     scene.add(mtnMesh);
+}
+
+function buildFuelStation(bx, bz) {
+    // Concrete drive-through forecourt apron (sits flush over block slab at y=0.25)
+    const apron = new THREE.Mesh(
+        new THREE.BoxGeometry(33, 0.04, 33),
+        new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.88 })
+    );
+    apron.position.set(bx, 0.25, bz);
+    apron.receiveShadow = true;
+    scene.add(apron);
+
+    // Subtle glowing yellow diesel refueling stop zone (centered drive-through lane!)
+    const zoneMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.28, depthWrite: false });
+    const zonePad = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), zoneMat);
+    zonePad.rotation.x = -Math.PI / 2;
+    zonePad.position.set(bx, 0.285, bz - 2.0);
+    scene.add(zonePad);
+
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.4 });
+    [[-7, 14, 0.25], [7, 14, 0.25]].forEach(([ox, _, w]) => {
+        const l = new THREE.Mesh(new THREE.PlaneGeometry(w, 10), frameMat);
+        l.rotation.x = -Math.PI / 2; l.position.set(bx + ox, 0.288, bz - 2.0); scene.add(l);
+    });
+
+    // Overhead AKARYAKIT Canopy (wide tall 5.6m clearance for garbage truck!)
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.35, roughness: 0.45 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.38 });
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xfff8e1 });
+    const canopyY = 5.9;
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(19, 0.95, 13), redMat);
+    canopy.position.set(bx, canopyY, bz - 2.0);
+    canopy.castShadow = true; canopy.receiveShadow = true;
+    scene.add(canopy);
+    const fasciaTrim = new THREE.Mesh(new THREE.BoxGeometry(19.2, 0.26, 13.2), frameMat);
+    fasciaTrim.position.set(bx, canopyY - 0.38, bz - 2.0);
+    scene.add(fasciaTrim);
+    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(18.2, 0.12, 12.2), steelMat);
+    ceiling.position.set(bx, canopyY - 0.50, bz - 2.0);
+    scene.add(ceiling);
+    // Bright under-canopy LED strips
+    [-5.5, 0, 5.5].forEach(lx => {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 8.6), ledMat);
+        strip.position.set(bx + lx, canopyY - 0.56, bz - 2.0);
+        scene.add(strip);
+    });
+    // Canopy sign boards on North & East faces
+    const fSignMat = new THREE.MeshStandardMaterial({ map: Tex.fuelSign, emissive: 0x7c2d12, emissiveMap: Tex.fuelSign, emissiveIntensity: 0.35, roughness: 0.38 });
+    const fSignN = new THREE.Mesh(new THREE.BoxGeometry(10, 0.95, 0.14), fSignMat);
+    fSignN.position.set(bx, canopyY + 0.05, bz - 8.58); scene.add(fSignN);
+    const fSignS = fSignN.clone(); fSignS.position.set(bx, canopyY + 0.05, bz + 4.58); fSignS.rotation.y = Math.PI; scene.add(fSignS);
+    const fSignE = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 9.2), fSignMat);
+    fSignE.position.set(bx + 9.58, canopyY + 0.05, bz - 2.0); scene.add(fSignE);
+
+    // 4 Canopy support columns (colliders placed tightly on outer islands only!)
+    const colMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.5, roughness: 0.35 });
+    [[-8.2, -7.2], [8.2, -7.2], [-8.2, 3.2], [8.2, 3.2]].forEach(([ox, oz]) => {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.55, 5.4, 0.55), colMat);
+        col.position.set(bx + ox, 2.95, bz + oz); col.castShadow = true; scene.add(col);
+        addAABBCollider(bx + ox, bz + oz, 0.7, 0.7, 5.4, false, true);
+    });
+
+    // Two detailed fuel pump islands flanking the wide central drive-through lane
+    const pumpBodyMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35 });
+    const pumpScreenMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const islandMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 });
+    [-6.6, 6.6].forEach(ox => {
+        const isl = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.22, 7.2), islandMat);
+        isl.position.set(bx + ox, 0.36, bz - 2.0); scene.add(isl);
+        [-1.8, 1.8].forEach(oz => {
+            const pump = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.75, 0.62), pumpBodyMat);
+            pump.position.set(bx + ox, 1.32, bz - 2.0 + oz); pump.castShadow = true; scene.add(pump);
+            const top = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.28, 0.68), redMat);
+            top.position.set(bx + ox, 2.22, bz - 2.0 + oz); scene.add(top);
+            const scr = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.26, 0.38), pumpScreenMat);
+            scr.position.set(bx + ox, 1.72, bz - 2.0 + oz); scene.add(scr);
+        });
+        addAABBCollider(bx + ox, bz - 2.0, 1.8, 7.2, 2.2, false, true);
+    });
+
+    // Small market / kiosk building tucked cleanly at south edge (bz + 11.5)
+    const kiosk = new THREE.Mesh(new THREE.BoxGeometry(16, 3.8, 6.2), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.68 }));
+    kiosk.position.set(bx, 2.15, bz + 11.5); kiosk.castShadow = true; kiosk.receiveShadow = true; scene.add(kiosk);
+    const kRoof = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.55, 6.8), redMat);
+    kRoof.position.set(bx, 4.18, bz + 11.5); scene.add(kRoof);
+    const kGlass = new THREE.Mesh(new THREE.BoxGeometry(11.5, 2.2, 0.14), new THREE.MeshStandardMaterial({ color: 0x1e3a5f, emissive: 0xd99b52, emissiveIntensity: 0.28, roughness: 0.2 }));
+    kGlass.position.set(bx, 1.65, bz + 8.38); scene.add(kGlass);
+    addAABBCollider(bx, bz + 11.5, 16.4, 6.6, 4.2, true, true);
+
+    // Tall AKARYAKIT totem pole sign facing the central boulevard (x = 0)
+    const totemPole = new THREE.Mesh(new THREE.BoxGeometry(0.45, 7.2, 0.45), colMat);
+    totemPole.position.set(bx + 14.5, 3.8, bz - 11.5); scene.add(totemPole);
+    const totemBox = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.6, 0.55), fSignMat);
+    totemBox.position.set(bx + 14.5, 6.2, bz - 11.5); totemBox.rotation.y = Math.PI / 2; scene.add(totemBox);
+    addAABBCollider(bx + 14.5, bz - 11.5, 0.8, 0.8, 7.2, false, true);
+
+    // Soft warm canopy PointLight
+    const fLight = new THREE.PointLight(0xffe8b8, 0.85, 28, 1.7);
+    fLight.position.set(bx, canopyY - 1.1, bz - 2.0);
+    scene.add(fLight);
+}
+
+function buildMunicipalDepot(bx, bz) {
+    // Dark asphalt parking lot apron
+    const lot = new THREE.Mesh(
+        new THREE.BoxGeometry(33, 0.04, 33),
+        new THREE.MeshStandardMaterial({ color: 0x2c3440, roughness: 0.90 })
+    );
+    lot.position.set(bx, 0.25, bz);
+    lot.receiveShadow = true;
+    scene.add(lot);
+
+    // Crisp yellow painted parking bay lines (left: garbage truck, right: road sweeper, center: swap bay)
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65, depthWrite: false });
+    const bayGlow = new THREE.Mesh(new THREE.PlaneGeometry(20, 12), new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.14, depthWrite: false }));
+    bayGlow.rotation.x = -Math.PI / 2;
+    bayGlow.position.set(bx, 0.282, bz + 4.0);
+    scene.add(bayGlow);
+
+    [-10.5, -0.2, 10.5].forEach(ox => {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 11.5), lineMat);
+        stripe.rotation.x = -Math.PI / 2;
+        stripe.position.set(bx + ox, 0.286, bz - 2.0);
+        scene.add(stripe);
+    });
+
+    // Open blue steel municipal carport canopy spanning the parked trucks!
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.42, metalness: 0.35 });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.65, roughness: 0.38 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 });
+    const shedRoof = new THREE.Mesh(new THREE.BoxGeometry(24, 0.55, 11.2), roofMat);
+    shedRoof.position.set(bx, 5.4, bz - 2.0);
+    shedRoof.castShadow = true; shedRoof.receiveShadow = true;
+    scene.add(shedRoof);
+    const shedTrim = new THREE.Mesh(new THREE.BoxGeometry(24.2, 0.20, 11.4), trimMat);
+    shedTrim.position.set(bx, 5.15, bz - 2.0);
+    scene.add(shedTrim);
+    const dSignMat = new THREE.MeshStandardMaterial({ map: Tex.depotSign, emissive: 0x1e3a8a, emissiveMap: Tex.depotSign, emissiveIntensity: 0.40, roughness: 0.36 });
+    const dSign = new THREE.Mesh(new THREE.BoxGeometry(12.5, 1.35, 0.18), dSignMat);
+    dSign.position.set(bx, 6.25, bz + 3.6); scene.add(dSign);
+    const dSignB = dSign.clone(); dSignB.position.set(bx, 6.25, bz - 7.6); dSignB.rotation.y = Math.PI; scene.add(dSignB);
+
+    [[-11.2, -7.0], [11.2, -7.0], [-11.2, 3.0], [11.2, 3.0]].forEach(([ox, oz]) => {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), postMat);
+        p.position.set(bx + ox, 2.8, bz + oz); p.castShadow = true; scene.add(p);
+        addAABBCollider(bx + ox, bz + oz, 0.65, 0.65, 5.2, false, true);
+    });
+
+    // Small municipal dispatch office at north edge (bz - 13.0)
+    const office = new THREE.Mesh(new THREE.BoxGeometry(15, 3.4, 5.2), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 }));
+    office.position.set(bx, 1.95, bz - 13.0); office.castShadow = true; scene.add(office);
+    const oRoof = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.42, 5.8), roofMat);
+    oRoof.position.set(bx, 3.85, bz - 13.0); scene.add(oRoof);
+    addAABBCollider(bx, bz - 13.0, 15.4, 5.6, 4.0, true, true);
+
+    // Subtle cool-white depot floodlight
+    const dLight = new THREE.PointLight(0xd8ecff, 0.75, 28, 1.7);
+    dLight.position.set(bx, 4.8, bz + 1.5);
+    scene.add(dLight);
 }
 
 function buildLargeLandfill(fencePostPositions, bulbMat) {

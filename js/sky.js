@@ -179,14 +179,144 @@ function buildSkyAndClouds() {
     }
 }
 
+const WEATHER_MODES = [
+    { label: 'Güneşli', icon: '🌤️', fogMult: 1.0, skyTint: null, roadRough: null },
+    { label: 'Yağmurlu', icon: '🌧️', fogMult: 1.95, skyTint: 0x6f7f90, roadRough: 0.42 },
+    { label: 'Karlı', icon: '❄️', fogMult: 2.35, skyTint: 0xc2d0dc, roadRough: 0.90 }
+];
+let _rainData = null, _snowData = null;
+
+function buildWeatherSystems() {
+    // 1. Rain Streaks (camera-centered LineSegments, 900 crisp slanted droplets!)
+    const rainCount = 900;
+    const rPos = new Float32Array(rainCount * 6);
+    _rainData = [];
+    for (let i = 0; i < rainCount; i++) {
+        const rx = (Math.random() - 0.5) * 44;
+        const ry = Math.random() * 24;
+        const rz = (Math.random() - 0.5) * 44;
+        const spd = 22 + Math.random() * 8;
+        _rainData.push({ rx, ry, rz, spd, len: 0.75 + Math.random() * 0.45 });
+    }
+    const rGeo = new THREE.BufferGeometry();
+    rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
+    rainSystem = new THREE.LineSegments(
+        rGeo,
+        new THREE.LineBasicMaterial({ color: 0xcde3f8, transparent: true, opacity: 0.48, depthWrite: false })
+    );
+    rainSystem.frustumCulled = false;
+    rainSystem.visible = false;
+    scene.add(rainSystem);
+
+    // 2. Soft Drifting Snowflakes (camera-centered Points, 750 flakes!)
+    const snowCount = 750;
+    const sPos = new Float32Array(snowCount * 3);
+    _snowData = [];
+    for (let i = 0; i < snowCount; i++) {
+        _snowData.push({
+            rx: (Math.random() - 0.5) * 48,
+            ry: Math.random() * 22,
+            rz: (Math.random() - 0.5) * 48,
+            spd: 2.1 + Math.random() * 1.8,
+            phase: Math.random() * Math.PI * 2
+        });
+    }
+    const sGeo = new THREE.BufferGeometry();
+    sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+    snowSystem = new THREE.Points(
+        sGeo,
+        new THREE.PointsMaterial({
+            color: 0xf1f5f9, map: Tex.snowFlake || null, size: 0.24,
+            transparent: true, opacity: 0.85, depthWrite: false, sizeAttenuation: true
+        })
+    );
+    snowSystem.frustumCulled = false;
+    snowSystem.visible = false;
+    scene.add(snowSystem);
+}
+
+function setWeather(modeIdx) {
+    state.weather = ((modeIdx % WEATHER_MODES.length) + WEATHER_MODES.length) % WEATHER_MODES.length;
+    const wm = WEATHER_MODES[state.weather];
+    if (rainSystem) rainSystem.visible = (state.weather === 1);
+    if (snowSystem) snowSystem.visible = (state.weather === 2);
+
+    // Subtle ground frost tint during snow
+    if (typeof groundMeshRef !== 'undefined' && groundMeshRef && groundMeshRef.material) {
+        groundMeshRef.material.color.setHex(state.weather === 2 ? 0xe6eff8 : 0xffffff);
+    }
+
+    // Re-apply time-of-day mood blended with weather atmosphere
+    setTimeOfDay(state.timeOfDay);
+    if (typeof audio !== 'undefined' && typeof audio.updateWeatherAudio === 'function') {
+        audio.updateWeatherAudio(state.weather);
+    }
+
+    const wBtn = document.getElementById('btn-weather');
+    if (wBtn) {
+        wBtn.textContent = wm.icon;
+        wBtn.title = `Hava: ${wm.label} (M)`;
+    }
+    const wSetBtn = document.getElementById('set-weather-btn');
+    if (wSetBtn) wSetBtn.textContent = `${wm.icon} Hava: ${wm.label}`;
+}
+
+function cycleWeather() {
+    setWeather((state.weather + 1) % WEATHER_MODES.length);
+}
+
+function updateWeather(dt, elapsed) {
+    if (!camera) return;
+    const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    if (state.weather === 1 && rainSystem && _rainData) {
+        const attr = rainSystem.geometry.attributes.position;
+        const arr = attr.array;
+        for (let i = 0; i < _rainData.length; i++) {
+            const p = _rainData[i];
+            p.ry -= p.spd * dt;
+            if (p.ry < -4) p.ry = 20;
+            const wx = cx + p.rx, wy = cy + p.ry - 4, wz = cz + p.rz;
+            const j = i * 6;
+            arr[j]     = wx;
+            arr[j + 1] = wy;
+            arr[j + 2] = wz;
+            arr[j + 3] = wx + 0.08;
+            arr[j + 4] = wy + p.len;
+            arr[j + 5] = wz + 0.06;
+        }
+        attr.needsUpdate = true;
+    } else if (state.weather === 2 && snowSystem && _snowData) {
+        const attr = snowSystem.geometry.attributes.position;
+        const arr = attr.array;
+        for (let i = 0; i < _snowData.length; i++) {
+            const p = _snowData[i];
+            p.ry -= p.spd * dt;
+            p.rx += Math.sin(elapsed * 0.9 + p.phase) * 0.65 * dt;
+            if (p.ry < -4) p.ry = 18;
+            const j = i * 3;
+            arr[j]     = cx + p.rx;
+            arr[j + 1] = cy + p.ry - 4;
+            arr[j + 2] = cz + p.rz;
+        }
+        attr.needsUpdate = true;
+    }
+}
+
 function setTimeOfDay(modeIdx) {
     state.timeOfDay = modeIdx % TIME_MODES.length;
     const m = TIME_MODES[state.timeOfDay];
+    const wm = WEATHER_MODES[state.weather || 0] || WEATHER_MODES[0];
 
-    scene.background.setHex(m.bg);
-    scene.fog.color.setHex(m.fog);
-    scene.fog.density = m.fogDens;
-    renderer.toneMappingExposure = m.exposure;
+    const bgCol = new THREE.Color(m.bg);
+    const fogCol = new THREE.Color(m.fog);
+    if (wm.skyTint && state.timeOfDay !== 2) {
+        bgCol.lerp(new THREE.Color(wm.skyTint), state.weather === 2 ? 0.58 : 0.45);
+        fogCol.lerp(new THREE.Color(wm.skyTint), state.weather === 2 ? 0.62 : 0.50);
+    }
+    scene.background.copy(bgCol);
+    scene.fog.color.copy(fogCol);
+    scene.fog.density = m.fogDens * wm.fogMult;
+    renderer.toneMappingExposure = m.exposure * (state.weather === 1 ? 0.90 : 1.0);
 
     if (skyDomeMesh) {
         if (skyDomeMesh.material.map) skyDomeMesh.material.map.dispose();
@@ -237,10 +367,14 @@ function setTimeOfDay(modeIdx) {
     });
     streetLampLights.forEach(pl => { pl.intensity = m.lampsOn ? (state.timeOfDay === 2 ? 2.1 : 0.90) : 0; });
 
-    // Subtle night damp-asphalt specular sheen for headlights & amber beacons!
+    // Subtle night / rain damp-asphalt specular sheen for headlights & amber beacons!
     if (typeof roadMatRef !== 'undefined' && roadMatRef) {
-        roadMatRef.roughness = state.timeOfDay === 2 ? 0.62 : (state.timeOfDay === 1 ? 0.85 : 1.0);
-        roadMatRef.envMapIntensity = state.timeOfDay === 2 ? 1.55 : 1.0;
+        let rVal = state.timeOfDay === 2 ? 0.62 : (state.timeOfDay === 1 ? 0.85 : 1.0);
+        if (state.weather === 1) rVal = Math.min(rVal, 0.38); // wet shiny rain asphalt!
+        else if (state.weather === 2) rVal = 0.88;
+        roadMatRef.roughness = rVal;
+        roadMatRef.color.setHex(state.weather === 2 ? 0xdde7f0 : 0xffffff);
+        roadMatRef.envMapIntensity = state.weather === 1 ? 1.85 : (state.timeOfDay === 2 ? 1.55 : 1.0);
         roadMatRef.needsUpdate = true;
     }
 

@@ -522,6 +522,55 @@ class DieselTruckAudio {
         src.connect(f); f.connect(g); g.connect(this.masterGain);
         src.start(now); src.stop(now + 0.70);
     }
+
+    updateWeatherAudio(weatherMode) {
+        if (!this.ctx || !this.whiteBuffer || !this.brownBuffer) return;
+        const now = this.ctx.currentTime;
+        if (!this.weatherGain) {
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.whiteBuffer;
+            src.loop = true;
+            this.weatherFilter = this.ctx.createBiquadFilter();
+            this.weatherFilter.type = 'bandpass';
+            this.weatherFilter.frequency.value = 1800;
+            this.weatherFilter.Q.value = 0.55;
+            this.weatherGain = this.ctx.createGain();
+            this.weatherGain.gain.value = 0.0001;
+            src.connect(this.weatherFilter);
+            this.weatherFilter.connect(this.weatherGain);
+            this.weatherGain.connect(this.masterGain);
+            src.start(now);
+            this.weatherSrc = src;
+        }
+        if (this.muted || weatherMode === 0) {
+            this.weatherGain.gain.setTargetAtTime(0.0001, now, 0.25);
+        } else if (weatherMode === 1) {
+            // Crisp falling rain patter
+            this.weatherFilter.frequency.setTargetAtTime(1950, now, 0.2);
+            this.weatherFilter.Q.setTargetAtTime(0.45, now, 0.2);
+            this.weatherGain.gain.setTargetAtTime(0.095, now, 0.3);
+        } else {
+            // Soft winter snow wind
+            this.weatherFilter.frequency.setTargetAtTime(420, now, 0.25);
+            this.weatherFilter.Q.setTargetAtTime(1.1, now, 0.2);
+            this.weatherGain.gain.setTargetAtTime(0.055, now, 0.35);
+        }
+    }
+
+    playFuelPump() {
+        if (!this.ctx || this.muted || !this.brownBuffer) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.brownBuffer; src.loop = true;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'bandpass'; f.frequency.value = 520; f.Q.value = 1.6;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.11, now + 0.12);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        src.connect(f); f.connect(g); g.connect(this.masterGain);
+        src.start(now); src.stop(now + 0.44);
+    }
 }
 
 const audio = new DieselTruckAudio();

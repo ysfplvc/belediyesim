@@ -6,6 +6,8 @@
  */
 let nearbyBin = null;
 let inDumpZone = false;
+let inFuelZone = false;
+let inDepotZone = false;
 let actionCamPos = null;
 let actionCamLook = null;
 let _lastCameraMode = -1;
@@ -24,11 +26,33 @@ function checkInteractions() {
     const dockActIcon = document.getElementById('dock-action-icon');
     const dockActLabel = document.getElementById('dock-action-label');
 
+    const stopped = Math.abs(vehicle.speed) < 1.3;
+    inFuelZone = typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 14.5;
+    inDepotZone = typeof DEPOT_POS !== 'undefined' && vehicle.pos.distanceTo(DEPOT_POS) < 20.0;
+
+    // Live fuel bar readout
+    const fPct = Math.round(state.fuel || 0);
+    const fEl = document.getElementById('fuel-pct');
+    const fBar = document.getElementById('fuel-bar');
+    if (fEl) {
+        fEl.textContent = fPct + '%';
+        fEl.className = fPct < 20 ? 'text-rose-400 font-bold' : '';
+    }
+    if (fBar) {
+        fBar.style.width = fPct + '%';
+        fBar.style.background = fPct < 20 ? '#ef4444' : (fPct < 40 ? '#f59e0b' : '#22c55e');
+    }
+
     if (state.activeVehicle === 'sweeper') {
         nearbyBin = null;
         inDumpZone = vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18.0 && state.sweeperCargo > 1;
-        const stopped = Math.abs(vehicle.speed) < 1.3;
-        if (inDumpZone && stopped) {
+        if (inFuelZone && stopped && state.fuel < 98) {
+            icon.textContent = '⛽';
+            text.textContent = state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (E)';
+        } else if (inDepotZone && stopped) {
+            icon.textContent = '🅿️';
+            text.textContent = 'ARAÇ DEĞİŞTİR (V / E)';
+        } else if (inDumpZone && stopped) {
             icon.textContent = '🚛';
             text.textContent = state.sweeperDumping ? 'DAMPERİ KAPAT (E)' : 'DAMPERİ BOŞALT (E)';
             if (dockActIcon) dockActIcon.textContent = '🚛';
@@ -61,10 +85,9 @@ function checkInteractions() {
     }
 
     inDumpZone = vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18.0 && state.cargoCount > 0;
-    const stopped = Math.abs(vehicle.speed) < 1.3;
 
-    if (dockActIcon) dockActIcon.textContent = inDumpZone ? '🚛' : '🗑️';
-    if (dockActLabel) dockActLabel.textContent = inDumpZone ? 'BOŞALT' : 'TOPLA';
+    if (dockActIcon) dockActIcon.textContent = inFuelZone ? '⛽' : (inDepotZone ? '🅿️' : (inDumpZone ? '🚛' : '🗑️'));
+    if (dockActLabel) dockActLabel.textContent = inFuelZone ? 'YAKIT' : (inDepotZone ? 'DEĞİŞ' : (inDumpZone ? 'BOŞALT' : 'TOPLA'));
 
     if (nearbyBin && stopped) {
         icon.textContent = '🗑️';
@@ -76,6 +99,16 @@ function checkInteractions() {
         text.textContent = 'ÇÖPÜ BOŞALT (E)';
         btn.classList.remove('hidden');
         if (dockAct) dockAct.classList.add('active-amber');
+    } else if (inFuelZone && stopped && state.fuel < 98) {
+        icon.textContent = '⛽';
+        text.textContent = state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (E)';
+        btn.classList.remove('hidden');
+        if (dockAct) dockAct.classList.add('active-amber');
+    } else if (inDepotZone && stopped) {
+        icon.textContent = '🅿️';
+        text.textContent = 'ARAÇ DEĞİŞTİR (V / E)';
+        btn.classList.remove('hidden');
+        if (dockAct) dockAct.classList.add('active-sky');
     } else {
         btn.classList.add('hidden');
         if (dockAct) {
@@ -87,8 +120,20 @@ function checkInteractions() {
 function triggerContextAction() {
     if (state.isAnimating) return;
     audio.unlock();
+    const stopped = Math.abs(vehicle.speed) < 1.3;
+    if (inFuelZone && stopped && state.fuel < 99) {
+        state.isRefueling = true;
+        if (typeof audio.playFuelPump === 'function') audio.playFuelPump();
+        const statusEl = document.getElementById('status-msg');
+        if (statusEl) statusEl.textContent = '⛽ Dizel yakıt dolduruluyor...';
+        return;
+    }
+    if (inDepotZone && stopped && typeof switchVehicle === 'function') {
+        switchVehicle(true);
+        return;
+    }
     if (state.activeVehicle === 'sweeper') {
-        if (inDumpZone && Math.abs(vehicle.speed) < 1.3) toggleSweeperDump();
+        if (inDumpZone && stopped) toggleSweeperDump();
         else toggleSweeperMode();
         return;
     }
@@ -366,10 +411,12 @@ function updateCamera(dt, elapsed = 0) {
     _wasAnimating = false;
 
     if (state.cameraMode === 3) {
-        // Mode 3: Modern Sealed Commercial Truck Cockpit (~66° FOV, full wheel & gauges clear of HUD bar!)
+        // Mode 3: ETS 2-Style Airy High-Seat Commercial Truck Cockpit (wide downward road view + Height Slider!)
         const aspect = window.innerWidth / Math.max(1, window.innerHeight);
         const isShortMobile = window.innerHeight <= 540 || aspect > 1.85;
-        const baseFov = isShortMobile ? 68 : 66;
+        const userFov = state.baseFov || 62;
+        const baseFov = isShortMobile ? Math.max(66, userFov + 5) : Math.max(62, userFov + 4);
+        const seatH = (typeof state.cameraHeightOffset === 'number') ? state.cameraHeightOffset : 0.18;
         setCockpitVisibility(true, baseFov + speedFrac * 1.5);
         if (modeChanged) {
             camera.fov = baseFov;
@@ -377,11 +424,11 @@ function updateCamera(dt, elapsed = 0) {
             camera.updateProjectionMatrix();
         }
         const eyeLocal = isShortMobile
-            ? new THREE.Vector3(0.06, 2.46, 1.46)
-            : new THREE.Vector3(0.06, 2.49, 1.48);
+            ? new THREE.Vector3(0.12, 2.38 + seatH, 1.46)
+            : new THREE.Vector3(0.12, 2.42 + seatH, 1.48);
         const lookLocal = isShortMobile
-            ? new THREE.Vector3(0.04, 1.56, 14.0)
-            : new THREE.Vector3(0.04, 1.60, 14.0);
+            ? new THREE.Vector3(0.08, 1.00 - seatH * 0.85, 14.0)
+            : new THREE.Vector3(0.08, 1.06 - seatH * 0.90, 14.0);
         if (truckRoot && truckSuspensionGroup) {
             truckRoot.updateMatrixWorld(true);
             eyeLocal.applyMatrix4(truckSuspensionGroup.matrixWorld);
@@ -396,13 +443,14 @@ function updateCamera(dt, elapsed = 0) {
     // Exterior Camera Modes:
     // 0: Dış (alçak sinematik) | 1: Geniş (uzak geniş açı) | 2: Yüksek (yukarıdan panoramik şehir bakışı)
     const userFov = state.baseFov || 62;
+    const hOff = (typeof state.cameraHeightOffset === 'number') ? state.cameraHeightOffset * 2.4 : 0;
     let backDist, camHeight, baseFov, lookAhead, lookY;
     if (state.cameraMode === 2) {
-        backDist = 21.5; camHeight = 15.8; baseFov = userFov + 4; lookAhead = 3.5; lookY = 1.0;
+        backDist = 21.5; camHeight = 15.8 + hOff * 2.0; baseFov = userFov + 4; lookAhead = 3.5; lookY = 1.0;
     } else if (state.cameraMode === 1) {
-        backDist = 14.2; camHeight = 4.95; baseFov = userFov + 8; lookAhead = 4.8; lookY = 1.9;
+        backDist = 14.2; camHeight = 4.95 + hOff; baseFov = userFov + 8; lookAhead = 4.8; lookY = 1.9;
     } else {
-        backDist = 10.2; camHeight = 3.35; baseFov = userFov; lookAhead = 6.2; lookY = 2.05;
+        backDist = 10.2; camHeight = 3.35 + hOff; baseFov = userFov; lookAhead = 6.2; lookY = 2.05;
     }
     setCockpitVisibility(false, baseFov + speedFrac * 4.0);
     if (modeChanged) {
@@ -498,6 +546,24 @@ function drawMiniMap() {
     ctx.fillStyle = gateObj.isOpen ? '#22c55e' : '#ef4444';
     ctx.fillRect(toMX(111), toMZ(-55), 3, 14 * scale);
 
+    // Fuel Station Icon (red/amber badge 'F') & Municipal Depot Icon (blue badge 'P')
+    if (typeof FUEL_STATION_POS !== 'undefined') {
+        const fx = toMX(FUEL_STATION_POS.x), fz = toMZ(FUEL_STATION_POS.z);
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath(); ctx.arc(fx, fz, 6.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 8px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('Y', fx, fz + 0.5);
+    }
+    if (typeof DEPOT_POS !== 'undefined') {
+        const dx = toMX(DEPOT_POS.x), dz = toMZ(DEPOT_POS.z);
+        ctx.fillStyle = '#1d4ed8';
+        ctx.beginPath(); ctx.arc(dx, dz, 6.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 8px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('P', dx, dz + 0.5);
+    }
+
     // Guide line to active waypoint
     const wp = getActiveWaypoint();
     if (wp) {
@@ -588,6 +654,22 @@ function updateCockpitGPS() {
     ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3;
     ctx.fillRect(toX(112), toZ(-84), 80 * scale, 72 * scale);
     ctx.strokeRect(toX(112), toZ(-84), 80 * scale, 72 * scale);
+
+    // Fuel Station & Municipal Depot badges on cockpit NAV screen
+    if (typeof FUEL_STATION_POS !== 'undefined') {
+        const fx = toX(FUEL_STATION_POS.x), fz = toZ(FUEL_STATION_POS.z);
+        ctx.fillStyle = '#dc2626'; ctx.beginPath(); ctx.arc(fx, fz, 13, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('Y', fx, fz + 1);
+    }
+    if (typeof DEPOT_POS !== 'undefined') {
+        const dx = toX(DEPOT_POS.x), dz = toZ(DEPOT_POS.z);
+        ctx.fillStyle = '#1d4ed8'; ctx.beginPath(); ctx.arc(dx, dz, 13, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('P', dx, dz + 1);
+    }
 
     // Active target route
     const wp = getActiveWaypoint();

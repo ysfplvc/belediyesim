@@ -144,6 +144,11 @@ function updateDashboardTexture(kmh, rpmNorm, gear, lightsOn) {
     const isDusk = (typeof state !== 'undefined' && state.timeOfDay === 1);
     const hazardsOn = (typeof state !== 'undefined' && !!state.hazardsOn);
     const beaconOn = (typeof state !== 'undefined' && !!state.beaconOn);
+    const turnSig = (typeof state !== 'undefined' && state.turnSignal) || 0;
+    const fuelVal = (typeof state !== 'undefined' && typeof state.fuel === 'number') ? state.fuel : 100;
+    const blinkOn = (Math.floor(performance.now() / 360) % 2) === 0;
+    const leftArrowOn = blinkOn && (hazardsOn || turnSig === -1);
+    const rightArrowOn = blinkOn && (hazardsOn || turnSig === 1);
 
     // Deep anti-glare LCD instrument backing
     const bg = ctx.createLinearGradient(0, 0, 0, h);
@@ -235,8 +240,26 @@ function updateDashboardTexture(kmh, rpmNorm, gear, lightsOn) {
 
     // Left: Analog RPM Dial (0..3.0 x1000) + Engine Temp bar
     drawDial(212, 156, 128, rpmNorm, 30, 'DEVİR x100', rpmNorm > 0.8 ? '#f97316' : '#38bdf8', true, 0.56, '#f59e0b', 'ISI 88°C');
-    // Right: Analog Speed Dial (0..60 km/sa) + Air Pressure / Fuel bar
-    drawDial(812, 156, 128, kmh / 60, 60, 'KM / SA', '#22c55e', false, 0.82, '#38bdf8', 'HAVA 8.4 BAR');
+    // Right: Analog Speed Dial (0..60 km/sa) + Live Fuel gauge!
+    const fuelCol = fuelVal < 20 ? '#ef4444' : (fuelVal < 40 ? '#f59e0b' : '#22c55e');
+    drawDial(812, 156, 128, kmh / 60, 60, 'KM / SA', '#22c55e', false, Math.max(0.02, fuelVal / 100), fuelCol, 'YAKIT ' + Math.round(fuelVal) + '%');
+
+    // Blinking green left/right turn signal arrows (top corners of center LCD!)
+    const drawArrow = (ax, ay, dir, active) => {
+        ctx.fillStyle = active ? '#22c55e' : '#182433';
+        ctx.beginPath();
+        ctx.moveTo(ax + dir * 20, ay);
+        ctx.lineTo(ax - dir * 4, ay - 15);
+        ctx.lineTo(ax - dir * 4, ay - 6);
+        ctx.lineTo(ax - dir * 20, ay - 6);
+        ctx.lineTo(ax - dir * 20, ay + 6);
+        ctx.lineTo(ax - dir * 4, ay + 6);
+        ctx.lineTo(ax - dir * 4, ay + 15);
+        ctx.closePath();
+        ctx.fill();
+    };
+    drawArrow(422, 54, -1, leftArrowOn);
+    drawArrow(602, 54,  1, rightArrowOn);
 
     // Center Digital Info Display (gear D/R, live km/s, active icons FAR / İKAZ / DÖRTLÜ)
     ctx.fillStyle = '#0e1722';
@@ -1108,19 +1131,60 @@ function buildTextures() {
         yctx.lineWidth = 10;
         yctx.strokeRect(10, 10, 492, 140);
         yctx.fillStyle = '#ffffff';
-        yctx.font = 'bold 46px sans-serif';
+        yctx.font = 'bold 42px sans-serif';
         yctx.textAlign = 'center';
         yctx.textBaseline = 'middle';
-        yctx.fillText(title, 256, 62);
+        yctx.fillText(title, 256, 62, 468);
         if (subtitle) {
             yctx.fillStyle = border;
-            yctx.font = 'bold 26px sans-serif';
-            yctx.fillText(subtitle, 256, 118);
+            yctx.font = 'bold 25px sans-serif';
+            yctx.fillText(subtitle, 256, 118, 468);
         }
         return new THREE.CanvasTexture(yc);
     }
     Tex.yardSign = makeSignTex('ATIK DEPOLAMA SAHASI', 'DÖKÜM VE AKTARMA TESİSİ', '#1e293b', '#f59e0b');
     Tex.gateSign = makeSignTex('KONTROLLÜ GİRİŞ', 'KANTAR • YAVAŞLAYIN', '#7f1d1d', '#fde047');
+    Tex.fuelSign = makeSignTex('AKARYAKIT', 'DİZEL • 7/24 AÇIK', '#991b1b', '#fbbf24');
+    Tex.depotSign = makeSignTex('BELEDİYE PARK ALANI', 'ARAÇ DEĞİŞİM MERKEZİ', '#1e3a8a', '#38bdf8');
+
+    // Crisp dashboard smartphone display texture (live-look route & clock)
+    const phC = document.createElement('canvas');
+    phC.width = 192; phC.height = 384;
+    const ph = phC.getContext('2d');
+    const phGrad = ph.createLinearGradient(0, 0, 0, 384);
+    phGrad.addColorStop(0, '#0c1a2e'); phGrad.addColorStop(1, '#0a111a');
+    ph.fillStyle = phGrad; ph.fillRect(0, 0, 192, 384);
+    ph.fillStyle = '#38bdf8'; ph.font = 'bold 14px ui-monospace, monospace';
+    ph.fillText('10:42', 14, 24);
+    ph.textAlign = 'right'; ph.fillStyle = '#22c55e'; ph.fillText('5G ▌▌▌', 178, 24);
+    // Mini route map preview
+    ph.fillStyle = '#132236'; ph.fillRect(14, 44, 164, 244);
+    ph.strokeStyle = '#2d4563'; ph.lineWidth = 6;
+    [56, 96, 136].forEach(rx => { ph.beginPath(); ph.moveTo(rx, 44); ph.lineTo(rx, 288); ph.stroke(); });
+    [104, 168, 232].forEach(ry => { ph.beginPath(); ph.moveTo(14, ry); ph.lineTo(178, ry); ph.stroke(); });
+    ph.strokeStyle = '#22c55e'; ph.lineWidth = 5; ph.beginPath();
+    ph.moveTo(96, 250); ph.lineTo(96, 168); ph.lineTo(136, 168); ph.lineTo(136, 104); ph.stroke();
+    ph.fillStyle = '#fbbf24'; ph.beginPath(); ph.arc(136, 104, 8, 0, Math.PI * 2); ph.fill();
+    ph.fillStyle = '#38bdf8'; ph.beginPath(); ph.arc(96, 250, 7, 0, Math.PI * 2); ph.fill();
+    // Bottom phone nav card
+    ph.fillStyle = '#162538'; ph.fillRect(14, 304, 164, 62);
+    ph.fillStyle = '#f8fafc'; ph.textAlign = 'center'; ph.font = 'bold 18px sans-serif';
+    ph.fillText('ROTA AKTİF', 96, 330);
+    ph.fillStyle = '#22c55e'; ph.font = 'bold 13px ui-monospace, monospace';
+    ph.fillText('⛽ AKARYAKIT • 🅿️ PARK', 96, 353);
+    Tex.phoneTex = new THREE.CanvasTexture(phC);
+    Tex.phoneTex.encoding = THREE.sRGBEncoding;
+
+    // Soft radial snowflake sprite texture
+    const snC = document.createElement('canvas');
+    snC.width = 32; snC.height = 32;
+    const snCtx = snC.getContext('2d');
+    const snG = snCtx.createRadialGradient(16, 16, 1, 16, 16, 14);
+    snG.addColorStop(0, 'rgba(255,255,255,0.95)');
+    snG.addColorStop(0.45, 'rgba(230,242,255,0.65)');
+    snG.addColorStop(1, 'rgba(255,255,255,0)');
+    snCtx.fillStyle = snG; snCtx.fillRect(0, 0, 32, 32);
+    Tex.snowFlake = new THREE.CanvasTexture(snC);
 
     // 14. Upgraded High-Detail Architectural Facades (512x1024 + Bump + Night Emissive!)
     Tex.awnings = [
