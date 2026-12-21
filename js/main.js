@@ -81,6 +81,36 @@ function bootGame() {
     updateMissionUI();
     if (typeof updateDockUI === 'function') updateDockUI();
 
+    // Auto-enable touch controls on touch phones/short tablets (PC stays clean Whitepass PC HUD!)
+    const isTouchMobile = window.matchMedia && window.matchMedia('(pointer: coarse)').matches && window.innerHeight <= 620;
+    if (isTouchMobile && typeof toggleTouchControls === 'function') {
+        toggleTouchControls(true);
+    }
+
+    // Register PWA Service Worker & install prompt (HTTPS / localhost only)
+    if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+    let deferredInstallPrompt = null;
+    const installBtn = document.getElementById('btn-pwa-install');
+    window.addEventListener('beforeinstallprompt', e => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (installBtn) installBtn.classList.remove('hidden');
+    });
+    if (installBtn) {
+        installBtn.addEventListener('click', async () => {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            try { await deferredInstallPrompt.userChoice; } catch (e) {}
+            deferredInstallPrompt = null;
+            installBtn.classList.add('hidden');
+        });
+    }
+    window.addEventListener('appinstalled', () => {
+        if (installBtn) installBtn.classList.add('hidden');
+    });
+
     window.addEventListener('resize', () => {
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();

@@ -307,6 +307,7 @@ function updateCamera(dt, elapsed = 0) {
 
     // Toggle external cab vs dedicated wide-angle cockpit interior cleanly on BOTH Blender & procedural vehicles
     const setCockpitVisibility = (inCockpit, targetFov) => {
+        document.body.classList.toggle('cockpit-mode', !!inCockpit);
         if (cockpitInteriorGroup) cockpitInteriorGroup.visible = inCockpit;
         if (blenderGarbage && blenderGarbage.loaded && blenderGarbage.bodyGroup) {
             const gCab = blenderGarbage.bodyGroup.getObjectByName('Cab_Body');
@@ -354,14 +355,23 @@ function updateCamera(dt, elapsed = 0) {
     _wasAnimating = false;
 
     if (state.cameraMode === 3) {
-        // Mode 3: Edge-to-Edge Whitepass-Style Panoramic Cockpit (74° FOV, wide clean windshield!)
-        setCockpitVisibility(true, 74 + speedFrac * 2.0);
+        // Mode 3: Edge-to-Edge Whitepass-Style Panoramic Cockpit
+        // Automatically pull slightly back & pitch slightly lower on short/ultra-wide mobile landscape screens
+        // so the ENTIRE steering wheel, dual analog dials, live mini-GPS & both live side mirrors stay clearly visible!
+        const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+        const isShortMobile = window.innerHeight <= 540 || aspect > 1.85;
+        const baseFov = isShortMobile ? 76 : 74;
+        setCockpitVisibility(true, baseFov + speedFrac * 1.8);
         if (modeChanged) {
-            camera.fov = 74;
+            camera.fov = baseFov;
             camera.updateProjectionMatrix();
         }
-        const eyeLocal = new THREE.Vector3(0.0, 2.48, 2.16);
-        const lookLocal = new THREE.Vector3(0.0, 2.18, 14.0);
+        const eyeLocal = isShortMobile
+            ? new THREE.Vector3(0.0, 2.38, 1.86)
+            : new THREE.Vector3(0.0, 2.48, 2.16);
+        const lookLocal = isShortMobile
+            ? new THREE.Vector3(0.0, 1.72, 14.0)
+            : new THREE.Vector3(0.0, 2.18, 14.0);
         if (truckRoot && truckSuspensionGroup) {
             truckRoot.updateMatrixWorld(true);
             eyeLocal.applyMatrix4(truckSuspensionGroup.matrixWorld);
