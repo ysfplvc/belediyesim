@@ -326,6 +326,17 @@ function updateCamera(dt, elapsed = 0) {
             camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
             camera.updateProjectionMatrix();
         }
+        const wantNear = inCockpit ? 0.10 : 0.35;
+        if (Math.abs(camera.near - wantNear) > 0.01) {
+            camera.near = wantNear;
+            camera.updateProjectionMatrix();
+        }
+        // Subtle interior-only cabin fill light (always visible, intensity toggled -> zero shader stall!)
+        if (typeof dashBounceLight !== 'undefined' && dashBounceLight) {
+            const tod = state.timeOfDay || 0;
+            dashBounceLight.intensity = inCockpit ? (tod === 2 ? 0.55 : (tod === 1 ? 0.42 : 0.32)) : 0.0;
+            dashBounceLight.color.setHex(tod === 2 ? 0xbadbff : (tod === 1 ? 0xffd2a1 : 0xe4edf7));
+        }
     };
 
     if (state.isAnimating) {
@@ -355,23 +366,22 @@ function updateCamera(dt, elapsed = 0) {
     _wasAnimating = false;
 
     if (state.cameraMode === 3) {
-        // Mode 3: Edge-to-Edge Whitepass-Style Panoramic Cockpit
-        // Automatically pull slightly back & pitch slightly lower on short/ultra-wide mobile landscape screens
-        // so the ENTIRE steering wheel, dual analog dials, live mini-GPS & both live side mirrors stay clearly visible!
+        // Mode 3: Modern Sealed Commercial Truck Cockpit (~66° FOV, full wheel & gauges clear of HUD bar!)
         const aspect = window.innerWidth / Math.max(1, window.innerHeight);
         const isShortMobile = window.innerHeight <= 540 || aspect > 1.85;
-        const baseFov = isShortMobile ? 76 : 74;
-        setCockpitVisibility(true, baseFov + speedFrac * 1.8);
+        const baseFov = isShortMobile ? 68 : 66;
+        setCockpitVisibility(true, baseFov + speedFrac * 1.5);
         if (modeChanged) {
             camera.fov = baseFov;
+            camera.near = 0.10;
             camera.updateProjectionMatrix();
         }
         const eyeLocal = isShortMobile
-            ? new THREE.Vector3(0.0, 2.38, 1.86)
-            : new THREE.Vector3(0.0, 2.48, 2.16);
+            ? new THREE.Vector3(0.06, 2.46, 1.46)
+            : new THREE.Vector3(0.06, 2.49, 1.48);
         const lookLocal = isShortMobile
-            ? new THREE.Vector3(0.0, 1.72, 14.0)
-            : new THREE.Vector3(0.0, 2.18, 14.0);
+            ? new THREE.Vector3(0.04, 1.56, 14.0)
+            : new THREE.Vector3(0.04, 1.60, 14.0);
         if (truckRoot && truckSuspensionGroup) {
             truckRoot.updateMatrixWorld(true);
             eyeLocal.applyMatrix4(truckSuspensionGroup.matrixWorld);
@@ -549,58 +559,90 @@ function drawMiniMap() {
 function updateCockpitGPS() {
     if (state.cameraMode !== 3 || !Tex.gpsCtx || !Tex.gpsTex) return;
     const ctx = Tex.gpsCtx;
-    const w = 256, h = 256, cx = 128, cy = 128;
-    ctx.fillStyle = '#0e1824';
+    const w = 512, h = 320, cx = 256, cy = 152;
+    ctx.fillStyle = '#0c131d';
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle map grid & avenues centered on truck (scale: 1.5px / m)
-    const scale = 1.5;
+    // Subtle crisp dark automotive map grid centered on truck
+    const scale = 2.15;
     const toX = x => cx + (x - vehicle.pos.x) * scale;
     const toZ = z => cy + (z - vehicle.pos.z) * scale;
 
-    ctx.fillStyle = '#243447';
+    // Subtle block tone
+    ctx.fillStyle = '#141f2e';
+    [-72, -24, 24, 72].forEach(bx => {
+        [-72, -24, 24, 72].forEach(bz => {
+            ctx.fillRect(toX(bx - 18), toZ(bz - 18), 36 * scale, 36 * scale);
+        });
+    });
+
+    // Roads
+    ctx.fillStyle = '#28384c';
     [-96, -48, 0, 48, 96].forEach(r => {
-        ctx.fillRect(toX(r) - 7, 0, 14, h);
-        ctx.fillRect(0, toZ(r) - 7, w, 14);
+        ctx.fillRect(toX(r) - 10, 0, 20, h);
+        ctx.fillRect(0, toZ(r) - 10, w, 20);
     });
 
     // Landfill highlight
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
-    ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2;
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+    ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3;
     ctx.fillRect(toX(112), toZ(-84), 80 * scale, 72 * scale);
     ctx.strokeRect(toX(112), toZ(-84), 80 * scale, 72 * scale);
 
-    // Route dashed line to active waypoint
+    // Active target route
     const wp = getActiveWaypoint();
     if (wp) {
         ctx.save();
         ctx.strokeStyle = wp.isLandfill ? '#fb923c' : '#fbbf24';
-        ctx.lineWidth = 4; ctx.setLineDash([7, 5]);
+        ctx.lineWidth = 6; ctx.setLineDash([12, 8]);
         ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(toX(wp.pos.x), toZ(wp.pos.z)); ctx.stroke();
         ctx.restore();
         ctx.fillStyle = wp.isLandfill ? '#fb923c' : '#fbbf24';
-        ctx.beginPath(); ctx.arc(toX(wp.pos.x), toZ(wp.pos.z), 7, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(toX(wp.pos.x), toZ(wp.pos.z), 11, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#0c131d'; ctx.lineWidth = 3; ctx.stroke();
     }
+
+    // Nearby full dumpsters
+    bins.forEach(b => {
+        if (b.state !== 'full') return;
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath(); ctx.arc(toX(b.homePos.x), toZ(b.homePos.z), 5.5, 0, Math.PI * 2); ctx.fill();
+    });
 
     // Player heading chevron
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(-vehicle.heading + Math.PI);
     ctx.fillStyle = '#38bdf8';
-    ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#071018'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, -18); ctx.lineTo(13, 14); ctx.lineTo(0, 7); ctx.lineTo(-13, 14); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
 
-    // Top HUD strip inside GPS screen
-    ctx.fillStyle = 'rgba(8,14,22,0.82)';
-    ctx.fillRect(0, 0, w, 34);
+    // Top Header Bar
+    ctx.fillStyle = 'rgba(8, 13, 20, 0.88)';
+    ctx.fillRect(0, 0, w, 46);
     ctx.fillStyle = '#fbbf24';
-    ctx.font = 'bold 15px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    const dStr = wp ? Math.round(vehicle.pos.distanceTo(wp.pos)) + ' m' : 'HAZIR';
-    ctx.fillText('NAV • ' + dStr, 12, 22);
+    ctx.font = 'bold 20px ui-monospace, monospace';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText('NAV • BELEDİYE', 16, 24);
     ctx.fillStyle = '#94a3b8';
     ctx.textAlign = 'right';
-    ctx.fillText(Math.round(Math.abs(vehicle.speed) * 3.6) + ' KM/SA', w - 12, 22);
+    ctx.font = 'bold 18px ui-monospace, monospace';
+    ctx.fillText(state.activeVehicle === 'sweeper' ? 'SÜPÜRME' : 'ÇÖP ARACI', w - 16, 24);
+
+    // Bottom Status Pill Bar (Distance | Speed | Progress)
+    ctx.fillStyle = 'rgba(8, 13, 20, 0.90)';
+    ctx.fillRect(0, h - 52, w, 52);
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(0, h - 52, w, 2);
+    const dStr = wp ? Math.round(vehicle.pos.distanceTo(wp.pos)) + ' m' : 'HAZIR';
+    const kmhStr = Math.round(Math.abs(vehicle.speed) * 3.6) + ' km/s';
+    const progStr = state.activeVehicle === 'sweeper'
+        ? (state.sweptCount || 0) + ' / ' + roadLitterItems.length
+        : state.collectedCount + ' / ' + state.totalBins;
+    ctx.font = 'bold 22px ui-monospace, monospace';
+    ctx.fillStyle = '#fbbf24'; ctx.textAlign = 'left'; ctx.fillText(dStr, 20, h - 25);
+    ctx.fillStyle = '#38bdf8'; ctx.textAlign = 'center'; ctx.fillText(kmhStr, cx, h - 25);
+    ctx.fillStyle = '#22c55e'; ctx.textAlign = 'right'; ctx.fillText(progStr, w - 20, h - 25);
 
     Tex.gpsTex.needsUpdate = true;
 }

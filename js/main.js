@@ -216,22 +216,23 @@ function animate() {
             if (cockpitInteriorGroup) cockpitInteriorGroup.visible = false;
 
             if (animate._mf === 0) {
-                rearMirrorCamera.position.copy(vehicle.pos).addScaledVector(fwd, -4.15).add(new THREE.Vector3(0, 2.72, 0));
-                rearMirrorCamera.lookAt(rearMirrorCamera.position.clone().addScaledVector(fwd, -25).add(new THREE.Vector3(0, -1.2, 0)));
+                // High rear-mounted digital backup camera (wide downward perspective, authentic garbage truck monitor!)
+                rearMirrorCamera.position.copy(vehicle.pos).addScaledVector(fwd, -3.75).add(new THREE.Vector3(0, 3.12, 0));
+                rearMirrorCamera.lookAt(rearMirrorCamera.position.clone().addScaledVector(fwd, -16).add(new THREE.Vector3(0, -2.2, 0)));
                 renderer.setRenderTarget(rearMirrorRT);
                 renderer.clear();
                 renderer.render(scene, rearMirrorCamera);
             } else if (animate._mf === 1 && leftMirrorRT && leftMirrorCamera) {
-                // Left side mirror looking back-left along left lane & curb
-                leftMirrorCamera.position.copy(vehicle.pos).addScaledVector(fwd, 2.6).addScaledVector(right, 1.58).add(new THREE.Vector3(0, 2.24, 0));
-                leftMirrorCamera.lookAt(leftMirrorCamera.position.clone().addScaledVector(fwd, -20).addScaledVector(right, 2.8).add(new THREE.Vector3(0, -1.0, 0)));
+                // Left exterior side mirror pushed further outward so green compactor barely grazes edge & road fills view!
+                leftMirrorCamera.position.copy(vehicle.pos).addScaledVector(fwd, 2.75).addScaledVector(right, 1.84).add(new THREE.Vector3(0, 2.42, 0));
+                leftMirrorCamera.lookAt(leftMirrorCamera.position.clone().addScaledVector(fwd, -22).addScaledVector(right, 3.4).add(new THREE.Vector3(0, -1.1, 0)));
                 renderer.setRenderTarget(leftMirrorRT);
                 renderer.clear();
                 renderer.render(scene, leftMirrorCamera);
             } else if (animate._mf === 2 && rightMirrorRT && rightMirrorCamera) {
-                // Right side mirror looking back-right along right curb & dumpsters
-                rightMirrorCamera.position.copy(vehicle.pos).addScaledVector(fwd, 2.6).addScaledVector(right, -1.58).add(new THREE.Vector3(0, 2.24, 0));
-                rightMirrorCamera.lookAt(rightMirrorCamera.position.clone().addScaledVector(fwd, -20).addScaledVector(right, -2.8).add(new THREE.Vector3(0, -1.0, 0)));
+                // Right exterior side mirror looking cleanly along right curb & dumpsters!
+                rightMirrorCamera.position.copy(vehicle.pos).addScaledVector(fwd, 2.75).addScaledVector(right, -1.84).add(new THREE.Vector3(0, 2.42, 0));
+                rightMirrorCamera.lookAt(rightMirrorCamera.position.clone().addScaledVector(fwd, -22).addScaledVector(right, -3.4).add(new THREE.Vector3(0, -1.1, 0)));
                 renderer.setRenderTarget(rightMirrorRT);
                 renderer.clear();
                 renderer.render(scene, rightMirrorCamera);

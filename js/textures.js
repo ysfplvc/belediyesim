@@ -98,107 +98,184 @@ function makeRecyclingDecalTex() {
 
 function buildDashboardTexture() {
     const c = document.createElement('canvas');
-    c.width = 512; c.height = 176;
+    c.width = 1024; c.height = 320;
     Tex.dashCanvas = c;
     Tex.dashCtx = c.getContext('2d');
     Tex.dashTex = new THREE.CanvasTexture(c);
     Tex.dashTex.encoding = THREE.sRGBEncoding;
+    Tex.dashTex.anisotropy = 4;
     updateDashboardTexture(0, 0, 'D', false);
 
-    // Live Center Console Mini-GPS CanvasTexture
+    // High-res modern wide Center Multimedia / NAV Touchscreen CanvasTexture (512x320)
     const gc = document.createElement('canvas');
-    gc.width = 256; gc.height = 256;
+    gc.width = 512; gc.height = 320;
     Tex.gpsCanvas = gc;
     Tex.gpsCtx = gc.getContext('2d');
     Tex.gpsTex = new THREE.CanvasTexture(gc);
     Tex.gpsTex.encoding = THREE.sRGBEncoding;
+    Tex.gpsTex.anisotropy = 4;
+
+    // Subtle crisp overlay badge for Overhead Backup Monitor
+    const bc = document.createElement('canvas');
+    bc.width = 512; bc.height = 48;
+    const bctx = bc.getContext('2d');
+    bctx.clearRect(0, 0, 512, 48);
+    bctx.fillStyle = 'rgba(10,14,20,0.62)';
+    bctx.fillRect(0, 0, 512, 48);
+    bctx.fillStyle = '#22c55e';
+    bctx.beginPath(); bctx.arc(24, 24, 7, 0, Math.PI * 2); bctx.fill();
+    bctx.fillStyle = '#e2e8f0';
+    bctx.font = 'bold 21px ui-monospace, monospace';
+    bctx.textAlign = 'left'; bctx.textBaseline = 'middle';
+    bctx.fillText('ARKA KAMERA • CANLI', 42, 25);
+    bctx.fillStyle = '#94a3b8';
+    bctx.font = 'bold 17px ui-monospace, monospace';
+    bctx.textAlign = 'right';
+    bctx.fillText('REC', 488, 25);
+    Tex.backupOverlay = new THREE.CanvasTexture(bc);
+    Tex.backupOverlay.encoding = THREE.sRGBEncoding;
 }
 
 function updateDashboardTexture(kmh, rpmNorm, gear, lightsOn) {
     const ctx = Tex.dashCtx;
     if (!ctx) return;
-    const w = 512, h = 176;
+    const w = 1024, h = 320;
+    const isNight = (typeof state !== 'undefined' && state.timeOfDay === 2);
+    const isDusk = (typeof state !== 'undefined' && state.timeOfDay === 1);
+    const hazardsOn = (typeof state !== 'undefined' && !!state.hazardsOn);
+    const beaconOn = (typeof state !== 'undefined' && !!state.beaconOn);
+
+    // Deep anti-glare LCD instrument backing
     const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#0a1019');
-    bg.addColorStop(1, '#121b28');
+    bg.addColorStop(0, '#070c12');
+    bg.addColorStop(1, '#101822');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(3, 3, w - 6, h - 6);
 
-    const drawAnalogDial = (cx, cy, r, frac, maxVal, step, accentCol, label, valText) => {
-        // Outer recessed ring
-        ctx.fillStyle = '#070b11';
-        ctx.beginPath(); ctx.arc(cx, cy, r + 6, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#2c3949';
-        ctx.lineWidth = 3;
+    // Crisp subtle top/bottom brushed silver accent hairlines
+    ctx.fillStyle = isNight ? 'rgba(148,186,225,0.28)' : 'rgba(154,164,178,0.35)';
+    ctx.fillRect(0, 0, w, 3);
+    ctx.fillRect(0, h - 3, w, 3);
+
+    const drawDial = (cx, cy, r, frac, maxLabel, unit, accentCol, barLeft, barVal, barCol, barTxt) => {
+        // Recessed aluminum ring frame
+        ctx.fillStyle = '#060a0f';
+        ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#6f7c8c';
+        ctx.lineWidth = 5;
         ctx.stroke();
+        ctx.strokeStyle = '#1f2937';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(cx, cy, r + 3, 0, Math.PI * 2); ctx.stroke();
 
-        // Active sweep arc
-        const startA = Math.PI * 0.78;
-        const endA = Math.PI * 2.22;
-        ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = 7;
-        ctx.beginPath(); ctx.arc(cx, cy, r - 6, startA, endA); ctx.stroke();
+        const startA = Math.PI * 0.76;
+        const endA = Math.PI * 2.24;
+        ctx.strokeStyle = '#1c2633';
+        ctx.lineWidth = 10;
+        ctx.beginPath(); ctx.arc(cx, cy, r - 10, startA, endA); ctx.stroke();
         ctx.strokeStyle = accentCol;
-        ctx.lineWidth = 7;
-        ctx.beginPath(); ctx.arc(cx, cy, r - 6, startA, startA + (endA - startA) * Math.max(0, Math.min(1, frac))); ctx.stroke();
+        ctx.lineWidth = 10;
+        ctx.beginPath(); ctx.arc(cx, cy, r - 10, startA, startA + (endA - startA) * Math.max(0, Math.min(1, frac))); ctx.stroke();
 
-        // Radial tick marks & numbers
-        const totalTicks = 10;
-        for (let i = 0; i <= totalTicks; i++) {
-            const t = i / totalTicks;
+        // Radial ticks + crisp numerals
+        const total = 12;
+        for (let i = 0; i <= total; i++) {
+            const t = i / total;
             const a = startA + t * (endA - startA);
             const major = i % 2 === 0;
-            ctx.strokeStyle = i >= 8 ? '#ef4444' : (major ? '#e2e8f0' : '#64748b');
-            ctx.lineWidth = major ? 2.5 : 1.3;
+            const isRed = i >= 10;
+            ctx.strokeStyle = isRed ? '#ef4444' : (major ? '#e8eef5' : '#64748b');
+            ctx.lineWidth = major ? 4 : 2;
             ctx.beginPath();
-            ctx.moveTo(cx + Math.cos(a) * (r - (major ? 16 : 12)), cy + Math.sin(a) * (r - (major ? 16 : 12)));
-            ctx.lineTo(cx + Math.cos(a) * (r - 4), cy + Math.sin(a) * (r - 4));
+            ctx.moveTo(cx + Math.cos(a) * (r - (major ? 26 : 19)), cy + Math.sin(a) * (r - (major ? 26 : 19)));
+            ctx.lineTo(cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6));
             ctx.stroke();
+
+            if (major) {
+                const nVal = Math.round(t * maxLabel);
+                ctx.fillStyle = isRed ? '#fca5a5' : (isNight ? '#dbeafe' : '#cbd5e1');
+                ctx.font = 'bold 17px ui-monospace, monospace';
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(String(nVal), cx + Math.cos(a) * (r - 42), cy + Math.sin(a) * (r - 42));
+            }
         }
 
-        // Digital value
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 20px ui-monospace, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(valText, cx, cy + 26);
+        // Readout label inside lower dial
         ctx.fillStyle = '#94a3b8';
-        ctx.font = 'bold 10px sans-serif';
-        ctx.fillText(label, cx, cy + 40);
+        ctx.font = 'bold 15px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(unit, cx, cy + 54);
 
-        // Glowing needle
+        // Crisp glowing needle
         const nAng = startA + Math.max(0, Math.min(1, frac)) * (endA - startA);
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = isDusk ? '#fbbf24' : '#f97316';
+        ctx.lineWidth = 6;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(cx - Math.cos(nAng) * 8, cy - Math.sin(nAng) * 8);
-        ctx.lineTo(cx + Math.cos(nAng) * (r - 14), cy + Math.sin(nAng) * (r - 14));
+        ctx.moveTo(cx - Math.cos(nAng) * 18, cy - Math.sin(nAng) * 18);
+        ctx.lineTo(cx + Math.cos(nAng) * (r - 22), cy + Math.sin(nAng) * (r - 22));
         ctx.stroke();
-        ctx.fillStyle = '#1e293b';
-        ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2; ctx.stroke();
+
+        ctx.fillStyle = '#1f2937';
+        ctx.beginPath(); ctx.arc(cx, cy, 15, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#9aa4b2'; ctx.lineWidth = 3; ctx.stroke();
+
+        // Corner mini bar gauge (Temp / Fuel & Air Pressure)
+        const bx = barLeft ? 28 : w - 158;
+        const by = h - 38;
+        ctx.fillStyle = '#16202d';
+        ctx.fillRect(bx, by, 130, 14);
+        ctx.fillStyle = barCol;
+        ctx.fillRect(bx + 2, by + 2, Math.round(126 * barVal), 10);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = 'bold 14px ui-monospace, monospace';
+        ctx.textAlign = barLeft ? 'left' : 'right';
+        ctx.fillText(barTxt, barLeft ? bx : bx + 130, by - 9);
     };
 
-    drawAnalogDial(104, 90, 66, rpmNorm, 30, 5, rpmNorm > 0.8 ? '#f97316' : '#38bdf8', 'DEVİR x1000', (rpmNorm * 3.0).toFixed(1));
-    drawAnalogDial(408, 90, 66, kmh / 55, 55, 10, '#22c55e', 'KM/SA', String(Math.round(kmh)));
+    // Left: Analog RPM Dial (0..3.0 x1000) + Engine Temp bar
+    drawDial(212, 156, 128, rpmNorm, 30, 'DEVİR x100', rpmNorm > 0.8 ? '#f97316' : '#38bdf8', true, 0.56, '#f59e0b', 'ISI 88°C');
+    // Right: Analog Speed Dial (0..60 km/sa) + Air Pressure / Fuel bar
+    drawDial(812, 156, 128, kmh / 60, 60, 'KM / SA', '#22c55e', false, 0.82, '#38bdf8', 'HAVA 8.4 BAR');
 
-    // Center Gear & Status Screen
-    ctx.fillStyle = '#16202e';
-    ctx.fillRect(202, 24, 108, 126);
-    ctx.strokeStyle = '#334155'; ctx.lineWidth = 2; ctx.strokeRect(202, 24, 108, 126);
+    // Center Digital Info Display (gear D/R, live km/s, active icons FAR / İKAZ / DÖRTLÜ)
+    ctx.fillStyle = '#0e1722';
+    ctx.fillRect(386, 26, 252, 268);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(386, 26, 252, 268);
+
+    // Big crisp gear badge
     ctx.fillStyle = gear === 'D' ? '#22c55e' : '#f59e0b';
-    ctx.font = 'bold 56px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(gear, 256, 86);
+    ctx.font = 'bold 116px ui-monospace, monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(gear, 512, 108);
+
+    // Crisp digital speed right below gear
+    ctx.fillStyle = isNight ? '#e0f2fe' : '#f8fafc';
+    ctx.font = 'bold 54px ui-monospace, monospace';
+    ctx.fillText(String(Math.round(kmh)), 488, 198);
     ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 11px sans-serif';
-    ctx.fillText('OTOMATİK', 256, 108);
-    ctx.fillStyle = lightsOn ? '#38bdf8' : '#475569';
-    ctx.font = 'bold 12px sans-serif';
-    ctx.fillText(lightsOn ? '💡 FAR AÇIK' : 'FAR KAPALI', 256, 134);
+    ctx.font = 'bold 19px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('km/s', 536, 204);
+
+    // Divider line
+    ctx.fillStyle = '#1f2d3f';
+    ctx.fillRect(408, 234, 208, 2);
+
+    // Active status indicator pills (FAR / İKAZ / DÖRTLÜ)
+    const drawPill = (px, text, on, onCol) => {
+        ctx.fillStyle = on ? onCol : '#182230';
+        ctx.fillRect(px, 248, 66, 30);
+        ctx.fillStyle = on ? '#071018' : '#526277';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(text, px + 33, 264);
+    };
+    drawPill(404, 'FAR', lightsOn, '#38bdf8');
+    drawPill(479, 'İKAZ', beaconOn, '#f59e0b');
+    drawPill(554, 'DÖRTLÜ', hazardsOn, '#ef4444');
 
     if (Tex.dashTex) Tex.dashTex.needsUpdate = true;
 }
@@ -224,33 +301,52 @@ function makeAwningTex(stripeA, stripeB) {
 }
 
 function makeDashLeatherTex() {
+    // Clean neutral anthracite micro-grain automotive polymer (NO yellow dashed road lines!)
     const c = document.createElement('canvas');
-    c.width = 256; c.height = 256;
+    c.width = 512; c.height = 512;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#21262e';
-    ctx.fillRect(0, 0, 256, 256);
-    // Fine brushed automotive polymer grain
-    for (let y = 0; y < 256; y += 2) {
-        const v = 30 + Math.floor(Math.random() * 14);
-        ctx.fillStyle = `rgba(${v},${v + 2},${v + 6},0.35)`;
-        ctx.fillRect(0, y, 256, 1);
+    // Bright neutral micro-grain texture (final anthracite tone controlled by matcap * material tint -> no double-darkening!)
+    ctx.fillStyle = '#bcc6d4';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 18000; i++) {
+        const v = 160 + Math.floor(Math.random() * 58);
+        ctx.fillStyle = `rgb(${v},${v + 5},${v + 11})`;
+        ctx.fillRect(Math.random() * 512, Math.random() * 512, 2 + Math.random() * 2, 2);
     }
-    for (let i = 0; i < 6500; i++) {
-        const v = 26 + Math.floor(Math.random() * 24);
-        ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
-        ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    // Very faint cool-grey matte weave shading
+    for (let y = 0; y < 512; y += 6) {
+        ctx.fillStyle = y % 12 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.07)';
+        ctx.fillRect(0, y, 512, 2);
     }
-    // Crisp warm amber double-stitching near cowl seam
-    ctx.strokeStyle = 'rgba(205,165,105,0.48)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([7, 5]);
-    ctx.beginPath(); ctx.moveTo(0, 22); ctx.lineTo(256, 22); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, 28); ctx.lineTo(256, 28); ctx.stroke();
-    ctx.setLineDash([]);
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(4, 1);
+    t.repeat.set(3, 2);
     t.encoding = THREE.sRGBEncoding;
+
+    // Matching subtle grain bump/roughness map
+    Tex.dashBump = makeNoiseBump(256, 128, 30);
+    Tex.dashBump.repeat.set(3, 2);
+
+    // Neutral bright woven fabric headliner texture (tinted to smoke-grey by matcap material!)
+    const hc = document.createElement('canvas');
+    hc.width = 256; hc.height = 256;
+    const hctx = hc.getContext('2d');
+    hctx.fillStyle = '#ccd4df';
+    hctx.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 4) {
+        hctx.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.08)';
+        hctx.fillRect(0, y, 256, 2);
+    }
+    for (let i = 0; i < 6500; i++) {
+        const v = 180 + Math.floor(Math.random() * 48);
+        hctx.fillStyle = `rgb(${v},${v + 4},${v + 10})`;
+        hctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+    Tex.headlinerTex = new THREE.CanvasTexture(hc);
+    Tex.headlinerTex.wrapS = Tex.headlinerTex.wrapT = THREE.RepeatWrapping;
+    Tex.headlinerTex.repeat.set(4, 2);
+    Tex.headlinerTex.encoding = THREE.sRGBEncoding;
+
     return t;
 }
 

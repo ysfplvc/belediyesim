@@ -300,7 +300,7 @@ function updateVehiclePhysics(dt, elapsed) {
 
     if (steerPivotFL) steerPivotFL.rotation.y = vehicle.steerAngle;
     if (steerPivotFR) steerPivotFR.rotation.y = vehicle.steerAngle;
-    if (steeringWheel) steeringWheel.rotation.z = vehicle.steerAngle * 2.4;
+    if (steeringWheel) steeringWheel.rotation.z = -vehicle.steerAngle * 2.4;
 
     const wheelRot = (vehicle.speed * dt) / 0.50;
     rollingWheels.forEach((w, idx) => {

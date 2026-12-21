@@ -244,6 +244,25 @@ function setTimeOfDay(modeIdx) {
         roadMatRef.needsUpdate = true;
     }
 
+    // Sync cockpit interior material mood across Gündüz / Akşamüstü / Gece (supports matcap & standard!)
+    if (typeof cockpitInteriorMats !== 'undefined' && cockpitInteriorMats.length > 0) {
+        cockpitInteriorMats.forEach(entry => {
+            if (entry.isMatcap) {
+                const hex = state.timeOfDay === 1 ? entry.duskTint : (state.timeOfDay === 2 ? entry.nightTint : entry.dayTint);
+                entry.mat.color.setHex(hex);
+            } else if (state.timeOfDay === 1) {
+                entry.mat.emissive.setHex(entry.duskCol);
+                entry.mat.emissiveIntensity = entry.dusk;
+            } else if (state.timeOfDay === 2) {
+                entry.mat.emissive.setHex(entry.dayCol);
+                entry.mat.emissiveIntensity = entry.night;
+            } else {
+                entry.mat.emissive.setHex(entry.dayCol);
+                entry.mat.emissiveIntensity = entry.day;
+            }
+        });
+    }
+
     // Update HUD time button
     const btn = document.getElementById('btn-time');
     if (btn) {
