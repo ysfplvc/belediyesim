@@ -83,14 +83,65 @@ function toggleBeacon() {
     updateDockUI();
 }
 
-function toggleTouchControls(forceVal) {
-    state.touchControlsVisible = (forceVal !== undefined) ? !!forceVal : !state.touchControlsVisible;
-    document.body.classList.toggle('tablet-mode', state.touchControlsVisible);
+function isMobileTouchDevice() {
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    return !!(coarse && (window.innerHeight <= 620 || window.innerWidth <= 960));
+}
+
+function applyControlPanelMode() {
+    const isMob = isMobileTouchDevice();
+    const show = isMob ? true : !!state.desktopControlsVisible;
+    state.touchControlsVisible = show;
+    document.body.classList.toggle('tablet-mode', show);
     const tc = document.getElementById('touch-controls');
     const btn = document.getElementById('btn-touch-toggle');
-    if (tc) tc.classList.toggle('hidden', !state.touchControlsVisible);
-    if (btn) btn.classList.toggle('is-active', state.touchControlsVisible);
+    if (tc) tc.classList.toggle('hidden', !show);
+    if (btn) {
+        btn.classList.toggle('hidden', isMob); // Fixed on mobile; collapsible toggle on desktop!
+        btn.classList.toggle('is-active', show);
+    }
     if (typeof syncSettingsUI === 'function') syncSettingsUI();
+}
+
+function toggleTouchControls(forceVal) {
+    if (isMobileTouchDevice()) {
+        applyControlPanelMode();
+        return;
+    }
+    state.desktopControlsVisible = (forceVal !== undefined) ? !!forceVal : !state.desktopControlsVisible;
+    applyControlPanelMode();
+    saveSettings();
+}
+
+function applyMirrorState() {
+    if (typeof cockpitMirrorScreens !== 'undefined') {
+        cockpitMirrorScreens.forEach(mesh => {
+            if (!mesh) return;
+            mesh.material = state.mirrorsEnabled && mesh.userData.liveMat
+                ? mesh.userData.liveMat
+                : (cockpitMirrorOffMat || mesh.material);
+        });
+    }
+    if (typeof cockpitMirrorOverlays !== 'undefined') {
+        cockpitMirrorOverlays.forEach(ov => { if (ov) ov.visible = !!state.mirrorsEnabled; });
+    }
+}
+
+function toggleMirrors() {
+    state.mirrorsEnabled = !state.mirrorsEnabled;
+    applyMirrorState();
+    saveSettings();
+    syncSettingsUI();
+}
+
+function selectSettingsTab(tabKey) {
+    ['drive', 'graphics', 'controls'].forEach(k => {
+        const b = document.getElementById('stab-' + k);
+        const p = document.getElementById('spanel-' + k);
+        const active = k === tabKey;
+        if (b) b.classList.toggle('active', active);
+        if (p) p.classList.toggle('hidden', !active);
+    });
 }
 
 function saveSettings() {
@@ -103,7 +154,9 @@ function saveSettings() {
             cameraHeightOffset: state.cameraHeightOffset,
             curbBumpEnabled: state.curbBumpEnabled,
             graphicsQuality: state.graphicsQuality,
-            showFps: state.showFps
+            showFps: state.showFps,
+            mirrorsEnabled: state.mirrorsEnabled,
+            desktopControlsVisible: state.desktopControlsVisible
         }));
     } catch (e) {}
 }
@@ -121,6 +174,8 @@ function loadSettings() {
         if (typeof d.curbBumpEnabled === 'boolean') state.curbBumpEnabled = d.curbBumpEnabled;
         if (['low', 'medium', 'high', 'ultra'].indexOf(d.graphicsQuality) !== -1) state.graphicsQuality = d.graphicsQuality;
         if (typeof d.showFps === 'boolean') state.showFps = d.showFps;
+        if (typeof d.mirrorsEnabled === 'boolean') state.mirrorsEnabled = d.mirrorsEnabled;
+        if (typeof d.desktopControlsVisible === 'boolean') state.desktopControlsVisible = d.desktopControlsVisible;
     } catch (e) {}
 }
 
@@ -162,6 +217,8 @@ function applySettings() {
     vehicle.maxFwdSpeed = (state.maxSpeedKmh || 44) / 3.6;
     if (typeof audio.setMasterVolume === 'function') audio.setMasterVolume(state.masterVolume);
     applyGraphicsQuality();
+    applyMirrorState();
+    applyControlPanelMode();
     const fpsEl = document.getElementById('fps-badge');
     if (fpsEl) fpsEl.classList.toggle('hidden', !state.showFps);
     syncSettingsUI();
@@ -229,16 +286,26 @@ function syncSettingsUI() {
             ? 'py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold'
             : 'py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
     }
-    const pcB = document.getElementById('set-view-pc');
-    const tbB = document.getElementById('set-view-tablet');
-    if (pcB && tbB) {
-        pcB.className = !state.touchControlsVisible
-            ? 'py-2 rounded-xl bg-amber-500/25 border border-amber-400/60 text-amber-200 font-semibold'
-            : 'py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
-        tbB.className = state.touchControlsVisible
-            ? 'py-2 rounded-xl bg-amber-500/25 border border-amber-400/60 text-amber-200 font-semibold'
+    const mirB = document.getElementById('set-mirrors-btn');
+    if (mirB) {
+        mirB.textContent = state.mirrorsEnabled ? '🪞 Aynalar: Açık' : '🪞 Aynalar: Kapalı';
+        mirB.className = state.mirrorsEnabled
+            ? 'py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold'
             : 'py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
     }
+    const isMob = isMobileTouchDevice();
+    const pcCtrlB = document.getElementById('set-pc-controls-btn');
+    const mobNote = document.getElementById('set-mobile-note');
+    if (pcCtrlB) {
+        pcCtrlB.classList.toggle('hidden', isMob);
+        pcCtrlB.textContent = state.desktopControlsVisible
+            ? '🎮 Masaüstü Kontrol Paneli: Açık'
+            : '🎮 Masaüstü Kontrol Paneli: Kapalı';
+        pcCtrlB.className = (isMob ? 'hidden ' : '') + (state.desktopControlsVisible
+            ? 'w-full py-2.5 rounded-xl bg-amber-500/25 border border-amber-400/60 text-amber-200 font-semibold'
+            : 'w-full py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-200 font-semibold');
+    }
+    if (mobNote) mobNote.classList.toggle('hidden', !isMob);
 }
 
 function toggleSettingsModal(forceOpen) {
@@ -255,6 +322,10 @@ function resetShift() {
     vehicle.heading = Math.PI;
     vehicle.speed = 0;
     vehicle.steerAngle = 0;
+    vehicle.lateralSlip = 0;
+    vehicle.velX = 0;
+    vehicle.velZ = 0;
+    if (typeof clearTireTracks === 'function') clearTireTracks();
     setGear('D');
     state.collectedCount = 0;
     state.cargoCount = 0;
@@ -369,9 +440,12 @@ function bindControls() {
     });
     bindClick('set-fps-btn', () => { state.showFps = !state.showFps; applySettings(); saveSettings(); });
     bindClick('set-traffic-btn', () => { if (typeof toggleTraffic === 'function') toggleTraffic(); syncSettingsUI(); });
+    ['drive', 'graphics', 'controls'].forEach(k => {
+        bindClick('stab-' + k, () => selectSettingsTab(k));
+    });
+    bindClick('set-mirrors-btn', toggleMirrors);
+    bindClick('set-pc-controls-btn', () => toggleTouchControls());
     bindClick('set-curb-btn', () => { state.curbBumpEnabled = !state.curbBumpEnabled; saveSettings(); syncSettingsUI(); });
-    bindClick('set-view-pc', () => toggleTouchControls(false));
-    bindClick('set-view-tablet', () => toggleTouchControls(true));
 
     loadSettings();
     applySettings();

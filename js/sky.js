@@ -181,43 +181,43 @@ function buildSkyAndClouds() {
 
 const WEATHER_MODES = [
     { label: 'Güneşli', icon: '🌤️', fogMult: 1.0, skyTint: null, roadRough: null },
-    { label: 'Yağmurlu', icon: '🌧️', fogMult: 1.95, skyTint: 0x6f7f90, roadRough: 0.42 },
-    { label: 'Karlı', icon: '❄️', fogMult: 2.35, skyTint: 0xc2d0dc, roadRough: 0.90 }
+    { label: 'Yağmurlu', icon: '🌧️', fogMult: 1.48, skyTint: 0x627385, roadRough: 0.36 },
+    { label: 'Karlı', icon: '❄️', fogMult: 1.55, skyTint: 0x9fb3c6, roadRough: 0.78 }
 ];
 let _rainData = null, _snowData = null;
 
 function buildWeatherSystems() {
-    // 1. Rain Streaks (camera-centered LineSegments, 900 crisp slanted droplets!)
-    const rainCount = 900;
+    // 1. Rain Streaks (tight camera-centered cylinder, 1400 crisp fine slanted streaks!)
+    const rainCount = 1400;
     const rPos = new Float32Array(rainCount * 6);
     _rainData = [];
     for (let i = 0; i < rainCount; i++) {
-        const rx = (Math.random() - 0.5) * 44;
-        const ry = Math.random() * 24;
-        const rz = (Math.random() - 0.5) * 44;
-        const spd = 22 + Math.random() * 8;
-        _rainData.push({ rx, ry, rz, spd, len: 0.75 + Math.random() * 0.45 });
+        const rx = (Math.random() - 0.5) * 34;
+        const ry = Math.random() * 20;
+        const rz = (Math.random() - 0.5) * 34;
+        const spd = 24 + Math.random() * 9;
+        _rainData.push({ rx, ry, rz, spd, len: 0.65 + Math.random() * 0.45 });
     }
     const rGeo = new THREE.BufferGeometry();
     rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
     rainSystem = new THREE.LineSegments(
         rGeo,
-        new THREE.LineBasicMaterial({ color: 0xcde3f8, transparent: true, opacity: 0.48, depthWrite: false })
+        new THREE.LineBasicMaterial({ color: 0xbdd6ee, transparent: true, opacity: 0.38, depthWrite: false })
     );
     rainSystem.frustumCulled = false;
     rainSystem.visible = false;
     scene.add(rainSystem);
 
-    // 2. Soft Drifting Snowflakes (camera-centered Points, 750 flakes!)
-    const snowCount = 750;
+    // 2. Fine Crisp Drifting Snowflakes (tight camera-centered volume, 1200 delicate flakes!)
+    const snowCount = 1200;
     const sPos = new Float32Array(snowCount * 3);
     _snowData = [];
     for (let i = 0; i < snowCount; i++) {
         _snowData.push({
-            rx: (Math.random() - 0.5) * 48,
-            ry: Math.random() * 22,
-            rz: (Math.random() - 0.5) * 48,
-            spd: 2.1 + Math.random() * 1.8,
+            rx: (Math.random() - 0.5) * 38,
+            ry: Math.random() * 20,
+            rz: (Math.random() - 0.5) * 38,
+            spd: 2.0 + Math.random() * 1.9,
             phase: Math.random() * Math.PI * 2
         });
     }
@@ -226,8 +226,8 @@ function buildWeatherSystems() {
     snowSystem = new THREE.Points(
         sGeo,
         new THREE.PointsMaterial({
-            color: 0xf1f5f9, map: Tex.snowFlake || null, size: 0.24,
-            transparent: true, opacity: 0.85, depthWrite: false, sizeAttenuation: true
+            color: 0xf4f8fc, map: Tex.snowFlake || null, size: 0.13,
+            transparent: true, opacity: 0.82, depthWrite: false, sizeAttenuation: true
         })
     );
     snowSystem.frustumCulled = false;
@@ -243,10 +243,25 @@ function setWeather(modeIdx) {
     if (typeof snowWorldGroup !== 'undefined' && snowWorldGroup) {
         snowWorldGroup.visible = (state.weather === 2);
     }
+    if (typeof windshieldWeatherMesh !== 'undefined' && windshieldWeatherMesh) {
+        windshieldWeatherMesh.visible = (state.weather > 0);
+    }
+    if (state.weather === 0) {
+        if (typeof clearWindshieldWeather === 'function') clearWindshieldWeather();
+        if (typeof clearTireTracks === 'function') clearTireTracks();
+    } else {
+        if (typeof seedWindshieldWeather === 'function') seedWindshieldWeather(state.weather);
+        if (state.weather === 2 && typeof tireTracksPool !== 'undefined' && tireTracksPool && tireTracksPool.mesh) {
+            tireTracksPool.mesh.visible = true;
+            if (typeof vehicle !== 'undefined' && vehicle.lastTrackPos) vehicle.lastTrackPos.set(9999, 0, 9999);
+        } else if (typeof clearTireTracks === 'function') {
+            clearTireTracks();
+        }
+    }
 
-    // Bright frosty ground & snow-dusted mountain tint during snow!
+    // Bright frosty ground & snow-dusted mountain tint during snow (balanced, NOT clipped!)
     if (typeof groundMeshRef !== 'undefined' && groundMeshRef && groundMeshRef.material) {
-        groundMeshRef.material.color.setHex(state.weather === 2 ? 0xf2f7fc : 0xffffff);
+        groundMeshRef.material.color.setHex(state.weather === 2 ? 0xe0eaf4 : 0xffffff);
     }
 
     // Re-apply time-of-day mood blended with weather atmosphere
@@ -313,8 +328,8 @@ function setTimeOfDay(modeIdx) {
     const bgCol = new THREE.Color(m.bg);
     const fogCol = new THREE.Color(m.fog);
     if (wm.skyTint && state.timeOfDay !== 2) {
-        bgCol.lerp(new THREE.Color(wm.skyTint), state.weather === 2 ? 0.58 : 0.45);
-        fogCol.lerp(new THREE.Color(wm.skyTint), state.weather === 2 ? 0.62 : 0.50);
+        bgCol.lerp(new THREE.Color(wm.skyTint), state.weather === 2 ? 0.38 : 0.42);
+        fogCol.lerp(new THREE.Color(wm.skyTint), state.weather === 2 ? 0.42 : 0.44);
     }
     scene.background.copy(bgCol);
     scene.fog.color.copy(fogCol);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'belediyesim-v1.7.0';
+const CACHE_NAME = 'belediyesim-v1.8.0';
 const CORE_ASSETS = [
     './',
     './index.html',

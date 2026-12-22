@@ -30,17 +30,24 @@ function checkInteractions() {
     inFuelZone = typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 14.5;
     inDepotZone = typeof DEPOT_POS !== 'undefined' && vehicle.pos.distanceTo(DEPOT_POS) < 20.0;
 
-    // Live fuel bar readout
-    const fPct = Math.round(state.fuel || 0);
-    const fEl = document.getElementById('fuel-pct');
-    const fBar = document.getElementById('fuel-bar');
-    if (fEl) {
-        fEl.textContent = fPct + '%';
-        fEl.className = fPct < 20 ? 'text-rose-400 font-bold' : '';
+    // Vertical fuel gauge readout beside speedometer
+    const fPct = Math.max(0, Math.min(100, Math.round(state.fuel || 0)));
+    const fWidget = document.getElementById('fuel-vertical-widget');
+    const fFill = document.getElementById('fuel-v-fill');
+    if (fFill) {
+        fFill.style.height = fPct + '%';
+        if (fPct < 20) {
+            fFill.style.background = 'linear-gradient(to top, #b91c1c, #ef4444)';
+        } else if (fPct < 40) {
+            fFill.style.background = 'linear-gradient(to top, #d97706, #fbbf24)';
+        } else {
+            fFill.style.background = 'linear-gradient(to top, #15803d, #22c55e, #4ade80)';
+        }
     }
-    if (fBar) {
-        fBar.style.width = fPct + '%';
-        fBar.style.background = fPct < 20 ? '#ef4444' : (fPct < 40 ? '#f59e0b' : '#22c55e');
+    if (fWidget) {
+        fWidget.title = 'Dizel Yakıt: ' + fPct + '%';
+        fWidget.classList.toggle('fuel-low-pulse', fPct < 20 && !state.isRefueling);
+        fWidget.classList.toggle('fuel-refueling', !!state.isRefueling);
     }
 
     if (state.activeVehicle === 'sweeper') {
@@ -162,8 +169,7 @@ function buildMissionSegments() {
 function updateMissionUI() {
     const status = document.getElementById('status-msg');
     const lbl = document.getElementById('mission-label');
-    const teleCargo = document.getElementById('tele-cargo');
-    const pctEl = document.getElementById('cargo-pct');
+    const cargoPill = document.getElementById('cargo-pill');
     const barEl = document.getElementById('cargo-bar');
 
     if (state.activeVehicle === 'sweeper') {
@@ -173,9 +179,8 @@ function updateMissionUI() {
         if (lbl) lbl.textContent = 'CADDE SÜPÜRME';
         const counter = document.getElementById('bins-counter');
         if (counter && totalL > 0) counter.textContent = sweptL + ' / ' + totalL;
-        if (pctEl) pctEl.textContent = pct + '%';
         if (barEl) barEl.style.width = pct + '%';
-        if (teleCargo) teleCargo.textContent = '%' + pct;
+        if (cargoPill) cargoPill.title = 'Hazne Doluluğu: ' + pct + '%';
         if (status) {
             if (state.sweeperDumping) status.textContent = 'Vakumlu hazne açık. Kapatmak için F tuşuna basın.';
             else if (state.sweeperActive) status.textContent = 'Fırçalar aktif! Kenardaki yaprak ve çöpleri süpürün (F: Damper).';
@@ -189,9 +194,8 @@ function updateMissionUI() {
     const counter = document.getElementById('bins-counter');
     if (counter) counter.textContent = state.collectedCount + ' / ' + state.totalBins;
     const pct = Math.min(100, Math.round((state.cargoCount / state.totalBins) * 100));
-    if (pctEl) pctEl.textContent = pct + '%';
     if (barEl) barEl.style.width = pct + '%';
-    if (teleCargo) teleCargo.textContent = '%' + pct;
+    if (cargoPill) cargoPill.title = 'Kasa Doluluğu: ' + pct + '%';
     if (status) {
         if (state.collectedCount >= state.totalBins && state.cargoCount > 0) {
             status.textContent = 'Tüm konteynerler dolu! Doğu kapısından Atık Depolama Sahası\'na gidin.';
@@ -429,11 +433,11 @@ function updateCamera(dt, elapsed = 0) {
             camera.updateProjectionMatrix();
         }
         const eyeLocal = isShortMobile
-            ? new THREE.Vector3(0.14, 2.38 + seatH, 1.40)
-            : new THREE.Vector3(0.14, 2.42 + seatH, 1.42);
+            ? new THREE.Vector3(0.28, 2.38 + seatH, 1.40)
+            : new THREE.Vector3(0.28, 2.42 + seatH, 1.42);
         const lookLocal = isShortMobile
-            ? new THREE.Vector3(0.08, 1.00 - seatH * 0.85, 14.0)
-            : new THREE.Vector3(0.08, 1.06 - seatH * 0.90, 14.0);
+            ? new THREE.Vector3(0.22, 1.00 - seatH * 0.85, 14.0)
+            : new THREE.Vector3(0.22, 1.06 - seatH * 0.90, 14.0);
         const activeSusp = (state.activeVehicle === 'sweeper' && sweeperWorldSusp) ? sweeperWorldSusp : truckSuspensionGroup;
         const activeRoot = (state.activeVehicle === 'sweeper' && sweeperWorldRoot) ? sweeperWorldRoot : truckRoot;
         if (activeRoot && activeSusp) {

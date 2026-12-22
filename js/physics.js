@@ -113,6 +113,7 @@ function resolveTruckCollisionsSAT() {
                 const slideVx = vx - vn * nx;
                 const slideVz = vz - vn * nz;
                 vehicle.speed = (slideVx * fwdX + slideVz * fwdZ) * 0.85;
+                vehicle.lateralSlip *= 0.35;
             }
         }
     }
@@ -189,62 +190,126 @@ function spawnWheelDust() {
     if (typeof spawnDustPuff !== 'function') return;
     const fwd = new THREE.Vector3(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
     const right = new THREE.Vector3(Math.cos(vehicle.heading), 0, -Math.sin(vehicle.heading));
+    const isSnow = (state.weather === 2);
     [-1.0, 1.0].forEach(side => {
         const wPos = vehicle.pos.clone()
             .addScaledVector(fwd, -1.65)
             .addScaledVector(right, side)
             .add(new THREE.Vector3(0, 0.12, 0));
-        spawnDustPuff(wPos, 0.52, 0.16);
+        spawnDustPuff(wPos, isSnow ? 0.68 : 0.52, isSnow ? 0.24 : 0.16);
     });
+}
+
+// Fixed-size InstancedMesh ring buffer for continuous wet-asphalt tire ruts in snow!
+function buildTireTrackPool() {
+    if (typeof scene === 'undefined' || !scene) return;
+    const maxTracks = 520;
+    const geo = new THREE.PlaneGeometry(0.46, 1.15);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+        map: (typeof Tex !== 'undefined' && Tex.tireTrack) ? Tex.tireTrack : null,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.90,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -6,
+        polygonOffsetUnits: -6
+    });
+    const mesh = new THREE.InstancedMesh(geo, mat, maxTracks);
+    mesh.name = 'Snow_Tire_Tracks';
+    mesh.frustumCulled = false;
+    mesh.visible = (state.weather === 2);
+    const dummy = new THREE.Object3D();
+    dummy.scale.set(0, 0, 0);
+    dummy.updateMatrix();
+    for (let i = 0; i < maxTracks; i++) mesh.setMatrixAt(i, dummy.matrix);
+    mesh.instanceMatrix.needsUpdate = true;
+    scene.add(mesh);
+    tireTracksPool = { mesh, max: maxTracks, nextIdx: 0, dummy };
+}
+
+function spawnTireTrack(x, z, y, yaw, isRearDual) {
+    if (!tireTracksPool || !tireTracksPool.mesh) return;
+    const p = tireTracksPool;
+    p.dummy.position.set(x, y, z);
+    p.dummy.rotation.set(0, yaw, 0);
+    p.dummy.scale.set(isRearDual ? 1.48 : 0.92, 1, 1.0);
+    p.dummy.updateMatrix();
+    p.mesh.setMatrixAt(p.nextIdx, p.dummy.matrix);
+    p.nextIdx = (p.nextIdx + 1) % p.max;
+    p.mesh.instanceMatrix.needsUpdate = true;
+}
+
+function clearTireTracks() {
+    if (!tireTracksPool || !tireTracksPool.mesh) return;
+    const p = tireTracksPool;
+    p.dummy.scale.set(0, 0, 0);
+    p.dummy.position.set(0, -10, 0);
+    p.dummy.updateMatrix();
+    for (let i = 0; i < p.max; i++) p.mesh.setMatrixAt(i, p.dummy.matrix);
+    p.mesh.instanceMatrix.needsUpdate = true;
+    p.nextIdx = 0;
+    p.mesh.visible = (state.weather === 2);
+    if (typeof vehicle !== 'undefined' && vehicle.lastTrackPos) vehicle.lastTrackPos.set(9999, 0, 9999);
 }
 
 let lastExhaustMs = 0;
 function updateVehiclePhysics(dt, elapsed) {
     if (state.isAnimating) {
         vehicle.speed *= 0.78;
+        vehicle.lateralSlip *= 0.75;
         if (Math.abs(vehicle.speed) < 0.2) vehicle.speed = 0;
-        const animKmh = Math.round(Math.abs(vehicle.speed) * 3.6);
+        const animKmh = Math.abs(vehicle.speed) * 3.6;
         audio.updateEngine(animKmh, false, false);
-        if (typeof updateSpeedometer === 'function') updateSpeedometer(animKmh, 0.08);
+        if (typeof updateSpeedometer === 'function') updateSpeedometer(Math.round(animKmh), 0.08 + (audio.smoothPtoLoad || 0) * 0.45);
         return;
     }
+
+    const isRain = (state.weather === 1);
+    const isSnow = (state.weather === 2);
+    const fwdAccel = isSnow ? 4.1 : (isRain ? 5.6 : 6.2);
+    const revAccel = isSnow ? 3.0 : (isRain ? 3.9 : 4.2);
+    const brakeDecel = isSnow ? 7.8 : (isRain ? 12.5 : 14.5);
+    const coastDrag = isSnow ? 0.78 : (isRain ? 1.20 : 1.35);
 
     const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
     const maxSteer = 0.54 * (state.steerSensitivity || 1.0);
     const speedFactor = 1 / (1 + Math.abs(vehicle.speed) * 0.045);
-    vehicle.steerAngle += (targetSteer * maxSteer * speedFactor - vehicle.steerAngle) * Math.min(1, dt * 8.5);
+    const steerRate = isSnow ? 6.2 : 8.5;
+    vehicle.steerAngle += (targetSteer * maxSteer * speedFactor - vehicle.steerAngle) * Math.min(1, dt * steerRate);
 
     // SIMPLE AUTOMATIC D / R DRIVING:
     // W/↑ drives forward (auto-D); S/↓ brakes when moving forward and auto-reverses (R) once stopped.
     let accel = 0;
     if (input.gas && !input.brake) {
         if (vehicle.speed < -0.35) {
-            accel = 14.5;
+            accel = brakeDecel;
         } else {
             if (vehicle.gear !== 'D') {
                 vehicle.gear = 'D';
                 if (Math.abs(vehicle.speed) < 0.25) audio.playGearShift();
             }
-            accel = 6.2;
+            accel = fwdAccel;
         }
     } else if (input.brake && !input.gas) {
         if (vehicle.speed > 0.35) {
-            accel = -14.5;
+            accel = -brakeDecel;
         } else {
             if (vehicle.gear !== 'R') {
                 vehicle.gear = 'R';
                 if (Math.abs(vehicle.speed) < 0.25) audio.playGearShift();
             }
-            accel = -4.2;
+            accel = -revAccel;
         }
     } else if (input.gas && input.brake) {
-        if (Math.abs(vehicle.speed) > 0.25) accel = -Math.sign(vehicle.speed) * 14.5;
+        if (Math.abs(vehicle.speed) > 0.25) accel = -Math.sign(vehicle.speed) * brakeDecel;
         else vehicle.speed = 0;
     }
     vehicle.speed += accel * dt;
 
     if (!input.gas && !input.brake) {
-        vehicle.speed *= Math.max(0, 1 - dt * 1.35);
+        vehicle.speed *= Math.max(0, 1 - dt * coastDrag);
         if (Math.abs(vehicle.speed) < 0.04) vehicle.speed = 0;
     }
     vehicle.speed = Math.max(-vehicle.maxRevSpeed, Math.min(vehicle.maxFwdSpeed, vehicle.speed));
@@ -263,7 +328,7 @@ function updateVehiclePhysics(dt, elapsed) {
                     state.fuel = 100;
                     state.isRefueling = false;
                     if (typeof fuelAttendant !== 'undefined' && fuelAttendant) {
-                        fuelAttendant.phase = 'wave';
+                        fuelAttendant.phase = 'walkHome';
                         fuelAttendant.timer = 0;
                     }
                     audio.playAirBrake();
@@ -279,8 +344,10 @@ function updateVehiclePhysics(dt, elapsed) {
     } else if (typeof state.fuel === 'number') {
         const burn = Math.abs(vehicle.speed) > 0.3 ? (0.14 + Math.abs(vehicle.speed) * 0.022) : 0.008;
         state.fuel = Math.max(0, state.fuel - burn * dt);
-        if (state.fuel <= 0.1 && vehicle.speed > 3.2) {
-            vehicle.speed = 3.2; // Gentle limp mode so player can always reach station!
+        if (state.fuel <= 0.1) {
+            // Gentle limp mode in both forward & reverse so player can always pull into AKARYAKIT station!
+            if (vehicle.speed > 3.2) vehicle.speed = 3.2;
+            if (vehicle.speed < -2.4) vehicle.speed = -2.4;
         }
     }
 
@@ -298,17 +365,37 @@ function updateVehiclePhysics(dt, elapsed) {
     }
 
     // Sub-stepping (max 0.15m per step) so the truck NEVER tunnels through any collider!
-    const totalMove = Math.abs(vehicle.speed * dt);
+    const wheelbase = 3.6;
+    const yawRate = (Math.abs(vehicle.speed) > 0.04) ? (vehicle.speed / wheelbase) * Math.tan(vehicle.steerAngle) : 0;
+
+    // Snow drift / low-friction lateral slip (rear swings outward realistically when cornering fast on snow!)
+    if (isSnow && Math.abs(vehicle.speed) > 1.8) {
+        vehicle.lateralSlip -= yawRate * vehicle.speed * 0.42 * dt;
+        vehicle.lateralSlip = Math.max(-4.8, Math.min(4.8, vehicle.lateralSlip));
+        vehicle.lateralSlip *= Math.max(0, 1 - dt * 1.85);
+        if (Math.abs(vehicle.lateralSlip) > 0.65 && Math.abs(vehicle.speed) > 3.0) {
+            vehicle.heading += vehicle.lateralSlip * 0.025 * Math.sign(vehicle.speed) * dt;
+        }
+    } else {
+        vehicle.lateralSlip *= Math.max(0, 1 - dt * (isRain ? 7.5 : 12.0));
+        if (Math.abs(vehicle.lateralSlip) < 0.01) vehicle.lateralSlip = 0;
+    }
+
+    const totalSpeed = Math.hypot(vehicle.speed, vehicle.lateralSlip);
+    const totalMove = totalSpeed * dt;
     const subSteps = Math.max(1, Math.ceil(totalMove / 0.15));
     const subDt = dt / subSteps;
-    const wheelbase = 3.6;
 
     for (let s = 0; s < subSteps; s++) {
         if (Math.abs(vehicle.speed) > 0.04) {
             vehicle.heading += ((vehicle.speed / wheelbase) * Math.tan(vehicle.steerAngle)) * subDt;
         }
-        vehicle.pos.x += Math.sin(vehicle.heading) * vehicle.speed * subDt;
-        vehicle.pos.z += Math.cos(vehicle.heading) * vehicle.speed * subDt;
+        const fwdX = Math.sin(vehicle.heading), fwdZ = Math.cos(vehicle.heading);
+        const leftX = Math.cos(vehicle.heading), leftZ = -Math.sin(vehicle.heading);
+        vehicle.velX = fwdX * vehicle.speed + leftX * vehicle.lateralSlip;
+        vehicle.velZ = fwdZ * vehicle.speed + leftZ * vehicle.lateralSlip;
+        vehicle.pos.x += vehicle.velX * subDt;
+        vehicle.pos.z += vehicle.velZ * subDt;
         resolveTruckCollisionsSAT();
     }
 
@@ -380,8 +467,27 @@ function updateVehiclePhysics(dt, elapsed) {
         lastExhaustMs = nowMs;
         spawnExhaustPuff();
     }
-    // Subtle rear-tire dust/spray plumes at higher speed
-    if (Math.abs(vehicle.speed) > 5.0 && nowMs - (updateVehiclePhysics._lastDust || 0) > 260) {
+    // Continuous snow tire ruts (4 tires every 0.38m -> silky smooth unbroken tracks!)
+    if (isSnow && tireTracksPool && tireTracksPool.mesh) {
+        if (!tireTracksPool.mesh.visible) tireTracksPool.mesh.visible = true;
+        if (vehicle.pos.distanceTo(vehicle.lastTrackPos) > 0.38) {
+            const trackY = targetGroundY > 0.15 ? 0.292 : 0.058;
+            const fwdX = Math.sin(vehicle.heading), fwdZ = Math.cos(vehicle.heading);
+            const leftX = Math.cos(vehicle.heading), leftZ = -Math.sin(vehicle.heading);
+            const slipAngle = Math.abs(vehicle.speed) > 0.3 ? Math.atan2(vehicle.lateralSlip, Math.abs(vehicle.speed)) : 0;
+            const trackYaw = vehicle.heading + slipAngle * 0.35;
+            const fx = vehicle.pos.x + fwdX * 2.35, fz = vehicle.pos.z + fwdZ * 2.35;
+            spawnTireTrack(fx + leftX * 1.06, fz + leftZ * 1.06, trackY, trackYaw, false);
+            spawnTireTrack(fx - leftX * 1.06, fz - leftZ * 1.06, trackY, trackYaw, false);
+            const rx = vehicle.pos.x - fwdX * 1.25, rz = vehicle.pos.z - fwdZ * 1.25;
+            spawnTireTrack(rx + leftX * 0.98, rz + leftZ * 0.98, trackY, trackYaw, true);
+            spawnTireTrack(rx - leftX * 0.98, rz - leftZ * 0.98, trackY, trackYaw, true);
+            vehicle.lastTrackPos.copy(vehicle.pos);
+        }
+    }
+
+    // Subtle rear-tire dust/snow-spray plumes at higher speed or while drifting
+    if ((Math.abs(vehicle.speed) > 5.0 || (isSnow && Math.abs(vehicle.lateralSlip) > 0.75)) && nowMs - (updateVehiclePhysics._lastDust || 0) > (isSnow ? 190 : 260)) {
         updateVehiclePhysics._lastDust = nowMs;
         spawnWheelDust();
     }
@@ -393,9 +499,10 @@ function updateVehiclePhysics(dt, elapsed) {
     reverseLights.forEach(l => l.material.color.setHex(reversing ? 0xf8fafc : 0x475569));
     if (reversing) audio.playReverseBeep(nowMs);
 
-    const kmh = Math.round(Math.abs(vehicle.speed) * 3.6);
-    const rpmNorm = Math.min(1, (kmh % 14) / 14 * 0.72 + (input.gas ? 0.28 : 0.08));
-    audio.updateEngine(kmh, input.gas, braking);
+    const rawKmh = Math.abs(vehicle.speed) * 3.6;
+    const kmh = Math.round(rawKmh);
+    const rpmNorm = Math.min(1, (rawKmh % 14) / 14 * 0.72 + (input.gas ? 0.28 : 0.08));
+    audio.updateEngine(rawKmh, input.gas, braking, 0);
     updateDashboardTexture(kmh, rpmNorm, vehicle.gear, state.lightsOn);
     if (typeof updateSpeedometer === 'function') updateSpeedometer(kmh, rpmNorm);
     else {
@@ -404,7 +511,43 @@ function updateVehiclePhysics(dt, elapsed) {
     }
 }
 
-// Animated Fuel Station Attendant (zero-slide walk, 3D fuel nozzle + sagging hose, wave goodbye!)
+// Animated Fuel Station Attendant (zero-slide walk + always-visible thick 3D rubber fuel hose!)
+const _hoseUp = new THREE.Vector3(0, 1, 0);
+const _hoseA = new THREE.Vector3();
+const _hoseB = new THREE.Vector3();
+const _hoseDir = new THREE.Vector3();
+const _hoseMid = new THREE.Vector3();
+const _hoseTip = new THREE.Vector3();
+
+function _updateFuelHose3D(fa, pEnd) {
+    if (!fa.hoseSegments || fa.hoseSegments.length === 0) return;
+    const p0 = fa.pumpAnchor;
+    const n = fa.hoseSegments.length;
+    const dist = p0.distanceTo(pEnd);
+    const sagAmt = Math.min(0.82, Math.max(0.28, dist * 0.22));
+    for (let i = 0; i < n; i++) {
+        const t0 = i / n;
+        const t1 = (i + 1) / n;
+        _hoseA.set(
+            p0.x + (pEnd.x - p0.x) * t0,
+            Math.max(0.30, p0.y + (pEnd.y - p0.y) * t0 - Math.sin(t0 * Math.PI) * sagAmt),
+            p0.z + (pEnd.z - p0.z) * t0
+        );
+        _hoseB.set(
+            p0.x + (pEnd.x - p0.x) * t1,
+            Math.max(0.30, p0.y + (pEnd.y - p0.y) * t1 - Math.sin(t1 * Math.PI) * sagAmt),
+            p0.z + (pEnd.z - p0.z) * t1
+        );
+        _hoseDir.subVectors(_hoseB, _hoseA);
+        const len = Math.max(0.01, _hoseDir.length());
+        _hoseMid.addVectors(_hoseA, _hoseB).multiplyScalar(0.5);
+        const seg = fa.hoseSegments[i];
+        seg.position.copy(_hoseMid);
+        seg.scale.set(1, len + 0.018, 1); // slight overlap seals joints smoothly
+        seg.quaternion.setFromUnitVectors(_hoseUp, _hoseDir.divideScalar(len));
+    }
+}
+
 function updateFuelAttendant(dt, elapsed) {
     if (typeof fuelAttendant === 'undefined' || !fuelAttendant) return;
     const fa = fuelAttendant;
@@ -416,9 +559,9 @@ function updateFuelAttendant(dt, elapsed) {
         fa.legL.knee.rotation.x = Math.max(0, -s * 0.55);
         fa.legR.knee.rotation.x = Math.max(0, s * 0.55);
         fa.armL.sh.rotation.x = -s * 0.42;
-        fa.armR.sh.rotation.x = s * 0.42;
+        fa.armR.sh.rotation.x = -0.35 + s * 0.14; // steady forward grip carrying nozzle
         fa.armL.el.rotation.x = -0.25;
-        fa.armR.el.rotation.x = -0.25;
+        fa.armR.el.rotation.x = -0.45;
         fa.pelvis.position.y = 0.92 + Math.abs(Math.cos(fa.walkPhase)) * 0.04;
     };
     const setIdle = () => {
@@ -434,7 +577,7 @@ function updateFuelAttendant(dt, elapsed) {
         const dx = target.x - fa.group.position.x;
         const dz = target.z - fa.group.position.z;
         const d = Math.hypot(dx, dz);
-        if (d < 0.16) return true;
+        if (d < 0.18) return true;
         const step = Math.min(d, spd * dt);
         fa.group.position.x += (dx / d) * step;
         fa.group.position.z += (dz / d) * step;
@@ -443,69 +586,75 @@ function updateFuelAttendant(dt, elapsed) {
         return false;
     };
 
+    // Hose stays 100% visible in EVERY phase (holstered when idle/waving, attached to nozzle/tank while fueling!)
+    if (fa.hoseGroup) fa.hoseGroup.visible = true;
+
     if (fa.phase === 'idle') {
         fa.nozzleGrp.visible = false;
-        fa.hoseLine.visible = false;
+        if (fa.parkedNozzle) fa.parkedNozzle.visible = true;
         setIdle();
-    } else if (fa.phase === 'walkToTruck') {
-        // Walk to left/right side of truck fuel tank nearest pump
-        const sideL = truckLocalToWorldXZ(2.05, 0.7);
-        const sideR = truckLocalToWorldXZ(-2.05, 0.7);
-        const target = sideL.distanceTo(fa.homePos) <= sideR.distanceTo(fa.homePos) ? sideL : sideR;
-        fa.targetPos.copy(target);
+        _updateFuelHose3D(fa, fa.holsterPos);
+        return;
+    }
+
+    if (fa.phase === 'walkToTruck') {
+        // Compute nearest side fuel tank cap on the truck
+        const sideL = truckLocalToWorldXZ(1.92, 0.72);
+        const sideR = truckLocalToWorldXZ(-1.92, 0.72);
+        const useLeft = sideL.distanceTo(fa.homePos) <= sideR.distanceTo(fa.homePos);
+        fa.targetPos.copy(useLeft ? sideL : sideR);
+        const tankSide = truckLocalToWorldXZ(useLeft ? 1.24 : -1.24, 0.72);
+        fa.tankPos.set(tankSide.x, 1.12, tankSide.z);
+
         fa.nozzleGrp.visible = true;
-        fa.hoseLine.visible = true;
+        if (fa.parkedNozzle) fa.parkedNozzle.visible = false;
         if (moveToward(fa.targetPos, 2.35)) {
             fa.phase = 'fueling';
             fa.timer = 0;
         }
+        fa.group.updateMatrixWorld(true);
+        fa.nozzleGrp.getWorldPosition(_hoseTip);
+        _updateFuelHose3D(fa, _hoseTip);
     } else if (fa.phase === 'fueling') {
         fa.timer += dt;
-        const dx = vehicle.pos.x - fa.group.position.x;
-        const dz = vehicle.pos.z - fa.group.position.z;
+        const dx = fa.tankPos.x - fa.group.position.x;
+        const dz = fa.tankPos.z - fa.group.position.z;
         fa.group.rotation.y = lerpAngle(fa.group.rotation.y, Math.atan2(dx, dz), dt * 10);
         setIdle();
-        // Right arm reaches forward holding fuel nozzle steadily into tank
-        fa.armR.sh.rotation.x = -1.18 + Math.sin(fa.timer * 3.0) * 0.03;
-        fa.armR.el.rotation.x = -0.35;
+        // Right arm reaches firmly to truck tank filler cap holding the diesel nozzle
+        fa.armR.sh.rotation.x = -1.22 + Math.sin(fa.timer * 2.4) * 0.018;
+        fa.armR.el.rotation.x = -0.32;
         fa.nozzleGrp.visible = true;
-        fa.hoseLine.visible = true;
+        if (fa.parkedNozzle) fa.parkedNozzle.visible = false;
+        fa.group.updateMatrixWorld(true);
+        fa.nozzleGrp.getWorldPosition(_hoseTip);
+        // Blend nozzle tip cleanly to tank filler so hose visibly anchors into truck tank!
+        _hoseTip.lerp(fa.tankPos, 0.35);
+        _updateFuelHose3D(fa, _hoseTip);
+    } else if (fa.phase === 'walkHome') {
+        // Attendant carries nozzle & hose smoothly back to pump holster (NEVER vanishes mid-air!)
+        fa.nozzleGrp.visible = true;
+        if (fa.parkedNozzle) fa.parkedNozzle.visible = false;
+        fa.armR.sh.rotation.z = -0.06;
+        if (moveToward(fa.homePos, 2.15)) {
+            fa.phase = 'wave';
+            fa.timer = 0;
+        }
+        fa.group.updateMatrixWorld(true);
+        fa.nozzleGrp.getWorldPosition(_hoseTip);
+        _updateFuelHose3D(fa, _hoseTip);
     } else if (fa.phase === 'wave') {
+        // Nozzle safely returned to pump holster; attendant gives friendly wave!
         fa.timer += dt;
         fa.nozzleGrp.visible = false;
-        fa.hoseLine.visible = false;
+        if (fa.parkedNozzle) fa.parkedNozzle.visible = true;
         setIdle();
-        // Friendly goodbye wave!
         fa.armR.sh.rotation.x = -0.2;
         fa.armR.sh.rotation.z = -2.45 + Math.sin(fa.timer * 10.5) * 0.35;
         fa.armR.el.rotation.x = -0.5;
+        _updateFuelHose3D(fa, fa.holsterPos);
         if (fa.timer > 0.85) {
-            fa.phase = 'walkHome';
-            fa.timer = 0;
-        }
-    } else if (fa.phase === 'walkHome') {
-        fa.nozzleGrp.visible = false;
-        fa.hoseLine.visible = false;
-        fa.armR.sh.rotation.z = -0.06;
-        if (moveToward(fa.homePos, 2.15)) {
             fa.phase = 'idle';
         }
-    }
-
-    // Update dynamic sagging flexible hose curve between pump & attendant nozzle!
-    if (fa.hoseLine.visible) {
-        const tip = new THREE.Vector3();
-        fa.nozzleGrp.getWorldPosition(tip);
-        const attr = fa.hoseLine.geometry.attributes.position;
-        const p0 = fa.pumpAnchor;
-        for (let i = 0; i <= 12; i++) {
-            const t = i / 12;
-            const hx = p0.x + (tip.x - p0.x) * t;
-            const hz = p0.z + (tip.z - p0.z) * t;
-            const sag = Math.sin(t * Math.PI) * 0.72;
-            const hy = p0.y + (tip.y - p0.y) * t - sag;
-            attr.setXYZ(i, hx, Math.max(0.32, hy), hz);
-        }
-        attr.needsUpdate = true;
     }
 }

@@ -106,7 +106,7 @@ function runCollectionSequence(bin) {
     const w0Path = [stepOffL.clone(), ...buildExteriorPath(stepOffL, binGrabW)];
     const w1Path = [stepOffR.clone(), ...buildExteriorPath(stepOffR, controlStandR)];
 
-    let phase = 0, phaseT = 0, trashSpawned = false;
+    let phase = 0, phaseT = 0, trashSpawned = false, crunchPlayed = false;
     let binReturnPath = [];
     let w0ReturnPath = [], w1ReturnPath = [];
     let w0WatchPath = [];
@@ -168,6 +168,7 @@ function runCollectionSequence(bin) {
                 if (typeof audio.playMetalLatch === 'function') audio.playMetalLatch();
                 w0WatchPath = buildExteriorPath(workers[0].group.position, rearClearL);
                 phase = 2; phaseT = 0;
+                if (typeof audio.setPtoLoad === 'function') audio.setPtoLoad(0.68);
                 audio.playHydraulic(1.6, 115, 185);
                 statusEl.textContent = 'Görevli kumanda kutusundan konteyneri kaldırıyor...';
             }
@@ -221,12 +222,12 @@ function runCollectionSequence(bin) {
                 trashSpawned = true;
                 if (bin.trashGroup) bin.trashGroup.visible = false; // Visible trash empties right when pouring!
                 spawnHopperTrash();
-                if (typeof audio.playLoudTrashDump === 'function') audio.playLoudTrashDump(1.1);
+                if (typeof audio.playBinEmptySound === 'function') audio.playBinEmptySound(0.95);
                 else audio.playTrashRustle(0.8);
             }
             if (p >= 1) {
                 phase = 3; phaseT = 0;
-                audio.playCrunch();
+                crunchPlayed = false;
                 statusEl.textContent = 'Kızaklı pres ve süpürme bıçağı çöpleri sıkıştırıyor...';
             }
         } else if (phase === 3) {
@@ -242,6 +243,10 @@ function runCollectionSequence(bin) {
             const slideBase = state.usingBlenderGarbage && blenderGarbage.slideBasePos ? blenderGarbage.slideBasePos : new THREE.Vector3(0, -0.68, -0.75);
             // Sweep down from open position to crush the poured trash inside the hopper, then reset!
             const crushPhase = Math.sin(p * Math.PI);
+            if (p > 0.24 && !crunchPlayed) {
+                crunchPlayed = true;
+                audio.playCrunch();
+            }
             if (compactorSlidePlate) {
                 compactorSlidePlate.position.y = slideBase.y + (1 - p) * 0.56 - crushPhase * 0.48;
                 compactorSlidePlate.position.z = slideBase.z + (1 - p) * 0.21 - crushPhase * 0.14;
@@ -253,6 +258,7 @@ function runCollectionSequence(bin) {
             setWorkerOperateControlPose(workers[1], phaseT);
 
             if (p >= 1) {
+                if (typeof audio.setPtoLoad === 'function') audio.setPtoLoad(0);
                 if (state.usingBlenderGarbage && blenderGarbage.lifterBasePos) {
                     lifterPivot.position.y = blenderGarbage.lifterBasePos.y;
                 }
@@ -452,7 +458,8 @@ function runDumpSequence() {
     document.getElementById('btn-action').classList.add('hidden');
     const statusEl = document.getElementById('status-msg');
     statusEl.textContent = 'Görevliler güvenli alana çekiliyor, arka kapak hidrolikle açılıyor...';
-    audio.playHydraulic(1.8, 105, 168);
+    if (typeof audio.setPtoLoad === 'function') audio.setPtoLoad(0.82);
+    audio.playHydraulic(1.6, 105, 168);
 
     const safeL = truckLocalToWorldXZ(2.8, -1.8);
     const controlStandR = truckLocalToWorldXZ(-1.95, -2.6);
@@ -472,6 +479,7 @@ function runDumpSequence() {
     let spawnedCount = 0;
     const totalToSpawn = Math.min(68, 52 + state.cargoCount * 2);
     let lastSpawnT = 0;
+    let closeHydPlayed = false;
 
     activeSequenceUpdate = (dt) => {
         t += dt;
@@ -504,8 +512,7 @@ function runDumpSequence() {
                 lastSpawnT = t;
                 spawnDumpTrashChunk();
                 spawnedCount++;
-                if (spawnedCount === 1 && typeof audio.playLoudTrashDump === 'function') audio.playLoudTrashDump(2.8);
-                if (spawnedCount % 14 === 0) audio.playHeavyThud();
+                if (spawnedCount === 1 && typeof audio.playLoudTrashDump === 'function') audio.playLoudTrashDump(2.75);
                 if (packedTrashMesh) {
                     const rem = Math.max(0.02, 1 - ep);
                     packedTrashMesh.scale.z = rem;
@@ -513,6 +520,10 @@ function runDumpSequence() {
                 }
             }
         } else if (t < 6.2) {
+            if (!closeHydPlayed) {
+                closeHydPlayed = true;
+                audio.playHydraulic(1.5, 140, 92);
+            }
             statusEl.textContent = 'İtici plaka geri çekiliyor, arka kapak kapanıyor...';
             const p = 1 - (t - 4.5) / 1.7;
             ejectorPlate.position.z = 1.18 - p * 2.95;
@@ -520,6 +531,7 @@ function runDumpSequence() {
             updateTailgateHydraulics();
         } else {
             activeSequenceUpdate = null;
+            if (typeof audio.setPtoLoad === 'function') audio.setPtoLoad(0);
             audio.playHeavyThud();
             tailgateHinge.rotation.x = 0;
             ejectorPlate.position.z = 1.18;

@@ -637,6 +637,10 @@ function switchVehicle() {
         vehicle.gear = newS.gear || 'D';
         vehicle.roll = newS.roll || 0;
         vehicle.pitch = newS.pitch || 0;
+        vehicle.lateralSlip = 0;
+        vehicle.velX = 0;
+        vehicle.velZ = 0;
+        if (vehicle.lastTrackPos) vehicle.lastTrackPos.set(9999, 0, 9999);
         state.fuel = (typeof newS.fuel === 'number') ? newS.fuel : 100;
     }
 
@@ -740,12 +744,10 @@ function updateBlenderVehicles(dt, elapsed) {
                 spawnDustPuff(mistPos);
             }
             const pct = Math.round(state.sweeperCargo);
-            const cp = document.getElementById('cargo-pct');
             const cb = document.getElementById('cargo-bar');
-            const tc = document.getElementById('tele-cargo');
-            if (cp) cp.textContent = pct + '%';
+            const cpill = document.getElementById('cargo-pill');
             if (cb) cb.style.width = pct + '%';
-            if (tc) tc.textContent = '%' + pct;
+            if (cpill) cpill.title = 'Hazne Doluluğu: ' + pct + '%';
         }
     }
 

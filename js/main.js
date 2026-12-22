@@ -76,6 +76,7 @@ function bootGame() {
     buildSkyAndClouds();
     if (typeof buildWeatherSystems === 'function') buildWeatherSystems();
     buildCity();
+    if (typeof buildTireTrackPool === 'function') buildTireTrackPool();
     buildTruckHierarchy();
     if (typeof window.setLoadingProgress === 'function') window.setLoadingProgress(35, '3D araç modelleri yükleniyor (0/3)...');
     if (typeof loadBlenderVehicles === 'function') loadBlenderVehicles();
@@ -87,11 +88,8 @@ function bootGame() {
     updateMissionUI();
     if (typeof updateDockUI === 'function') updateDockUI();
 
-    // Auto-enable touch controls on touch phones/short tablets (PC stays clean Whitepass PC HUD!)
-    const isTouchMobile = window.matchMedia && window.matchMedia('(pointer: coarse)').matches && window.innerHeight <= 620;
-    if (isTouchMobile && typeof toggleTouchControls === 'function') {
-        toggleTouchControls(true);
-    }
+    // Fixed mobile controls on coarse touch devices; desktop panel stays collapsible!
+    if (typeof applyControlPanelMode === 'function') applyControlPanelMode();
 
     // Register PWA Service Worker with auto-update check (HTTPS / localhost only)
     if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
@@ -103,7 +101,7 @@ function bootGame() {
                 location.reload();
             }
         });
-        navigator.serviceWorker.register('./sw.js?v=1.7.0').then(reg => {
+        navigator.serviceWorker.register('./sw.js?v=1.8.0').then(reg => {
             if (reg.update) reg.update().catch(() => {});
         }).catch(() => {});
     }
@@ -237,24 +235,38 @@ function animate() {
             cockpitSwitchMats.lights.color.setHex(state.lightsOn ? 0x38bdf8 : 0x163144);
         }
 
-        // Active dual-bar pantograph windshield wipers sweeping smoothly across the glass
+        // Active long dual-bar pantograph windshield wipers + real-time rain/snow glass wiping!
         if (state.cameraMode === 3 && typeof cockpitWipers !== 'undefined' && cockpitWipers.length > 0) {
             if (state.weather === 1) {
                 const sweep = 0.5 - 0.5 * Math.cos(elapsed * 4.4);
-                cockpitWipers.forEach(w => { w.rotation.z = (w.userData.baseZ || 0) + sweep * 1.18; });
+                cockpitWipers.forEach(w => {
+                    const base = w.userData.baseZ || 0.04;
+                    const maxSw = w.userData.sweepMax || 1.55;
+                    w.rotation.z = base + sweep * maxSw;
+                });
             } else if (state.weather === 2) {
                 const sweep = 0.5 - 0.5 * Math.cos(elapsed * 2.2);
-                cockpitWipers.forEach(w => { w.rotation.z = (w.userData.baseZ || 0) + sweep * 1.05; });
+                cockpitWipers.forEach(w => {
+                    const base = w.userData.baseZ || 0.04;
+                    const maxSw = w.userData.sweepMax || 1.48;
+                    w.rotation.z = base + sweep * maxSw;
+                });
             } else {
                 cockpitWipers.forEach(w => {
-                    const target = w.userData.baseZ || 0;
+                    const target = w.userData.baseZ || 0.04;
                     w.rotation.z += (target - w.rotation.z) * Math.min(1, dt * 6);
                 });
             }
+            if (typeof windshieldWeatherMesh !== 'undefined' && windshieldWeatherMesh) {
+                windshieldWeatherMesh.visible = (state.weather > 0);
+            }
+            if (state.weather > 0 && typeof updateWindshieldWeather === 'function') {
+                updateWindshieldWeather(dt, state.weather, cockpitWipers);
+            }
         }
 
-        // Live 3-Mirror Round-Robin Render Pass (ONLY active in cockpit view, 1 tiny render per frame = 60 FPS!)
-        if (state.cameraMode === 3 && !state.isAnimating && rearMirrorRT && rearMirrorCamera) {
+        // Live 3-Mirror Round-Robin Render Pass (ONLY active when state.mirrorsEnabled && cockpit view -> 0 cost when OFF!)
+        if (state.mirrorsEnabled && state.cameraMode === 3 && !state.isAnimating && rearMirrorRT && rearMirrorCamera) {
             animate._mf = ((animate._mf || 0) + 1) % 3;
             const activeRootM = (state.activeVehicle === 'sweeper' && typeof sweeperWorldRoot !== 'undefined' && sweeperWorldRoot)
                 ? sweeperWorldRoot : truckRoot;

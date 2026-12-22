@@ -33,6 +33,15 @@ class DieselTruckAudio {
         this.lastBeep = 0;
         this.lastImpact = 0;
         this.smoothRpm = 0;
+        this.smoothThrottle = 0;
+        this.smoothPtoLoad = 0;
+        this.ptoLoadTarget = 0;
+        this.smoothKmh = 0;
+        this.virtualGear = 1;
+        this._lastEngineTime = 0;
+        this._dumpBusyUntil = 0;
+        this._crunchBusyUntil = 0;
+        this._hydraulicBusyUntil = 0;
         this.wasBraking = false;
     }
 
@@ -62,8 +71,16 @@ class DieselTruckAudio {
             }
 
             this.masterGain = this.ctx.createGain();
-            this.masterGain.gain.value = this.muted ? 0 : 1.0;
-            this.masterGain.connect(this.ctx.destination);
+            this.masterGain.gain.value = this.muted ? 0 : (this.masterVolume !== undefined ? this.masterVolume : 1.0);
+            // Soft bus compressor keeps diesel engine, hydraulics & dump foley balanced without clipping!
+            this.compressor = this.ctx.createDynamicsCompressor();
+            this.compressor.threshold.value = -14;
+            this.compressor.knee.value = 18;
+            this.compressor.ratio.value = 4;
+            this.compressor.attack.value = 0.008;
+            this.compressor.release.value = 0.18;
+            this.masterGain.connect(this.compressor);
+            this.compressor.connect(this.ctx.destination);
 
             // Warm diesel lowpass filter (cuts harsh buzz, keeps deep woody diesel growl!)
             this.engineFilter = this.ctx.createBiquadFilter();
@@ -190,37 +207,67 @@ class DieselTruckAudio {
         }
     }
 
-    updateEngine(kmh, throttle, braking) {
+    setPtoLoad(load = 0) {
+        this.ptoLoadTarget = Math.max(0, Math.min(1, load));
+    }
+
+    updateEngine(kmh, throttle, braking, ptoLoad) {
         if (!this.ctx || !this.started || this.muted) return;
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
         const now = this.ctx.currentTime;
-        const absKmh = Math.abs(kmh);
+        const dt = this._lastEngineTime > 0 ? Math.max(0.004, Math.min(0.05, now - this._lastEngineTime)) : 0.016;
+        this._lastEngineTime = now;
+
+        const rawKmh = Math.abs(kmh);
+        const kAlpha = 1 - Math.exp(-dt * 9.0);
+        this.smoothKmh += (rawKmh - this.smoothKmh) * kAlpha;
+
+        const tTarget = throttle ? 1.0 : 0.0;
+        const tRate = throttle ? 5.5 : 4.2;
+        this.smoothThrottle += (tTarget - this.smoothThrottle) * (1 - Math.exp(-dt * tRate));
+
+        const pTarget = (typeof ptoLoad === 'number') ? Math.max(0, Math.min(1, ptoLoad)) : this.ptoLoadTarget;
+        this.smoothPtoLoad += (pTarget - this.smoothPtoLoad) * (1 - Math.exp(-dt * 3.8));
+
+        // Smooth automatic 4-speed heavy truck gear hysteresis (eliminates hard pitch jumps!)
+        if (this.virtualGear === 1 && this.smoothKmh > 13.0) this.virtualGear = 2;
+        else if (this.virtualGear === 2 && this.smoothKmh < 9.5) this.virtualGear = 1;
+        else if (this.virtualGear === 2 && this.smoothKmh > 25.0) this.virtualGear = 3;
+        else if (this.virtualGear === 3 && this.smoothKmh < 20.5) this.virtualGear = 2;
+        else if (this.virtualGear === 3 && this.smoothKmh > 37.5) this.virtualGear = 4;
+        else if (this.virtualGear === 4 && this.smoothKmh < 32.5) this.virtualGear = 3;
+
         let gearRatio = 0;
-        if (absKmh < 12) gearRatio = absKmh / 12;
-        else if (absKmh < 24) gearRatio = 0.35 + ((absKmh - 12) / 12) * 0.65;
-        else if (absKmh < 36) gearRatio = 0.42 + ((absKmh - 24) / 12) * 0.58;
-        else gearRatio = Math.min(1, 0.48 + ((absKmh - 36) / 12) * 0.52);
+        if (this.virtualGear === 1) gearRatio = Math.min(1, this.smoothKmh / 13.5);
+        else if (this.virtualGear === 2) gearRatio = 0.34 + Math.max(0, Math.min(1, (this.smoothKmh - 9.5) / 16.0)) * 0.66;
+        else if (this.virtualGear === 3) gearRatio = 0.40 + Math.max(0, Math.min(1, (this.smoothKmh - 20.5) / 17.5)) * 0.60;
+        else gearRatio = 0.46 + Math.max(0, Math.min(1, (this.smoothKmh - 32.5) / 18.0)) * 0.54;
 
-        const targetRpm = Math.min(1, gearRatio * 0.82 + (throttle ? 0.22 : 0));
-        this.smoothRpm += (targetRpm - this.smoothRpm) * 0.10;
+        const targetRpm = Math.min(1, Math.max(gearRatio * 0.80 + this.smoothThrottle * 0.22, this.smoothPtoLoad * 0.46));
+        const rpmRate = targetRpm > this.smoothRpm ? 4.8 : 3.2;
+        this.smoothRpm += (targetRpm - this.smoothRpm) * (1 - Math.exp(-dt * rpmRate));
 
-        const baseF = 54 + this.smoothRpm * 64; // 54Hz idle -> 118Hz under load (punchy & deep!)
-        const chugF = 14 + this.smoothRpm * 16;
-        const cutoff = 210 + this.smoothRpm * 290 + (throttle ? 110 : 0);
+        const baseF = 53 + this.smoothRpm * 62; // 53Hz idle -> 115Hz under load (silky & deep)
+        const chugF = 13.5 + this.smoothRpm * 15.5;
+        const cutoff = 205 + this.smoothRpm * 285 + this.smoothThrottle * 105 + this.smoothPtoLoad * 65;
 
-        this.cylOsc1.frequency.setTargetAtTime(baseF, now, 0.05);
-        this.cylOsc2.frequency.setTargetAtTime(baseF * 1.5, now, 0.05);
-        this.subOsc.frequency.setTargetAtTime(baseF * 0.75, now, 0.05);
-        this.chugLfo.frequency.setTargetAtTime(chugF, now, 0.05);
-        this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.06);
-        this.engineGain.gain.setTargetAtTime(0.18 + this.smoothRpm * 0.12 + (throttle ? 0.08 : 0), now, 0.07);
-        this.exhaustFilter.frequency.setTargetAtTime(165 + this.smoothRpm * 185, now, 0.07);
-        this.exhaustGain.gain.setTargetAtTime(0.12 + this.smoothRpm * 0.14 + (throttle ? 0.10 : 0), now, 0.07);
+        // Gentle ducking when loud trash dump foley is active so action SFX stays crisp
+        const dumpDuck = now < this._dumpBusyUntil ? 0.72 : 1.0;
+
+        this.cylOsc1.frequency.setTargetAtTime(baseF, now, 0.075);
+        this.cylOsc2.frequency.setTargetAtTime(baseF * 1.5, now, 0.075);
+        this.subOsc.frequency.setTargetAtTime(baseF * 0.75, now, 0.075);
+        this.chugLfo.frequency.setTargetAtTime(chugF, now, 0.08);
+        this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.09);
+        this.engineGain.gain.setTargetAtTime((0.18 + this.smoothRpm * 0.12 + this.smoothThrottle * 0.075 + this.smoothPtoLoad * 0.04) * dumpDuck, now, 0.09);
+        this.exhaustFilter.frequency.setTargetAtTime(160 + this.smoothRpm * 180, now, 0.09);
+        this.exhaustGain.gain.setTargetAtTime((0.11 + this.smoothRpm * 0.13 + this.smoothThrottle * 0.09) * dumpDuck, now, 0.09);
         if (this.roadGain) {
-            const roadVol = Math.min(0.18, Math.max(0, (absKmh - 2) / 42) * 0.18);
-            this.roadGain.gain.setTargetAtTime(roadVol, now, 0.08);
+            const roadVol = Math.min(0.18, Math.max(0, (this.smoothKmh - 2) / 42) * 0.18);
+            this.roadGain.gain.setTargetAtTime(roadVol, now, 0.10);
         }
 
-        if (this.wasBraking && !braking && absKmh > 1.5) {
+        if (this.wasBraking && !braking && this.smoothKmh > 1.8) {
             this.playAirBrake();
         }
         this.wasBraking = !!braking;
@@ -366,6 +413,8 @@ class DieselTruckAudio {
     playHydraulic(dur = 1.4, f1 = 110, f2 = 165) {
         if (!this.ctx || this.muted) return;
         const now = this.ctx.currentTime;
+        if (now < this._hydraulicBusyUntil) return;
+        this._hydraulicBusyUntil = now + Math.min(dur * 0.75, 1.2);
         const osc = this.ctx.createOscillator();
         osc.type = 'sawtooth';
         osc.frequency.setValueAtTime(f1, now);
@@ -432,14 +481,63 @@ class DieselTruckAudio {
     }
 
     playTrashRustle(dur = 0.8) {
-        this.playLoudTrashDump(dur);
+        this.playBinEmptySound(dur);
     }
 
-    // Realistic multi-stage mechanical garbage dump foley (ZERO continuous static hiss!)
+    // Crisp 1100L container-into-hopper pouring foley (non-overlapping lock!)
+    playBinEmptySound(dur = 0.95) {
+        this.unlock();
+        if (!this.ctx || this.muted || !this.whiteBuffer) return;
+        const now = this.ctx.currentTime;
+        if (now < this._dumpBusyUntil) return;
+        this._dumpBusyUntil = now + dur;
+
+        // 1. Hollow steel lid flip + bin rim clack
+        const lid = this.ctx.createOscillator();
+        lid.type = 'triangle';
+        lid.frequency.setValueAtTime(340, now);
+        lid.frequency.exponentialRampToValueAtTime(110, now + 0.11);
+        const lidG = this.ctx.createGain();
+        lidG.gain.setValueAtTime(0.24, now);
+        lidG.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        lid.connect(lidG); lidG.connect(this.masterGain);
+        lid.start(now); lid.stop(now + 0.15);
+
+        // 2. Staggered 5-6 garbage bags tumbling into rear steel hopper
+        const drops = 5;
+        for (let i = 0; i < drops; i++) {
+            const t0 = now + 0.08 + (i / drops) * (dur - 0.18) + (Math.random() - 0.5) * 0.04;
+            const o = this.ctx.createOscillator();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(125 + Math.random() * 45, t0);
+            o.frequency.exponentialRampToValueAtTime(38, t0 + 0.12);
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(0.001, t0);
+            g.gain.linearRampToValueAtTime(0.22, t0 + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+            o.connect(g); g.connect(this.masterGain);
+            o.start(t0); o.stop(t0 + 0.16);
+
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.whiteBuffer;
+            const bp = this.ctx.createBiquadFilter();
+            bp.type = 'bandpass'; bp.frequency.value = 900 + Math.random() * 750; bp.Q.value = 1.8;
+            const cg = this.ctx.createGain();
+            cg.gain.setValueAtTime(0.001, t0);
+            cg.gain.linearRampToValueAtTime(0.13, t0 + 0.012);
+            cg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.10);
+            src.connect(bp); bp.connect(cg); cg.connect(this.masterGain);
+            src.start(t0, Math.random() * 1.0, 0.12);
+        }
+    }
+
+    // Realistic multi-stage mechanical garbage dump foley (ZERO continuous static hiss + overlap lock!)
     playLoudTrashDump(dur = 2.6) {
         this.unlock();
         if (!this.ctx || this.muted || !this.brownBuffer || !this.whiteBuffer) return;
         const now = this.ctx.currentTime;
+        if (now < this._dumpBusyUntil) return;
+        this._dumpBusyUntil = now + dur;
 
         const playThud = (t0, fStart, fEnd, gainVal, qDur) => {
             const osc = this.ctx.createOscillator();
@@ -524,6 +622,8 @@ class DieselTruckAudio {
     playCrunch() {
         if (!this.ctx || this.muted || !this.whiteBuffer) return;
         const now = this.ctx.currentTime;
+        if (now < this._crunchBusyUntil) return;
+        this._crunchBusyUntil = now + 0.72;
         const src = this.ctx.createBufferSource();
         src.buffer = this.whiteBuffer;
         const f = this.ctx.createBiquadFilter();

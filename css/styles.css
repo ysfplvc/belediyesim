@@ -182,6 +182,87 @@ html, body {
     box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48), inset 0 0 12px rgba(0, 0, 0, 0.45);
 }
 
+/* Vertical Fuel Gauge beside the Speedometer */
+.fuel-vertical-widget {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    width: 30px;
+    height: 128px;
+    padding: 5px 4px;
+    border-radius: 14px;
+    margin-bottom: 4px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48), inset 0 0 10px rgba(0, 0, 0, 0.35);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.fuel-v-label {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: 0.02em;
+}
+.fuel-v-f {
+    color: #86efac;
+}
+.fuel-v-e {
+    color: #fca5a5;
+}
+.fuel-vertical-track {
+    position: relative;
+    flex: 1 1 auto;
+    width: 10px;
+    margin: 4px 0;
+    border-radius: 9999px;
+    background: rgba(15, 23, 35, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+    display: flex;
+    align-items: flex-end;
+}
+.fuel-vertical-fill {
+    width: 100%;
+    border-radius: 9999px;
+    background: linear-gradient(to top, #15803d, #22c55e, #4ade80);
+    transition: height 0.28s ease, background 0.25s ease;
+    box-shadow: 0 0 8px rgba(34, 197, 94, 0.45);
+}
+.fuel-v-ticks {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-evenly;
+    pointer-events: none;
+}
+.fuel-v-ticks span {
+    display: block;
+    width: 100%;
+    height: 1px;
+    background: rgba(255, 255, 255, 0.24);
+}
+.fuel-v-icon {
+    font-size: 11px;
+    line-height: 1;
+    margin-top: 3px;
+}
+.fuel-vertical-widget.fuel-low-pulse {
+    border-color: rgba(248, 113, 113, 0.85);
+    animation: pulseFuelLow 1.05s ease-in-out infinite;
+}
+.fuel-vertical-widget.fuel-low-pulse .fuel-vertical-fill {
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.75);
+}
+.fuel-vertical-widget.fuel-refueling {
+    border-color: rgba(251, 191, 36, 0.85);
+    box-shadow: 0 0 16px rgba(251, 191, 36, 0.42), 0 8px 22px rgba(0, 0, 0, 0.48);
+}
+@keyframes pulseFuelLow {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65), 0 8px 22px rgba(0, 0, 0, 0.48); }
+    50% { box-shadow: 0 0 14px 3px rgba(239, 68, 68, 0.45), 0 8px 22px rgba(0, 0, 0, 0.48); }
+}
+
 /* 3D World-Space Waypoint Marker */
 #waypoint-marker {
     position: fixed;
@@ -268,7 +349,7 @@ body.tablet-mode #radar-widget {
     bottom: 112px;
     z-index: 15;
 }
-body.tablet-mode #speedo-widget {
+body.tablet-mode #speedo-cluster {
     position: fixed;
     right: 16px;
     bottom: 112px;
@@ -278,7 +359,9 @@ body.tablet-mode #speedo-widget {
     .touch-pedal-steer { width: 72px; height: 70px; }
     .touch-pedal-gas { width: 76px; height: 70px; }
     body.tablet-mode #radar-widget { bottom: 98px; }
-    body.tablet-mode #speedo-widget { bottom: 98px; width: 116px; height: 116px; }
+    body.tablet-mode #speedo-cluster { bottom: 98px; gap: 6px; }
+    body.tablet-mode #speedo-widget { width: 116px; height: 116px; }
+    body.tablet-mode .fuel-vertical-widget { width: 26px; height: 102px; padding: 4px 3px; margin-bottom: 3px; }
     body.tablet-mode .dock-bar { max-width: calc(100vw - 340px); }
     body.tablet-mode .dock-btn { min-width: 40px; height: 42px; padding: 0 4px; }
 }
@@ -356,13 +439,15 @@ body.tablet-mode #speedo-widget {
         z-index: 15 !important;
     }
     #radar-widget .hud-glass {
-        padding: 2px 7px !important;
-        font-size: 9px !important;
+        padding: 2px 6px !important;
         gap: 4px !important;
     }
-    #radar-widget .hud-glass .w-16 {
-        width: 34px !important;
+    #radar-widget .cargo-bar-track {
+        width: 52px !important;
         height: 4px !important;
+    }
+    #radar-widget #cargo-pill > span:first-child {
+        font-size: 9px !important;
     }
     #minimap {
         width: 78px !important;
@@ -371,14 +456,37 @@ body.tablet-mode #speedo-widget {
     .radar-frame {
         padding: 2px !important;
     }
-    body.tablet-mode #speedo-widget,
-    #speedo-widget {
+    body.tablet-mode #speedo-cluster,
+    #speedo-cluster {
         position: fixed !important;
         right: max(10px, env(safe-area-inset-right)) !important;
         bottom: 70px !important;
+        gap: 5px !important;
+        z-index: 15 !important;
+    }
+    body.tablet-mode .fuel-vertical-widget,
+    .fuel-vertical-widget {
+        width: 22px !important;
+        height: 78px !important;
+        padding: 3px 2px !important;
+        border-radius: 10px !important;
+        margin-bottom: 2px !important;
+    }
+    .fuel-v-label {
+        font-size: 7px !important;
+    }
+    .fuel-vertical-track {
+        width: 7px !important;
+        margin: 2px 0 !important;
+    }
+    .fuel-v-icon {
+        font-size: 8.5px !important;
+        margin-top: 2px !important;
+    }
+    body.tablet-mode #speedo-widget,
+    #speedo-widget {
         width: 86px !important;
         height: 86px !important;
-        z-index: 15 !important;
     }
     #speedo-gear-pill {
         font-size: 8px !important;
@@ -424,6 +532,22 @@ body.tablet-mode #speedo-widget {
         overflow-y: auto;
         padding: 14px !important;
     }
+}
+
+.settings-tab-btn {
+    color: #94a3b8;
+    background: transparent;
+    transition: background-color 0.14s ease, color 0.14s ease;
+    cursor: pointer;
+}
+.settings-tab-btn:hover {
+    color: #f8fafc;
+    background: rgba(255, 255, 255, 0.06);
+}
+.settings-tab-btn.active {
+    color: #fef3c7;
+    background: rgba(245, 158, 11, 0.24);
+    box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.55);
 }
 
 @keyframes pulseAction {

@@ -869,6 +869,9 @@ let cockpitInteriorGroup = null;
 let cockpitWipers = [];
 let cockpitSwitchMats = {};
 let cockpitInteriorMats = [];
+let cockpitMirrorScreens = [];
+let cockpitMirrorOverlays = [];
+let cockpitMirrorOffMat = null;
 let dashBounceLight = null;
 let rearMirrorRT = null, rearMirrorCamera = null;
 let leftMirrorRT = null, leftMirrorCamera = null;
@@ -1016,10 +1019,10 @@ function buildCockpitInterior() {
         depth: 0.22, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.010, bevelSegments: 4
     });
     const clusterBrow = new THREE.Mesh(browGeo, trimMat);
-    clusterBrow.position.set(0.32, 0, 2.86);
+    clusterBrow.position.set(0.46, 0, 2.86);
     cockpitInteriorGroup.add(clusterBrow);
     const clusterBack = new THREE.Mesh(new THREE.BoxGeometry(0.53, 0.18, 0.10), darkTrimMat);
-    clusterBack.position.set(0.32, 2.01, 3.01);
+    clusterBack.position.set(0.46, 2.01, 3.01);
     cockpitInteriorGroup.add(clusterBack);
 
     // Subtle recessed passenger dash tray mat
@@ -1045,7 +1048,7 @@ function buildCockpitInterior() {
 
     // DASH PROPS: 2) Dash Suction Mount + Smartphone with live mini route screen!
     const phoneGrp = new THREE.Group();
-    phoneGrp.position.set(-0.04, 1.960, 2.86);
+    phoneGrp.position.set(0.08, 1.960, 2.86);
     phoneGrp.rotation.y = -0.18;
     const pBase = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.014, 12), gasketMat);
     phoneGrp.add(pBase);
@@ -1091,15 +1094,15 @@ function buildCockpitInterior() {
         }
         cockpitInteriorGroup.add(vg);
     };
-    addTurbineVent(0.90, 1.82, 2.775, 0.14, 0.054);
+    addTurbineVent(0.96, 1.82, 2.775, 0.14, 0.054);
     addTurbineVent(-0.96, 1.82, 2.775, -0.14, 0.054);
     addTurbineVent(-0.62, 1.89, 2.765, -0.12, 0.044);
 
     // =========================================================================
-    // 3. RECESSED HIGH-POLY ETS 2 INSTRUMENT CLUSTER (framed cleanly inside BIG wheel!)
+    // 3. RECESSED HIGH-POLY ETS 2 INSTRUMENT CLUSTER (left-shifted behind wheel!)
     // =========================================================================
     const clusterFrame = new THREE.Mesh(new THREE.BoxGeometry(0.478, 0.156, 0.018), pianoBlackMat);
-    clusterFrame.position.set(0.32, 2.028, 2.944);
+    clusterFrame.position.set(0.46, 2.028, 2.944);
     clusterFrame.rotation.x = -0.07;
     cockpitInteriorGroup.add(clusterFrame);
 
@@ -1107,7 +1110,7 @@ function buildCockpitInterior() {
         new THREE.PlaneGeometry(0.456, 0.138),
         new THREE.MeshBasicMaterial({ map: Tex.dashTex })
     );
-    clusterScreen.position.set(0.32, 2.028, 2.928);
+    clusterScreen.position.set(0.46, 2.028, 2.928);
     clusterScreen.rotation.y = Math.PI;
     clusterScreen.rotation.x = -0.07;
     cockpitInteriorGroup.add(clusterScreen);
@@ -1229,12 +1232,12 @@ function buildCockpitInterior() {
     //    Bold real-world 43cm diameter, thick sculpted rim, 4 tapered spokes + button pods!
     // =========================================================================
     const colBoot = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.094, 0.34, 28), gasketMat);
-    colBoot.position.set(0.32, 1.90, 2.78);
+    colBoot.position.set(0.46, 1.90, 2.78);
     colBoot.rotation.x = -1.03;
     cockpitInteriorGroup.add(colBoot);
 
     const colShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.070, 0.16, 28), darkTrimMat);
-    colShroud.position.set(0.32, 1.965, 2.665);
+    colShroud.position.set(0.46, 1.965, 2.665);
     colShroud.rotation.x = -1.03;
     cockpitInteriorGroup.add(colShroud);
 
@@ -1242,17 +1245,17 @@ function buildCockpitInterior() {
     [-1, 1].forEach(dir => {
         const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.012, 0.21, 16), darkTrimMat);
         stalk.rotation.z = Math.PI / 2 - dir * 0.16;
-        stalk.position.set(0.32 + dir * 0.155, 2.005, 2.675);
+        stalk.position.set(0.46 + dir * 0.155, 2.005, 2.675);
         cockpitInteriorGroup.add(stalk);
         const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.012, 0.056, 16), trimMat);
         knob.rotation.z = Math.PI / 2 - dir * 0.16;
-        knob.position.set(0.32 + dir * 0.258, 2.022, 2.675);
+        knob.position.set(0.46 + dir * 0.258, 2.022, 2.675);
         cockpitInteriorGroup.add(knob);
     });
 
     const cockpitWheel = new THREE.Group();
     cockpitWheel.name = 'Steering_Wheel';
-    cockpitWheel.position.set(0.32, 2.025, 2.57);
+    cockpitWheel.position.set(0.46, 2.025, 2.57);
     cockpitWheel.rotation.x = 0.54; // ~31° authentic heavy truck steering rake
 
     // High-poly thick sculpted leather/polyurethane rim (34x88 segments!)
@@ -1346,6 +1349,23 @@ function buildCockpitInterior() {
     glassPane.rotation.x = 0.08;
     cockpitInteriorGroup.add(glassPane);
 
+    // Dynamic Rain / Snow Windshield Layer (strictly inside visible glass opening, behind wipers & dash!)
+    if (Tex.wsWeatherTex) {
+        const wsWeatherMat = new THREE.MeshBasicMaterial({
+            map: Tex.wsWeatherTex,
+            transparent: true,
+            depthWrite: false,
+            opacity: 0.90
+        });
+        windshieldWeatherMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.34, 1.18), wsWeatherMat);
+        windshieldWeatherMesh.position.set(0, 2.58, 3.130);
+        windshieldWeatherMesh.rotation.y = Math.PI;
+        windshieldWeatherMesh.rotation.x = 0.08;
+        windshieldWeatherMesh.renderOrder = 1;
+        windshieldWeatherMesh.visible = (state.weather > 0);
+        cockpitInteriorGroup.add(windshieldWeatherMesh);
+    }
+
     [-1, 1].forEach(dir => {
         const gSide = new THREE.Mesh(new THREE.BoxGeometry(0.028, 1.24, 0.04), gasketMat);
         gSide.position.set(dir * 1.18, 2.56, 3.12);
@@ -1405,63 +1425,79 @@ function buildCockpitInterior() {
         cockpitInteriorGroup.add(visor);
     });
 
-    // 2 REALISTIC HIGH-POLY DUAL-BAR PANTOGRAPH COMMERCIAL TRUCK WIPERS
-    // Heavy pivot boot + twin articulated steel bars + multi-claw pressure yoke + squeegee blade!
+    // 2 REALISTIC LONG-REACH DUAL-BAR PANTOGRAPH COMMERCIAL TRUCK WIPERS
+    // Pivots tucked neatly along the lower cowl gasket; clean wide overlapping arcs stay inside A-pillars!
     cockpitWipers = [];
-    const wiperMetal = new THREE.MeshMatcapMaterial({ matcap: satinCap, color: 0x262c36 });
-    [-0.58, 0.34].forEach((wx, idx) => {
+    const wiperMetal = new THREE.MeshMatcapMaterial({ matcap: satinCap, color: 0x222831 });
+    const wiperConfigs = [
+        // Passenger (-X) long tandem wiper
+        { wx: -0.82, armLen: 0.50, bladeLen: 0.68, rMin: 0.16, rMax: 0.84, sweepMax: 1.38 },
+        // Driver (+X) extra-long wide-sweep wiper
+        { wx:  0.14, armLen: 0.54, bladeLen: 0.72, rMin: 0.16, rMax: 0.88, sweepMax: 1.62 }
+    ];
+    wiperConfigs.forEach((cfg, idx) => {
+        const carrier = new THREE.Group();
+        carrier.position.set(cfg.wx, 1.98, 3.135);
+        carrier.rotation.x = -0.08; // Matches windshield slope!
+
         const piv = new THREE.Group();
-        piv.position.set(wx, 1.965, 3.135);
-        piv.userData.baseZ = -0.02;
+        piv.userData = {
+            baseZ: 0.02,
+            sweepMax: cfg.sweepMax,
+            pivotX: cfg.wx,
+            pivotY: 1.98,
+            rMin: cfg.rMin,
+            rMax: cfg.rMax,
+            phaseOff: idx * 0.06
+        };
+        piv.rotation.z = piv.userData.baseZ;
 
         // Cowl mounting cap & hex nut
-        const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.030, 0.030, 16), gasketMat);
+        const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.032, 0.032, 16), gasketMat);
         boot.rotation.x = Math.PI / 2;
         piv.add(boot);
-        const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.036, 6), brushedAluMat);
+        const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.038, 6), brushedAluMat);
         nut.rotation.x = Math.PI / 2;
         piv.add(nut);
 
-        // Twin parallel pantograph wiper arm bars (heavy-duty truck linkage!)
-        const bar1 = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.011, 0.012), wiperMetal);
-        bar1.position.set(0.24, 0.020, -0.008);
-        bar1.rotation.z = 0.07;
+        // Twin parallel long pantograph wiper arm bars (heavy-duty truck linkage!)
+        const bar1 = new THREE.Mesh(new THREE.BoxGeometry(cfg.armLen, 0.012, 0.012), wiperMetal);
+        bar1.position.set(cfg.armLen * 0.5, 0.014, -0.008);
         piv.add(bar1);
-        const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.008, 0.010), wiperMetal);
-        bar2.position.set(0.23, 0.036, -0.008);
-        bar2.rotation.z = 0.07;
+        const bar2 = new THREE.Mesh(new THREE.BoxGeometry(cfg.armLen - 0.03, 0.009, 0.010), wiperMetal);
+        bar2.position.set((cfg.armLen - 0.03) * 0.5, 0.031, -0.008);
         piv.add(bar2);
         // Tension spring sleeve near base
-        const spring = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.10, 10), gunmetalMat);
-        spring.rotation.z = Math.PI / 2 - 0.07;
-        spring.position.set(0.075, 0.024, -0.006);
+        const spring = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.12, 10), gunmetalMat);
+        spring.rotation.z = Math.PI / 2;
+        spring.position.set(0.09, 0.020, -0.006);
         piv.add(spring);
 
-        // Curved articulated bridge yoke & 4 secondary claw arms gripping the blade!
+        // Long articulated bridge yoke & 6 pressure claws gripping the extended rubber squeegee!
+        const bladeCenter = (cfg.rMin + cfg.rMax) * 0.5;
         const bladeGrp = new THREE.Group();
-        bladeGrp.position.set(0.46, 0.056, -0.012);
-        bladeGrp.rotation.z = -0.04;
-        const mainYoke = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.012, 0.013), wiperMetal);
+        bladeGrp.position.set(bladeCenter, 0.018, -0.010);
+        const mainYoke = new THREE.Mesh(new THREE.BoxGeometry(cfg.bladeLen * 0.62, 0.013, 0.013), wiperMetal);
         mainYoke.position.set(0, 0.014, 0);
         bladeGrp.add(mainYoke);
-        [-0.14, 0.14].forEach(ox => {
-            const subYoke = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.009, 0.011), wiperMetal);
+        [-cfg.bladeLen * 0.25, cfg.bladeLen * 0.25].forEach(ox => {
+            const subYoke = new THREE.Mesh(new THREE.BoxGeometry(cfg.bladeLen * 0.34, 0.009, 0.011), wiperMetal);
             subYoke.position.set(ox, 0.006, 0);
             bladeGrp.add(subYoke);
-            [-0.08, 0.08].forEach(cx => {
+            [-cfg.bladeLen * 0.14, 0, cfg.bladeLen * 0.14].forEach(cx => {
                 const claw = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.014, 0.014), wiperMetal);
                 claw.position.set(ox + cx, -0.001, 0);
                 bladeGrp.add(claw);
             });
         });
-        // Tapered black rubber squeegee blade
-        const rubber = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.011, 0.008), gasketMat);
-        rubber.position.set(0, -0.006, 0.003);
+        // Extended tapered black rubber squeegee blade
+        const rubber = new THREE.Mesh(new THREE.BoxGeometry(cfg.bladeLen, 0.012, 0.009), gasketMat);
+        rubber.position.set(0, -0.007, 0.004);
         bladeGrp.add(rubber);
 
         piv.add(bladeGrp);
-        piv.userData.phaseOff = idx * 0.08;
-        cockpitInteriorGroup.add(piv);
+        carrier.add(piv);
+        cockpitInteriorGroup.add(carrier);
         cockpitWipers.push(piv);
     });
 
@@ -1470,6 +1506,10 @@ function buildCockpitInterior() {
     //    + EXTERIOR TWIN-ARM LIVE SIDE MIRRORS (OUTSIDE A-PILLARS!)
     // =========================================================================
     try {
+        cockpitMirrorScreens = [];
+        cockpitMirrorOverlays = [];
+        cockpitMirrorOffMat = new THREE.MeshMatcapMaterial({ matcap: metalCap, color: 0x161c24 });
+
         rearMirrorRT = new THREE.WebGLRenderTarget(320, 160);
         rearMirrorCamera = new THREE.PerspectiveCamera(58, 2.0, 0.5, 220);
 
@@ -1484,14 +1524,17 @@ function buildCockpitInterior() {
         monGrp.add(monBody);
         const monHood = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.014, 0.075), gasketMat);
         monHood.position.set(0, 0.095, -0.024); monGrp.add(monHood);
-        // Live rear camera feed
+        // Live rear camera feed (starts powered off when state.mirrorsEnabled === false)
+        const monLiveMat = new THREE.MeshBasicMaterial({ map: rearMirrorRT.texture });
         const monScreen = new THREE.Mesh(
             new THREE.PlaneGeometry(0.328, 0.148),
-            new THREE.MeshBasicMaterial({ map: rearMirrorRT.texture })
+            state.mirrorsEnabled ? monLiveMat : cockpitMirrorOffMat
         );
+        monScreen.userData.liveMat = monLiveMat;
         monScreen.position.set(0, 0.008, -0.021);
         monScreen.rotation.y = Math.PI;
         monGrp.add(monScreen);
+        cockpitMirrorScreens.push(monScreen);
         // Subtle "ARKA KAMERA • CANLI" header strip
         if (Tex.backupOverlay) {
             const ov = new THREE.Mesh(
@@ -1500,11 +1543,16 @@ function buildCockpitInterior() {
             );
             ov.position.set(0, 0.067, -0.023);
             ov.rotation.y = Math.PI;
+            ov.visible = !!state.mirrorsEnabled;
             monGrp.add(ov);
+            cockpitMirrorOverlays.push(ov);
         }
         // Tiny green power LED + bottom micro buttons
         const pwrLed = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 8, 8), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
-        pwrLed.position.set(-0.148, -0.078, -0.022); monGrp.add(pwrLed);
+        pwrLed.position.set(-0.148, -0.078, -0.022);
+        pwrLed.visible = !!state.mirrorsEnabled;
+        monGrp.add(pwrLed);
+        cockpitMirrorOverlays.push(pwrLed);
         [-0.04, 0, 0.04].forEach(bx => {
             const btn = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.008, 0.006), brushedAluMat);
             btn.position.set(bx, -0.078, -0.021); monGrp.add(btn);
@@ -1538,13 +1586,16 @@ function buildCockpitInterior() {
             mGrp.rotation.y = dir * 0.22;
             const mBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.30, 0.048), gasketMat);
             mGrp.add(mBody);
+            const mLiveMat = new THREE.MeshBasicMaterial({ map: rt.texture });
             const mGlass = new THREE.Mesh(
                 new THREE.PlaneGeometry(0.158, 0.276),
-                new THREE.MeshBasicMaterial({ map: rt.texture })
+                state.mirrorsEnabled ? mLiveMat : cockpitMirrorOffMat
             );
+            mGlass.userData.liveMat = mLiveMat;
             mGlass.position.z = -0.026;
             mGlass.rotation.y = Math.PI;
             mGrp.add(mGlass);
+            cockpitMirrorScreens.push(mGlass);
             cockpitInteriorGroup.add(mGrp);
 
             // Lower blind-spot wide-angle mirror housing
@@ -1553,13 +1604,16 @@ function buildCockpitInterior() {
             wGrp.rotation.y = dir * 0.22;
             const wBody = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.115, 0.044), gasketMat);
             wGrp.add(wBody);
+            const wLiveMat = new THREE.MeshBasicMaterial({ map: rt.texture });
             const wGlass = new THREE.Mesh(
                 new THREE.PlaneGeometry(0.148, 0.094),
-                new THREE.MeshBasicMaterial({ map: rt.texture })
+                state.mirrorsEnabled ? wLiveMat : cockpitMirrorOffMat
             );
+            wGlass.userData.liveMat = wLiveMat;
             wGlass.position.z = -0.024;
             wGlass.rotation.y = Math.PI;
             wGrp.add(wGlass);
+            cockpitMirrorScreens.push(wGlass);
             cockpitInteriorGroup.add(wGrp);
         });
     } catch (e) {

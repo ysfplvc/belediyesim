@@ -1196,7 +1196,8 @@ function buildFuelStation(bx, bz) {
 
 function buildFuelAttendant(bx, bz) {
     const homePos = new THREE.Vector3(bx - 5.1, 0.26, bz - 2.0);
-    const pumpAnchor = new THREE.Vector3(bx - 6.1, 1.42, bz - 2.0);
+    const pumpAnchor = new THREE.Vector3(bx - 6.18, 1.72, bz - 2.0);
+    const holsterPos = new THREE.Vector3(bx - 6.18, 1.28, bz - 1.65);
     const grp = new THREE.Group();
     grp.position.copy(homePos);
 
@@ -1207,6 +1208,13 @@ function buildFuelAttendant(bx, bz) {
     const bootMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.75 });
     const capMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.65 });
     const metalMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 });
+    const hoseMat = new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.68, metalness: 0.12 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.85, roughness: 0.28 });
+
+    // Pump holster bracket so parked nozzle & hose hang visibly on the pump when idle!
+    const holster = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.22, 0.12), metalMat);
+    holster.position.copy(holsterPos);
+    scene.add(holster);
 
     const pelvis = new THREE.Group();
     pelvis.position.set(0, 0.92, 0);
@@ -1255,29 +1263,47 @@ function buildFuelAttendant(bx, bz) {
     const armL = makeArm(0.24);
     const armR = makeArm(-0.24);
 
-    // 3D Diesel Fuel Nozzle held in right hand when fueling!
+    // 3D Diesel Fuel Nozzle (always exists: hangs on pump holster when idle, held by attendant when fueling!)
     const nozzleGrp = new THREE.Group();
-    const nHandle = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.13, 0.06), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.45 }));
+    const nHandle = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.15, 0.075), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.42 }));
     nozzleGrp.add(nHandle);
-    const nSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.22, 12), metalMat);
-    nSpout.rotation.x = Math.PI / 2; nSpout.position.set(0, 0.04, 0.12); nozzleGrp.add(nSpout);
+    const nCoupling = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.05, 10), brassMat);
+    nCoupling.position.set(0, -0.095, 0); nozzleGrp.add(nCoupling);
+    const nSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.26, 12), metalMat);
+    nSpout.rotation.x = Math.PI / 2; nSpout.position.set(0, 0.045, 0.14); nozzleGrp.add(nSpout);
     nozzleGrp.position.set(0, -0.28, 0.06);
     nozzleGrp.visible = false;
     armR.el.add(nozzleGrp);
 
-    // Dynamic flexible black fuel hose connecting pump to attendant nozzle!
-    const hosePts = [];
-    for (let i = 0; i <= 12; i++) hosePts.push(pumpAnchor.clone());
-    const hoseGeo = new THREE.BufferGeometry().setFromPoints(hosePts);
-    const hoseLine = new THREE.Line(hoseGeo, new THREE.LineBasicMaterial({ color: 0x0f172a, linewidth: 3 }));
-    hoseLine.visible = false;
-    hoseLine.frustumCulled = false;
-    scene.add(hoseLine);
+    // Parked nozzle mesh hanging visibly on pump holster when idle/waving
+    const parkedNozzle = nozzleGrp.clone(true);
+    parkedNozzle.visible = true;
+    parkedNozzle.position.copy(holsterPos);
+    parkedNozzle.rotation.set(0.35, Math.PI / 2, 0);
+    scene.add(parkedNozzle);
+
+    // True 3D thick flexible rubber fuel hose (16 articulated cylindrical segments -> NEVER vanishes on WebGL/mobile!)
+    const segCount = 16;
+    const hoseGroup = new THREE.Group();
+    hoseGroup.name = 'Fuel_Hose_3D';
+    const segGeo = new THREE.CylinderGeometry(0.024, 0.024, 1.0, 10);
+    const hoseSegments = [];
+    for (let i = 0; i < segCount; i++) {
+        const seg = new THREE.Mesh(segGeo, hoseMat);
+        seg.castShadow = true;
+        seg.frustumCulled = false;
+        hoseGroup.add(seg);
+        hoseSegments.push(seg);
+    }
+    scene.add(hoseGroup);
 
     scene.add(grp);
     fuelAttendant = {
-        group: grp, pelvis, torso, head, armL, armR, legL, legR, nozzleGrp, hoseLine,
-        homePos, pumpAnchor, phase: 'idle', timer: 0, walkPhase: 0, targetPos: homePos.clone()
+        group: grp, pelvis, torso, head, armL, armR, legL, legR,
+        nozzleGrp, parkedNozzle, hoseGroup, hoseSegments,
+        homePos, pumpAnchor, holsterPos,
+        phase: 'idle', timer: 0, walkPhase: 0,
+        targetPos: homePos.clone(), tankPos: holsterPos.clone()
     };
 }
 
@@ -1286,57 +1312,55 @@ function buildSnowWorld(roadCoords, blockCenters) {
     snowWorldGroup.name = 'Snow_World_Layer';
     snowWorldGroup.visible = false;
 
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xeef5fc, roughness: 0.92, metalness: 0.0 });
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xe6edf4, roughness: 0.92, metalness: 0.0 });
     const snowRoadMat = new THREE.MeshStandardMaterial({
-        map: Tex.snowRoad, transparent: true, opacity: 0.88, roughness: 0.85,
+        map: Tex.snowRoad, transparent: true, opacity: 0.78, roughness: 0.72,
+        depthWrite: false,
         polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4
     });
 
-    // 1. Patchy snowy road overlay with darker tire tracks down lane centers!
+    // 1. Winter asphalt overlay: granular snow shoulders + center ridge, clear readable driving lanes!
     const nsGeo = new THREE.PlaneGeometry(12.0, 204);
     nsGeo.rotateX(-Math.PI / 2);
     const ewGeo = new THREE.PlaneGeometry(12.0, 204);
     ewGeo.rotateX(-Math.PI / 2); ewGeo.rotateY(Math.PI / 2);
     roadCoords.forEach(c => {
         const ns = new THREE.Mesh(nsGeo, snowRoadMat);
-        ns.position.set(c, 0.046, 0); ns.receiveShadow = true; snowWorldGroup.add(ns);
+        ns.position.set(c, 0.045, 0); ns.receiveShadow = true; snowWorldGroup.add(ns);
         const ew = new THREE.Mesh(ewGeo, snowRoadMat);
-        ew.position.set(0, 0.048, c); ew.receiveShadow = true; snowWorldGroup.add(ew);
+        ew.position.set(0, 0.047, c); ew.receiveShadow = true; snowWorldGroup.add(ew);
     });
 
-    // 2. Crisp white snow blankets on ALL 16 city block sidewalks & park lawns
-    const slabSnowGeo = new THREE.BoxGeometry(36.0, 0.05, 36.0);
+    // 2. Crisp winter snow blankets on city block sidewalks & park lawns
+    const slabSnowGeo = new THREE.BoxGeometry(36.0, 0.04, 36.0);
     blockCenters.forEach((bx, bi) => {
         blockCenters.forEach((bz, bj) => {
             if ((bi === 1 && bj === 3) || (bi === 2 && bj === 0)) return; // keep fuel/depot aprons semi-clear
             const ss = new THREE.Mesh(slabSnowGeo, snowMat);
-            ss.position.set(bx, 0.258, bz); ss.receiveShadow = true; snowWorldGroup.add(ss);
+            ss.position.set(bx, 0.256, bz); ss.receiveShadow = true; snowWorldGroup.add(ss);
         });
     });
 
-    // 3. Sculpted snow banks / mounds lining BOTH sides of roads (ready for future Snow Plow vehicle!)
+    // 3. Continuous low plowed snow ridges hugging the SIDEWALK CURB LINE (NOT floating pancakes in the road!)
     const bankTransforms = [];
-    const nearInter = (v) => roadCoords.some(r => Math.abs(v - r) < 8.5);
+    const nearInter = (v) => roadCoords.some(r => Math.abs(v - r) < 8.6);
     roadCoords.forEach(rc => {
-        for (let p = -94; p <= 94; p += 5.2) {
+        for (let p = -94; p <= 94; p += 3.6) {
             if (nearInter(p)) continue;
             [-1, 1].forEach(side => {
-                bankTransforms.push({ x: rc + side * 5.25, z: p, s: 0.75 + Math.random() * 0.55, ry: Math.random() * Math.PI });
-                if (Math.random() < 0.65) {
-                    bankTransforms.push({ x: p, z: rc + side * 5.25, s: 0.70 + Math.random() * 0.55, ry: Math.random() * Math.PI });
-                }
+                bankTransforms.push({ x: rc + side * 6.08, z: p, s: 0.90 + Math.random() * 0.28, ry: Math.PI * 0.02 * (Math.random() - 0.5) });
+                bankTransforms.push({ x: p, z: rc + side * 6.08, s: 0.90 + Math.random() * 0.28, ry: Math.PI / 2 + Math.PI * 0.02 * (Math.random() - 0.5) });
             });
         }
     });
-    const bankGeo = new THREE.DodecahedronGeometry(0.85, 2);
-    bankGeo.scale(1.25, 0.42, 1.95);
+    const bankGeo = new THREE.BoxGeometry(0.95, 0.26, 4.1);
     snowBanksIM = new THREE.InstancedMesh(bankGeo, snowMat, bankTransforms.length);
     snowBanksIM.receiveShadow = true;
     const dObj = new THREE.Object3D();
     bankTransforms.forEach((bt, i) => {
-        dObj.position.set(bt.x, 0.14, bt.z);
+        dObj.position.set(bt.x, 0.24, bt.z);
         dObj.rotation.set(0, bt.ry, 0);
-        dObj.scale.set(bt.s, bt.s, bt.s);
+        dObj.scale.set(0.85, bt.s * 0.72, 1.0);
         dObj.updateMatrix();
         snowBanksIM.setMatrixAt(i, dObj.matrix);
     });

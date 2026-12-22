@@ -54,6 +54,8 @@ let landfillMoundMesh = null;
 let depotParkedGarbage = null, depotParkedSweeper = null;
 let rainSystem = null, snowSystem = null, groundMeshRef = null;
 let snowWorldGroup = null, snowBanksIM = null;
+let windshieldWeatherMesh = null;
+let tireTracksPool = null;
 let fuelAttendant = null;
 let sweeperWorldRoot = null, sweeperWorldSusp = null;
 let camTransition = { active: false, t: 0, dur: 0.90, fromPos: new THREE.Vector3(), fromLook: new THREE.Vector3() };
@@ -108,7 +110,9 @@ const state = {
     cameraHeightOffset: 0.18, // Airy ETS 2 high seat default (-0.20..+0.45)
     curbBumpEnabled: true,
     graphicsQuality: 'high',  // 'low' | 'medium' | 'high' | 'ultra'
-    showFps: false
+    showFps: false,
+    mirrorsEnabled: false,    // Mirrors OFF by default for max FPS (toggleable in Settings -> Görüntü)
+    desktopControlsVisible: false
 };
 
 const vehiclesState = {
@@ -136,6 +140,10 @@ const vehicle = {
     pitch: 0,
     joltRoll: 0,
     joltPitch: 0,
+    lateralSlip: 0,   // Sideways snow/ice drift velocity (m/s along truck right vector)
+    velX: 0,
+    velZ: 0,
+    lastTrackPos: new THREE.Vector3(9999, 0, 9999),
     maxFwdSpeed: 12.2, // ~44 km/h realistic heavy municipal truck
     maxRevSpeed: 4.2   // ~15 km/h
 };

@@ -1175,43 +1175,66 @@ function buildTextures() {
     Tex.phoneTex = new THREE.CanvasTexture(phC);
     Tex.phoneTex.encoding = THREE.sRGBEncoding;
 
-    // Soft radial snowflake sprite texture
+    // Crisp fine snowflake sprite texture (delicate crystal falloff, no fuzzy cotton ball halo)
     const snC = document.createElement('canvas');
     snC.width = 32; snC.height = 32;
     const snCtx = snC.getContext('2d');
-    const snG = snCtx.createRadialGradient(16, 16, 1, 16, 16, 14);
-    snG.addColorStop(0, 'rgba(255,255,255,0.95)');
-    snG.addColorStop(0.45, 'rgba(230,242,255,0.65)');
+    const snG = snCtx.createRadialGradient(16, 16, 0.5, 16, 16, 12);
+    snG.addColorStop(0, 'rgba(255,255,255,0.96)');
+    snG.addColorStop(0.32, 'rgba(235,244,252,0.72)');
+    snG.addColorStop(0.70, 'rgba(218,232,248,0.16)');
     snG.addColorStop(1, 'rgba(255,255,255,0)');
     snCtx.fillStyle = snG; snCtx.fillRect(0, 0, 32, 32);
     Tex.snowFlake = new THREE.CanvasTexture(snC);
 
-    // Patchy snowy road overlay texture (thick white shoulders + realistic dark tire tracks down lane centers!)
+    // Realistic winter road overlay texture:
+    // CLEAR wet salted asphalt in the middle + granular snow drifts hugging shoulders & faint center ridge!
     const srC = document.createElement('canvas');
     srC.width = 512; srC.height = 512;
     const sr = srC.getContext('2d');
-    sr.fillStyle = 'rgba(232,240,248,0.88)';
+    sr.clearRect(0, 0, 512, 512);
+    // Light frosted dusting across lanes (keeps underlying asphalt cracks & lane lines clearly readable!)
+    sr.fillStyle = 'rgba(214,224,234,0.22)';
     sr.fillRect(0, 0, 512, 512);
-    // Darker slushy wheel-track ruts in both lanes so driving stays super readable!
-    [118, 178, 334, 394].forEach(tx => {
-        const tg = sr.createLinearGradient(tx - 32, 0, tx + 32, 0);
-        tg.addColorStop(0.0, 'rgba(95,112,130,0.0)');
-        tg.addColorStop(0.5, 'rgba(72,88,106,0.78)');
-        tg.addColorStop(1.0, 'rgba(95,112,130,0.0)');
-        sr.fillStyle = tg;
-        sr.fillRect(tx - 32, 0, 64, 512);
-    });
-    // Crisp bright center & shoulder snow drifts
-    for (let i = 0; i < 4200; i++) {
+    // Thick granular wind-drifted snow shoulders along left & right curb edges
+    const leftEdge = sr.createLinearGradient(0, 0, 128, 0);
+    leftEdge.addColorStop(0.0, 'rgba(232,240,248,0.94)');
+    leftEdge.addColorStop(0.50, 'rgba(224,234,244,0.78)');
+    leftEdge.addColorStop(0.82, 'rgba(216,228,240,0.28)');
+    leftEdge.addColorStop(1.0, 'rgba(216,228,240,0.0)');
+    sr.fillStyle = leftEdge; sr.fillRect(0, 0, 128, 512);
+    const rightEdge = sr.createLinearGradient(512, 0, 384, 0);
+    rightEdge.addColorStop(0.0, 'rgba(232,240,248,0.94)');
+    rightEdge.addColorStop(0.50, 'rgba(224,234,244,0.78)');
+    rightEdge.addColorStop(0.82, 'rgba(216,228,240,0.28)');
+    rightEdge.addColorStop(1.0, 'rgba(216,228,240,0.0)');
+    sr.fillStyle = rightEdge; sr.fillRect(384, 0, 128, 512);
+    // Subtle slushy narrow ridge down the centerline (between opposite traffic lanes)
+    const midRidge = sr.createLinearGradient(224, 0, 288, 0);
+    midRidge.addColorStop(0.0, 'rgba(220,230,240,0.0)');
+    midRidge.addColorStop(0.5, 'rgba(222,232,242,0.52)');
+    midRidge.addColorStop(1.0, 'rgba(220,230,240,0.0)');
+    sr.fillStyle = midRidge; sr.fillRect(224, 0, 64, 512);
+    // Organic patchy snow crystals & wet dark slush speckle (breaks up any flat stripe!)
+    for (let i = 0; i < 6500; i++) {
         const sx = Math.random() * 512;
         const sy = Math.random() * 512;
-        const isEdge = sx < 78 || sx > 434 || Math.abs(sx - 256) < 34;
-        sr.fillStyle = isEdge ? 'rgba(255,255,255,0.42)' : 'rgba(220,234,248,0.16)';
-        sr.fillRect(sx, sy, 3 + Math.random() * 6, 3 + Math.random() * 10);
+        const edgeDist = Math.min(sx, 512 - sx);
+        if (edgeDist < 115) {
+            sr.fillStyle = Math.random() < 0.72 ? 'rgba(244,248,252,0.34)' : 'rgba(128,142,158,0.22)';
+            sr.fillRect(sx, sy, 2 + Math.random() * 6, 3 + Math.random() * 8);
+        } else if (Math.abs(sx - 256) < 38) {
+            sr.fillStyle = 'rgba(235,242,248,0.22)';
+            sr.fillRect(sx, sy, 2 + Math.random() * 5, 3 + Math.random() * 9);
+        } else if (Math.random() < 0.35) {
+            sr.fillStyle = Math.random() < 0.5 ? 'rgba(228,236,244,0.18)' : 'rgba(28,36,46,0.14)';
+            sr.fillRect(sx, sy, 2 + Math.random() * 4, 2 + Math.random() * 6);
+        }
     }
     Tex.snowRoad = new THREE.CanvasTexture(srC);
     Tex.snowRoad.wrapS = Tex.snowRoad.wrapT = THREE.RepeatWrapping;
     Tex.snowRoad.repeat.set(1, 14);
+    Tex.snowRoad.anisotropy = 4;
     Tex.snowRoad.encoding = THREE.sRGBEncoding;
 
     // Allison-style heavy truck push-button gear keypad texture (R / N / D / MODE)
@@ -1367,4 +1390,279 @@ function buildTextures() {
         Tex.facades.push(ft);
         Tex.facadesNight.push(new THREE.CanvasTexture(nc));
     });
+
+    // 14. Snow Tire Track Rut Texture (128x128 crisp dark wet-asphalt rut + subtle compacted snow edges)
+    const ttC = document.createElement('canvas');
+    ttC.width = 128; ttC.height = 128;
+    const tt = ttC.getContext('2d');
+    tt.clearRect(0, 0, 128, 128);
+    // Subtle raised white snow displacement ridges along outer sides of tire groove
+    const sEdgeL = tt.createLinearGradient(0, 0, 22, 0);
+    sEdgeL.addColorStop(0.0, 'rgba(225,235,245,0.0)');
+    sEdgeL.addColorStop(0.55, 'rgba(220,232,244,0.34)');
+    sEdgeL.addColorStop(1.0, 'rgba(220,232,244,0.0)');
+    tt.fillStyle = sEdgeL; tt.fillRect(0, 0, 22, 128);
+    const sEdgeR = tt.createLinearGradient(128, 0, 106, 0);
+    sEdgeR.addColorStop(0.0, 'rgba(225,235,245,0.0)');
+    sEdgeR.addColorStop(0.55, 'rgba(220,232,244,0.34)');
+    sEdgeR.addColorStop(1.0, 'rgba(220,232,244,0.0)');
+    tt.fillStyle = sEdgeR; tt.fillRect(106, 0, 22, 128);
+    // Dark wet-asphalt compressed rut in the center
+    const ttGrad = tt.createLinearGradient(14, 0, 114, 0);
+    ttGrad.addColorStop(0.0, 'rgba(22, 28, 36, 0)');
+    ttGrad.addColorStop(0.14, 'rgba(24, 30, 38, 0.78)');
+    ttGrad.addColorStop(0.50, 'rgba(18, 22, 29, 0.88)');
+    ttGrad.addColorStop(0.86, 'rgba(24, 30, 38, 0.78)');
+    ttGrad.addColorStop(1.0, 'rgba(22, 28, 36, 0)');
+    tt.fillStyle = ttGrad;
+    tt.fillRect(14, 0, 100, 128);
+    // Subtle dark rubber tread grooves (continuous feel without dotted stripes!)
+    tt.fillStyle = 'rgba(10, 14, 20, 0.55)';
+    [34, 52, 72, 90].forEach(gx => tt.fillRect(gx, 0, 5, 128));
+    // Soft feathered top/bottom end fade so consecutive quads merge into a seamless ribbon
+    tt.globalCompositeOperation = 'destination-in';
+    const ttV = tt.createLinearGradient(0, 0, 0, 128);
+    ttV.addColorStop(0.0, 'rgba(0,0,0,0.0)');
+    ttV.addColorStop(0.12, 'rgba(0,0,0,1.0)');
+    ttV.addColorStop(0.88, 'rgba(0,0,0,1.0)');
+    ttV.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+    tt.fillStyle = ttV;
+    tt.fillRect(0, 0, 128, 128);
+    tt.globalCompositeOperation = 'source-over';
+    Tex.tireTrack = new THREE.CanvasTexture(ttC);
+    Tex.tireTrack.anisotropy = 4;
+
+    // 15. Dynamic Windshield Rain & Snow Accumulation Canvas (crystal-clear glass + subtle real droplets!)
+    makeWindshieldWeatherCanvas();
+}
+
+// =========================================================================
+// DYNAMIC WINDSHIELD RAIN / SNOW (CRYSTAL-CLEAR GLASS, ZERO OPAQUE WHITE WALL!)
+// =========================================================================
+const WS_W = 1024, WS_H = 512;
+const _wsState = {
+    lastMode: -1,
+    dirty: false,
+    prevAngles: [],
+    fadeTimer: 0,
+    streaks: []
+};
+
+function makeWindshieldWeatherCanvas() {
+    const c = document.createElement('canvas');
+    c.width = WS_W;
+    c.height = WS_H;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, WS_W, WS_H);
+    Tex.wsWeatherCanvas = c;
+    Tex.wsWeatherCtx = ctx;
+    Tex.wsWeatherTex = new THREE.CanvasTexture(c);
+    Tex.wsWeatherTex.minFilter = THREE.LinearFilter;
+    Tex.wsWeatherTex.magFilter = THREE.LinearFilter;
+    Tex.wsWeatherTex.needsUpdate = true;
+}
+
+function clearWindshieldWeather() {
+    if (!Tex.wsWeatherCtx || !Tex.wsWeatherTex) return;
+    Tex.wsWeatherCtx.clearRect(0, 0, WS_W, WS_H);
+    Tex.wsWeatherTex.needsUpdate = true;
+    _wsState.dirty = false;
+    _wsState.streaks.length = 0;
+    _wsState.prevAngles.length = 0;
+}
+
+// Subtle translucent corner frost vignette drawn ONLY along outer glass edges (NEVER covers center road!)
+function _drawEdgeFrost(ctx, alphaScale = 1.0) {
+    const gL = ctx.createLinearGradient(0, 0, 115, 0);
+    gL.addColorStop(0.0, `rgba(220,235,248,${(0.28 * alphaScale).toFixed(3)})`);
+    gL.addColorStop(1.0, 'rgba(220,235,248,0)');
+    ctx.fillStyle = gL; ctx.fillRect(0, 0, 115, WS_H);
+
+    const gR = ctx.createLinearGradient(WS_W, 0, WS_W - 115, 0);
+    gR.addColorStop(0.0, `rgba(220,235,248,${(0.28 * alphaScale).toFixed(3)})`);
+    gR.addColorStop(1.0, 'rgba(220,235,248,0)');
+    ctx.fillStyle = gR; ctx.fillRect(WS_W - 115, 0, 115, WS_H);
+
+    const gT = ctx.createLinearGradient(0, 0, 0, 74);
+    gT.addColorStop(0.0, `rgba(220,235,248,${(0.26 * alphaScale).toFixed(3)})`);
+    gT.addColorStop(1.0, 'rgba(220,235,248,0)');
+    ctx.fillStyle = gT; ctx.fillRect(0, 0, WS_W, 74);
+}
+
+function seedWindshieldWeather(weatherMode) {
+    if (!Tex.wsWeatherCtx || !Tex.wsWeatherTex) return;
+    const ctx = Tex.wsWeatherCtx;
+    ctx.clearRect(0, 0, WS_W, WS_H);
+    _wsState.streaks.length = 0;
+    if (weatherMode === 1) {
+        // Light delicate micro-beads — crystal-clear sightline!
+        for (let i = 0; i < 240; i++) {
+            _drawRainDrop(ctx, Math.random() * WS_W, Math.random() * WS_H, 1.0 + Math.random() * 1.9);
+        }
+        _wsState.dirty = true;
+    } else if (weatherMode === 2) {
+        // Soft edge frost ONLY on outer corners + sparse tiny snow specks
+        _drawEdgeFrost(ctx, 0.9);
+        for (let i = 0; i < 200; i++) {
+            const x = Math.random() * WS_W;
+            const y = Math.random() * WS_H;
+            _drawSnowFlake(ctx, x, y, 0.9 + Math.random() * 2.1);
+        }
+        _wsState.dirty = true;
+    } else {
+        _wsState.dirty = false;
+    }
+    Tex.wsWeatherTex.needsUpdate = true;
+}
+
+function _drawRainDrop(ctx, x, y, r) {
+    // Realistic glass droplet: almost transparent interior + crisp sky glint + tiny lower refraction crescent
+    ctx.fillStyle = 'rgba(180, 210, 238, 0.14)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * 0.78, r * 1.25, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(25, 42, 60, 0.24)';
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.ellipse(x, y + r * 0.18, r * 0.74, r * 1.12, 0, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(245, 252, 255, 0.58)';
+    ctx.beginPath();
+    ctx.arc(x - r * 0.22, y - r * 0.42, Math.max(0.45, r * 0.28), 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function _drawSnowFlake(ctx, x, y, r) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0.0, 'rgba(248, 252, 255, 0.62)');
+    g.addColorStop(0.50, 'rgba(232, 242, 252, 0.24)');
+    g.addColorStop(1.0, 'rgba(220, 236, 250, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+// Convert cockpit windshield local point (wx, wy) to 1024x512 canvas pixels (matches glass y=1.99..3.17)
+function _wsToCanvasX(wx) { return (0.5 - wx / 2.40) * WS_W; }
+function _wsToCanvasY(wy) { return (1.0 - (wy - 1.99) / 1.18) * WS_H; }
+
+function updateWindshieldWeather(dt, weatherMode, wipers) {
+    if (!Tex.wsWeatherCtx || !Tex.wsWeatherTex) return;
+    const ctx = Tex.wsWeatherCtx;
+
+    if (weatherMode === 0) {
+        if (_wsState.dirty || _wsState.lastMode !== 0) {
+            clearWindshieldWeather();
+            _wsState.lastMode = 0;
+        }
+        return;
+    }
+
+    if (_wsState.lastMode !== weatherMode) {
+        _wsState.lastMode = weatherMode;
+        seedWindshieldWeather(weatherMode);
+        _wsState.prevAngles = (wipers || []).map(w => w.rotation.z);
+    }
+
+    const speedRatio = typeof vehicle !== 'undefined' ? Math.min(1, Math.abs(vehicle.speed || 0) / 12) : 0;
+
+    // 1. Steady gentle evaporation/runoff keeps opacity strictly bounded (NEVER turns opaque white!)
+    _wsState.fadeTimer += dt;
+    if (_wsState.fadeTimer > 0.09) {
+        _wsState.fadeTimer = 0;
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = weatherMode === 1 ? 'rgba(0,0,0,0.045)' : 'rgba(0,0,0,0.055)';
+        ctx.fillRect(0, 0, WS_W, WS_H);
+        ctx.restore();
+        if (weatherMode === 2) _drawEdgeFrost(ctx, 0.08);
+    }
+
+    // 2. Accumulate crisp delicate droplets / thin gravity rivulets OR subtle snow specks (NO full-canvas wash!)
+    if (weatherMode === 1) {
+        const dropCount = Math.max(2, Math.round((16 + speedRatio * 14) * dt * 60 * 0.25));
+        for (let i = 0; i < dropCount; i++) {
+            const x = Math.random() * WS_W;
+            const y = Math.random() * WS_H;
+            const r = 1.0 + Math.random() * 2.0;
+            _drawRainDrop(ctx, x, y, r);
+            if (_wsState.streaks.length < 28 && Math.random() < 0.09) {
+                _wsState.streaks.push({
+                    x, y,
+                    r: 0.9 + Math.random() * 1.1,
+                    vy: 58 + Math.random() * 88 + speedRatio * 35,
+                    vx: (Math.random() - 0.5) * 14
+                });
+            }
+        }
+        // Thin crystal water rivulets sliding down the glass
+        for (let i = _wsState.streaks.length - 1; i >= 0; i--) {
+            const st = _wsState.streaks[i];
+            const ox = st.x, oy = st.y;
+            st.x += (st.vx + (Math.random() - 0.5) * 10) * dt;
+            st.y += st.vy * dt;
+            ctx.strokeStyle = 'rgba(215, 236, 252, 0.22)';
+            ctx.lineWidth = st.r * 0.9;
+            ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(st.x, st.y); ctx.stroke();
+            _drawRainDrop(ctx, st.x, st.y, st.r * 1.2);
+            if (st.y > WS_H + 8 || st.x < -6 || st.x > WS_W + 6) _wsState.streaks.splice(i, 1);
+        }
+    } else if (weatherMode === 2) {
+        const flakeCount = Math.max(2, Math.round((14 + speedRatio * 10) * dt * 60 * 0.22));
+        for (let i = 0; i < flakeCount; i++) {
+            // Bias slightly toward outer edges so center road stays extra crisp!
+            const raw = Math.random();
+            const x = raw < 0.45 ? (Math.random() < 0.5 ? Math.random() * 260 : WS_W - Math.random() * 260) : Math.random() * WS_W;
+            const y = Math.random() * WS_H;
+            _drawSnowFlake(ctx, x, y, 0.9 + Math.random() * 2.2);
+        }
+    }
+
+    // 3. Soft realistic wiping by the long pantograph wipers (destination-out along swept arc)
+    if (wipers && wipers.length > 0) {
+        for (let idx = 0; idx < wipers.length; idx++) {
+            const w = wipers[idx];
+            const currA = w.rotation.z;
+            const prevA = (_wsState.prevAngles[idx] !== undefined) ? _wsState.prevAngles[idx] : currA;
+            _wsState.prevAngles[idx] = currA;
+
+            const deltaA = Math.abs(currA - prevA);
+            if (deltaA < 0.0008) continue;
+
+            const px = (w.userData && w.userData.pivotX !== undefined) ? w.userData.pivotX : 0;
+            const py = (w.userData && w.userData.pivotY !== undefined) ? w.userData.pivotY : 1.98;
+            const rMin = (w.userData && w.userData.rMin !== undefined) ? w.userData.rMin : 0.16;
+            const rMax = (w.userData && w.userData.rMax !== undefined) ? w.userData.rMax : 0.86;
+
+            const a0 = Math.min(prevA, currA) - 0.025;
+            const a1 = Math.max(prevA, currA) + 0.025;
+            const steps = Math.max(3, Math.ceil(deltaA / 0.04));
+
+            ctx.save();
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.fillStyle = 'rgba(0,0,0,0.92)';
+            ctx.beginPath();
+            for (let s = 0; s <= steps; s++) {
+                const a = a0 + (a1 - a0) * (s / steps);
+                const cx = _wsToCanvasX(px + rMax * Math.cos(a));
+                const cy = _wsToCanvasY(py + rMax * Math.sin(a));
+                if (s === 0) ctx.moveTo(cx, cy);
+                else ctx.lineTo(cx, cy);
+            }
+            for (let s = steps; s >= 0; s--) {
+                const a = a0 + (a1 - a0) * (s / steps);
+                const cx = _wsToCanvasX(px + rMin * Math.cos(a));
+                const cy = _wsToCanvasY(py + rMin * Math.sin(a));
+                ctx.lineTo(cx, cy);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    _wsState.dirty = true;
+    Tex.wsWeatherTex.needsUpdate = true;
 }
