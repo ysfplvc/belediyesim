@@ -16,6 +16,33 @@ let _smoothCamScale = 1.0;
 let _wpVec = new THREE.Vector3();
 let _speedoTicksBuilt = false;
 let _compassBuilt = false;
+// Pre-allocated camera scratch vectors (zero per-frame allocations!)
+const _camFwd = new THREE.Vector3();
+const _camLeft = new THREE.Vector3();
+const _camTarget = new THREE.Vector3();
+const _camRawTarget = new THREE.Vector3();
+const _camLook = new THREE.Vector3();
+const _camOriginCheck = new THREE.Vector3();
+const _camTransLook = new THREE.Vector3();
+const _cockpitEye = new THREE.Vector3();
+const _cockpitLook = new THREE.Vector3();
+const _camSurfOut = { height: 0.032, surface: null };
+
+function _sampleCameraMinY(cx, cz) {
+    let groundH = 0.032;
+    if (typeof sampleSurfaceAndHeight === 'function') {
+        groundH = sampleSurfaceAndHeight(cx, cz, state.weather || 0, _camSurfOut).height;
+    }
+    if (state.weather === 2) {
+        groundH = Math.max(groundH, typeof sampleVisualSnowSurfaceY === 'function' ? sampleVisualSnowSurfaceY(cx, cz) : groundH + 0.07);
+    }
+    return groundH + 0.60;
+}
+
+function _syncFreeCamZoomUI(show) {
+    const el = document.getElementById('free-cam-zoom');
+    if (el) el.classList.toggle('hidden', !show);
+}
 
 function checkInteractions() {
     if (state.isAnimating) return;
@@ -323,7 +350,7 @@ function buildSpeedoTicks() {
 
 function updateSpeedometer(kmh, rpmNorm) {
     buildSpeedoTicks();
-    const maxDial = 55;
+    const maxDial = Math.max(55, Math.ceil(((state.maxSpeedKmh || 44) + 5) / 5) * 5);
     const frac = Math.max(0, Math.min(1, kmh / maxDial));
 
     const speedEl = document.getElementById('speed-display');
@@ -344,18 +371,24 @@ function updateSpeedometer(kmh, rpmNorm) {
 
     const gearPill = document.getElementById('speedo-gear-pill');
     if (gearPill) {
-        gearPill.textContent = vehicle.gear;
-        gearPill.className = vehicle.gear === 'D'
+        gearPill.textContent = vehicle.gearLabel || vehicle.gear;
+        gearPill.className = vehicle.gear !== 'R'
             ? 'px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/70 text-[10px] font-black mono text-emerald-300 leading-none'
             : 'px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/70 text-[10px] font-black mono text-amber-300 leading-none';
     }
 }
 
 function updateCamera(dt, elapsed = 0) {
-    const forward = new THREE.Vector3(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
-    const right = new THREE.Vector3(Math.cos(vehicle.heading), 0, -Math.sin(vehicle.heading));
-    const targetPos = new THREE.Vector3();
-    const lookAtPos = new THREE.Vector3();
+    const camVehPos = vehicle.renderPos || vehicle.pos;
+    const camVehHeading = (typeof vehicle.renderHeading === 'number') ? vehicle.renderHeading : vehicle.heading;
+    _camFwd.set(Math.sin(camVehHeading), 0, Math.cos(camVehHeading));
+    // Note: in this coordinate system (Math.cos(h), 0, -Math.sin(h)) points to driver's LEFT (+X local);
+    // curb-facing RIGHT (-X local) is therefore -_camLeft!
+    _camLeft.set(Math.cos(camVehHeading), 0, -Math.sin(camVehHeading));
+    const forward = _camFwd;
+    const right = _camLeft;
+    const targetPos = _camTarget;
+    const lookAtPos = _camLook;
     const speedFrac = Math.min(1, Math.abs(vehicle.speed) / 12.0);
 
     // Toggle external cab vs dedicated wide-angle cockpit interior cleanly on BOTH Blender & procedural vehicles
@@ -395,15 +428,16 @@ function updateCamera(dt, elapsed = 0) {
 
     if (state.isAnimating) {
         _wasAnimating = true;
+        _syncFreeCamZoomUI(false);
         setCockpitVisibility(false, 54);
         if (!actionCamPos) {
             const sideSign = state.animType === 'dump' ? -1 : 1;
             const dist = state.animType === 'dump' ? 14.5 : 10.6;
-            actionCamPos = vehicle.pos.clone()
+            actionCamPos = camVehPos.clone()
                 .addScaledVector(forward, -dist * 0.68)
                 .addScaledVector(right, sideSign * dist * 0.56)
                 .add(new THREE.Vector3(0, 4.1, 0));
-            actionCamLook = vehicle.pos.clone()
+            actionCamLook = camVehPos.clone()
                 .addScaledVector(forward, -2.5)
                 .add(new THREE.Vector3(0, 1.65, 0));
         }
@@ -418,6 +452,7 @@ function updateCamera(dt, elapsed = 0) {
     const modeChanged = (_lastCameraMode !== state.cameraMode) || _wasAnimating;
     _lastCameraMode = state.cameraMode;
     _wasAnimating = false;
+    _syncFreeCamZoomUI(state.cameraMode === 6);
 
     if (state.cameraMode === 3) {
         // Mode 3: ETS 2-Style Airy High-Seat Commercial Truck Cockpit (wide downward road view + Height Slider!)
@@ -432,47 +467,115 @@ function updateCamera(dt, elapsed = 0) {
             camera.near = 0.10;
             camera.updateProjectionMatrix();
         }
-        const eyeLocal = isShortMobile
-            ? new THREE.Vector3(0.28, 2.38 + seatH, 1.40)
-            : new THREE.Vector3(0.28, 2.42 + seatH, 1.42);
-        const lookLocal = isShortMobile
-            ? new THREE.Vector3(0.22, 1.00 - seatH * 0.85, 14.0)
-            : new THREE.Vector3(0.22, 1.06 - seatH * 0.90, 14.0);
+        const cabShakeY = vehicle.renderCabShakeY || 0;
+        const cabShakeRoll = vehicle.renderCabShakeRoll || 0;
+        _cockpitEye.set(0.28, (isShortMobile ? 2.38 : 2.42) + seatH + cabShakeY, isShortMobile ? 1.40 : 1.42);
+        _cockpitLook.set(0.22, (isShortMobile ? 1.00 - seatH * 0.85 : 1.06 - seatH * 0.90) + cabShakeY * 0.5, 14.0);
         const activeSusp = (state.activeVehicle === 'sweeper' && sweeperWorldSusp) ? sweeperWorldSusp : truckSuspensionGroup;
         const activeRoot = (state.activeVehicle === 'sweeper' && sweeperWorldRoot) ? sweeperWorldRoot : truckRoot;
         if (activeRoot && activeSusp) {
             activeRoot.updateMatrixWorld(true);
-            eyeLocal.applyMatrix4(activeSusp.matrixWorld);
-            lookLocal.applyMatrix4(activeSusp.matrixWorld);
+            _cockpitEye.applyMatrix4(activeSusp.matrixWorld);
+            _cockpitLook.applyMatrix4(activeSusp.matrixWorld);
         }
         if (typeof camTransition !== 'undefined' && camTransition.active) {
             camTransition.t += dt;
             const p = Math.min(1, camTransition.t / camTransition.dur);
             const ease = p * p * (3 - 2 * p);
-            camera.position.lerpVectors(camTransition.fromPos, eyeLocal, ease);
+            camera.position.lerpVectors(camTransition.fromPos, _cockpitEye, ease);
             camera.position.y += Math.sin(p * Math.PI) * 3.8;
             camera.up.set(0, 1, 0);
-            camera.lookAt(camTransition.fromLook.clone().lerp(lookLocal, ease));
+            _camTransLook.copy(camTransition.fromLook).lerp(_cockpitLook, ease);
+            camera.lookAt(_camTransLook);
             if (p >= 1) camTransition.active = false;
             return;
         }
-        camera.position.copy(eyeLocal);
+        camera.position.copy(_cockpitEye);
+        camera.up.set(Math.sin(cabShakeRoll), Math.cos(cabShakeRoll), 0);
+        camera.lookAt(_cockpitLook);
+        return;
+    }
+
+    // Mode 6: Serbest Kamera (360° Free Orbit + Clamped Pitch [8°..78°] + Smooth Zoom [5.5..30 m])
+    if (state.cameraMode === 6 && typeof freeCam !== 'undefined') {
+        const userFov = state.baseFov || 62;
+        setCockpitVisibility(false, userFov + 2);
+        if (modeChanged) {
+            camera.fov = userFov + 2;
+            camera.updateProjectionMatrix();
+            freeCam.targetYaw = camVehHeading + Math.PI - 0.52;
+            freeCam.currentYaw = freeCam.targetYaw;
+            freeCam.targetPitch = 0.36;
+            freeCam.currentPitch = 0.36;
+            freeCam.targetDistance = Math.max(freeCam.minDistance, Math.min(freeCam.maxDistance, freeCam.targetDistance || 12.5));
+            freeCam.currentDistance = freeCam.targetDistance;
+            freeCam.zoomHoldDir = 0;
+        }
+        // Continuous press-and-hold +/- zoom support
+        if (freeCam.zoomHoldDir !== 0) {
+            freeCam.targetDistance = Math.max(
+                freeCam.minDistance,
+                Math.min(freeCam.maxDistance, freeCam.targetDistance + freeCam.zoomHoldDir * 14.0 * dt)
+            );
+        }
+        freeCam.targetPitch = Math.max(freeCam.minPitch, Math.min(freeCam.maxPitch, freeCam.targetPitch));
+        freeCam.targetDistance = Math.max(freeCam.minDistance, Math.min(freeCam.maxDistance, freeCam.targetDistance));
+
+        const kRot = 1.0 - Math.exp(-dt * 12.0);
+        const kZoom = 1.0 - Math.exp(-dt * 10.0);
+        freeCam.currentYaw += (freeCam.targetYaw - freeCam.currentYaw) * kRot;
+        freeCam.currentPitch += (freeCam.targetPitch - freeCam.currentPitch) * kRot;
+        freeCam.currentDistance += (freeCam.targetDistance - freeCam.currentDistance) * kZoom;
+
+        const pivotX = camVehPos.x;
+        const pivotY = camVehPos.y + 1.85;
+        const pivotZ = camVehPos.z;
+        const cosP = Math.cos(freeCam.currentPitch);
+        const sinP = Math.sin(freeCam.currentPitch);
+        const dist = freeCam.currentDistance;
+        const cx = pivotX + Math.sin(freeCam.currentYaw) * cosP * dist;
+        const cz = pivotZ + Math.cos(freeCam.currentYaw) * cosP * dist;
+        const minY = _sampleCameraMinY(cx, cz);
+        const cy = Math.max(minY, pivotY + sinP * dist);
+
+        targetPos.set(cx, cy, cz);
+        lookAtPos.set(pivotX, pivotY, pivotZ);
+
+        if (typeof camTransition !== 'undefined' && camTransition.active) {
+            camTransition.t += dt;
+            const p = Math.min(1, camTransition.t / camTransition.dur);
+            const ease = p * p * (3 - 2 * p);
+            camera.position.lerpVectors(camTransition.fromPos, targetPos, ease);
+            camera.position.y += Math.sin(p * Math.PI) * 5.0;
+            camera.up.set(0, 1, 0);
+            _camTransLook.copy(camTransition.fromLook).lerp(lookAtPos, ease);
+            camera.lookAt(_camTransLook);
+            if (p >= 1) camTransition.active = false;
+            return;
+        }
+        camera.position.copy(targetPos);
         camera.up.set(0, 1, 0);
-        camera.lookAt(lookLocal);
+        camera.lookAt(lookAtPos);
         return;
     }
 
     // Exterior Camera Modes:
-    // 0: Dış (alçak sinematik) | 1: Geniş (uzak geniş açı) | 2: Yüksek (yukarıdan panoramik şehir bakışı)
+    // 0: Dış | 1: Geniş | 2: Yüksek | 4: Yan (curb-right) | 5: Arka Çapraz (3/4 rear-right)
     const userFov = state.baseFov || 62;
     const hOff = (typeof state.cameraHeightOffset === 'number') ? state.cameraHeightOffset * 2.4 : 0;
-    let backDist, camHeight, baseFov, lookAhead, lookY;
+    let backDist = 10.2, sideCurbOff = 0, camHeight = 3.35 + hOff, baseFov = userFov, lookAhead = 6.2, lookSide = 0, lookY = 2.05;
     if (state.cameraMode === 2) {
         backDist = 21.5; camHeight = 15.8 + hOff * 2.0; baseFov = userFov + 4; lookAhead = 3.5; lookY = 1.0;
     } else if (state.cameraMode === 1) {
         backDist = 14.2; camHeight = 4.95 + hOff; baseFov = userFov + 8; lookAhead = 4.8; lookY = 1.9;
-    } else {
-        backDist = 10.2; camHeight = 3.35 + hOff; baseFov = userFov; lookAhead = 6.2; lookY = 2.05;
+    } else if (state.cameraMode === 4) {
+        // Yan Kamera: curb-facing right side (-_camLeft), slightly outward & angled forward/down for bin alignment
+        backDist = 1.85; sideCurbOff = 6.2; camHeight = 2.95 + hOff * 0.7; baseFov = userFov + 4;
+        lookAhead = 2.2; lookSide = 0.6; lookY = 1.45;
+    } else if (state.cameraMode === 5) {
+        // Arka Çapraz: classic 3/4 rear-right diagonal framing hopper, workers, curbside bins & road ahead
+        backDist = 9.2; sideCurbOff = 5.4; camHeight = 4.15 + hOff * 0.85; baseFov = userFov + 4;
+        lookAhead = 2.8; lookSide = 0.35; lookY = 1.75;
     }
     setCockpitVisibility(false, baseFov + speedFrac * 4.0);
     if (modeChanged) {
@@ -481,31 +584,40 @@ function updateCamera(dt, elapsed = 0) {
         _smoothCamScale = 1.0;
     }
 
-    const roadBob = state.cameraMode === 2 ? 0 : Math.sin(elapsed * 11.5) * 0.016 * speedFrac;
-    const rawTarget = vehicle.pos.clone()
+    const roadBob = state.cameraMode === 2 ? 0 : (vehicle.renderCabShakeY || 0) * 0.85;
+    _camRawTarget.copy(camVehPos)
         .addScaledVector(forward, -backDist)
-        .add(new THREE.Vector3(0, camHeight + roadBob, 0));
-    lookAtPos.copy(vehicle.pos)
-        .addScaledVector(forward, lookAhead)
-        .add(new THREE.Vector3(0, lookY, 0));
+        .addScaledVector(_camLeft, -sideCurbOff);
+    _camRawTarget.y += camHeight + roadBob;
 
-    // Smooth Ray-Clipping Protection (scales distance AND height proportionally -> NEVER snaps straight overhead!)
+    lookAtPos.copy(camVehPos)
+        .addScaledVector(forward, lookAhead)
+        .addScaledVector(_camLeft, -lookSide);
+    lookAtPos.y += lookY;
+
+    // Smooth Ray-Clipping Protection (scales offset proportionally -> NEVER snaps straight overhead!)
     let targetScale = 1.0;
     if (state.cameraMode !== 2) {
-        const originCheck = vehicle.pos.clone().add(new THREE.Vector3(0, 2.2, 0));
+        _camOriginCheck.copy(camVehPos);
+        _camOriginCheck.y += 2.2;
         for (let i = 0; i < worldColliders.length; i++) {
             const c = worldColliders[i];
             if (!c.active || !c.tall || c.type !== 'aabb') continue;
-            const tHit = raySegmentHitsAABB(originCheck, rawTarget, c);
+            const tHit = raySegmentHitsAABB(_camOriginCheck, _camRawTarget, c);
             if (tHit !== null && tHit < targetScale) targetScale = tHit;
         }
-        targetScale = Math.max(0.52, targetScale * 0.90);
+        targetScale = Math.max(0.48, targetScale * 0.90);
     }
     _smoothCamScale += (targetScale - _smoothCamScale) * Math.min(1, dt * (targetScale < _smoothCamScale ? 9.0 : 3.5));
 
-    targetPos.copy(vehicle.pos)
+    targetPos.copy(camVehPos)
         .addScaledVector(forward, -backDist * _smoothCamScale)
-        .add(new THREE.Vector3(0, Math.max(2.65, camHeight * (0.35 + 0.65 * _smoothCamScale) + roadBob), 0));
+        .addScaledVector(_camLeft, -sideCurbOff * _smoothCamScale);
+    const minGroundY = _sampleCameraMinY(targetPos.x, targetPos.z);
+    targetPos.y = Math.max(
+        minGroundY,
+        camVehPos.y + Math.max(2.15, camHeight * (0.35 + 0.65 * _smoothCamScale) + roadBob)
+    );
 
     // Smooth cinematic camera fly transition when switching vehicles (vehicles stay put!)
     if (typeof camTransition !== 'undefined' && camTransition.active) {
@@ -515,7 +627,8 @@ function updateCamera(dt, elapsed = 0) {
         camera.position.lerpVectors(camTransition.fromPos, targetPos, ease);
         camera.position.y += Math.sin(p * Math.PI) * 6.5;
         camera.up.set(0, 1, 0);
-        camera.lookAt(camTransition.fromLook.clone().lerp(lookAtPos, ease));
+        _camTransLook.copy(camTransition.fromLook).lerp(lookAtPos, ease);
+        camera.lookAt(_camTransLook);
         if (p >= 1) camTransition.active = false;
         return;
     }
@@ -524,7 +637,8 @@ function updateCamera(dt, elapsed = 0) {
     if (modeChanged || camera.position.distanceTo(targetPos) > 22) {
         camera.position.copy(targetPos);
     } else {
-        camera.position.lerp(targetPos, Math.min(1, dt * 10.0));
+        const followRate = (state.cameraMode === 4 || state.cameraMode === 5) ? 8.5 : 10.0;
+        camera.position.lerp(targetPos, 1.0 - Math.exp(-dt * followRate));
     }
     camera.up.set(0, 1, 0);
     camera.lookAt(lookAtPos);

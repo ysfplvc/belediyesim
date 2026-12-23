@@ -1,4 +1,4 @@
-const CACHE_NAME = 'belediyesim-v1.8.0';
+const CACHE_NAME = 'belediyesim-v1.8.2';
 const CORE_ASSETS = [
     './',
     './index.html',
@@ -11,6 +11,7 @@ const CORE_ASSETS = [
     './js/audio.js',
     './js/textures.js',
     './js/state.js',
+    './js/snow-field.js',
     './js/sky.js',
     './js/living-city.js',
     './js/world.js',

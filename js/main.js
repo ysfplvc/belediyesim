@@ -21,7 +21,7 @@ function bootGame() {
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.80;
+    renderer.toneMappingExposure = 1.02;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
@@ -51,23 +51,24 @@ function bootGame() {
         bloomPass = null;
     }
 
-    hemiLightRef = new THREE.HemisphereLight(0x9ec0e6, 0x4b4238, 0.44);
+    hemiLightRef = new THREE.HemisphereLight(0x8fb7e3, 0x524c44, 0.54);
     scene.add(hemiLightRef);
 
-    // 2048x2048 shadow map tracking ~84m around the truck for razor-sharp shadows at 60 FPS
-    sunLight = new THREE.DirectionalLight(0xffe2ba, 1.18);
-    sunLight.position.set(72, 42, -52);
+    // 2048x2048 PCFSoftShadowMap tracking the truck (dynamic frustum scaled by Graphics Quality preset)
+    sunLight = new THREE.DirectionalLight(0xfff3e0, 1.42);
+    sunLight.position.set(72, 46, -52);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     sunLight.shadow.camera.near = 5;
     sunLight.shadow.camera.far = 260;
-    const d = 44;
+    const d = 55;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
     sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.00045;
+    sunLight.shadow.bias = -0.00035;
+    sunLight.shadow.normalBias = 0.035;
     scene.add(sunLight);
     scene.add(sunLight.target);
 
@@ -101,7 +102,7 @@ function bootGame() {
                 location.reload();
             }
         });
-        navigator.serviceWorker.register('./sw.js?v=1.8.0').then(reg => {
+        navigator.serviceWorker.register('./sw.js?v=1.8.1').then(reg => {
             if (reg.update) reg.update().catch(() => {});
         }).catch(() => {});
     }
@@ -177,14 +178,20 @@ function animate() {
         if (!state.shiftStarted && Math.abs(vehicle.speed) > 0.35) state.shiftStarted = true;
         if (state.shiftStarted && !state.shiftDone) state.shiftTimer += dt;
 
-        clouds.forEach(c => {
-            c.group.position.x += c.speed * dt;
-            if (c.group.position.x > 240) c.group.position.x = -240;
-        });
+        // Keep soft 2-layer sky clouds centered on camera with gentle opposing drift
+        if (typeof cloudDomeHigh !== 'undefined' && cloudDomeHigh) {
+            cloudDomeHigh.position.set(camera.position.x, 0, camera.position.z);
+            cloudDomeHigh.rotation.y += dt * 0.0042;
+        }
+        if (typeof cloudDomeLow !== 'undefined' && cloudDomeLow) {
+            cloudDomeLow.position.set(camera.position.x, 0, camera.position.z);
+            cloudDomeLow.rotation.y -= dt * 0.0026;
+        }
 
         const tod = TIME_MODES[state.timeOfDay] || TIME_MODES[0];
-        sunLight.position.set(vehicle.pos.x + tod.sunPos[0], tod.sunPos[1], vehicle.pos.z + tod.sunPos[2]);
-        sunLight.target.position.copy(vehicle.pos);
+        const sunAnchor = vehicle.renderPos || vehicle.pos;
+        sunLight.position.set(sunAnchor.x + tod.sunPos[0], tod.sunPos[1], sunAnchor.z + tod.sunPos[2]);
+        sunLight.target.position.copy(sunAnchor);
 
         // Keep sky dome & sun centered cleanly on camera so horizon never shifts!
         if (skyDomeMesh) skyDomeMesh.position.set(camera.position.x, 0, camera.position.z);

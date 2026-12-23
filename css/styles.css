@@ -59,6 +59,45 @@ html, body {
     border-color: rgba(251, 191, 36, 0.65);
 }
 
+/* Auto-fading camera mode toast pill (never blocks viewport) */
+.cam-toast {
+    margin-top: 6px;
+    padding: 4px 12px;
+    border-radius: 9999px;
+    background: rgba(12, 19, 28, 0.80);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(251, 191, 36, 0.42);
+    color: #fef3c7;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 0.24s ease, transform 0.24s ease;
+    white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.cam-toast.show {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* Compact touch-friendly Free Camera Zoom buttons (+ / -) */
+.cam-zoom-btn {
+    width: 44px;
+    height: 44px;
+    line-height: 1;
+    touch-action: none;
+    cursor: pointer;
+}
+.cam-zoom-btn.pressed {
+    background: rgba(245, 158, 11, 0.28);
+    border-color: rgba(251, 191, 36, 0.72);
+    transform: scale(0.93);
+}
+
 /* Top-Center Compass Tape */
 .compass-wrap {
     width: 240px;

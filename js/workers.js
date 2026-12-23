@@ -8,10 +8,16 @@ function buildArticulatedWorkers() {
     const beardMat = new THREE.MeshStandardMaterial({ color: 0x2b211a, roughness: 0.9 });
     const scleraMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
     const irisMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-    const jacketMat = new THREE.MeshStandardMaterial({ color: 0x24303d, roughness: 0.82 });
-    const trousersMat = new THREE.MeshStandardMaterial({ color: 0x1e2630, roughness: 0.88 });
+    const jacketMat = attachWinterWeatheringShader(new THREE.MeshStandardMaterial({ color: 0x24303d, roughness: 0.82 }), {
+        splashMaxY: 0.42, splashStrength: 0.22, snowTopStrength: 0.06, isWorker: true, tag: 'worker_win'
+    });
+    const trousersMat = attachWinterWeatheringShader(new THREE.MeshStandardMaterial({ color: 0x1e2630, roughness: 0.88 }), {
+        splashMaxY: 0.42, splashStrength: 0.28, snowTopStrength: 0.04, isWorker: true, tag: 'worker_win'
+    });
     const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1f2428, roughness: 0.9 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.92 });
+    const bootMat = attachWinterWeatheringShader(new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.92 }), {
+        splashMaxY: 0.42, splashStrength: 0.34, snowTopStrength: 0.05, isWorker: true, tag: 'worker_win'
+    });
     const reflectMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.75, roughness: 0.22 });
     const beltMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.8 });
 
@@ -22,7 +28,9 @@ function buildArticulatedWorkers() {
 
     configs.forEach((cfg, idx) => {
         const root = new THREE.Group();
-        const vestMat = new THREE.MeshStandardMaterial({ color: cfg.vestHex, roughness: 0.52 });
+        const vestMat = registerSnowMaterial(new THREE.MeshStandardMaterial({ color: cfg.vestHex, roughness: 0.52 }), {
+            label: `procWorkerVest[${idx}]`, snowColor: 0x9fb08a, snowBlend: 0.24, snowRoughness: 0.72
+        });
 
         const pelvis = new THREE.Group();
         pelvis.position.y = 0.90;
@@ -256,7 +264,20 @@ function _lerpRot(obj, tx, ty, tz, alpha) {
 
 // Pure distance-driven walk & push pose updater (ALWAYS animates legs & arms proportionally to stepDist!)
 function applyWorkerWalkPose(w, stepDist, dt, isPushing) {
+    const prevStepIdx = Math.floor((w.walkPhase || 0) / Math.PI);
     w.walkPhase += stepDist * 3.6;
+    const nextStepIdx = Math.floor(w.walkPhase / Math.PI);
+    if (nextStepIdx !== prevStepIdx && state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready && w.group && w.group.parent === scene) {
+        const footSide = (nextStepIdx % 2 === 0) ? -1 : 1;
+        const wy = w.group.rotation.y;
+        const fx = Math.sin(wy), fz = Math.cos(wy);
+        const rx = Math.cos(wy), rz = -Math.sin(wy);
+        SnowField.carveFootprint(
+            w.group.position.x + rx * (footSide * 0.12),
+            w.group.position.z + rz * (footSide * 0.12),
+            fx, fz
+        );
+    }
     const s = Math.sin(w.walkPhase);
     const c = Math.cos(w.walkPhase);
     const baseY = w.pelvisBaseY || 0.90;
@@ -314,34 +335,121 @@ function stepWorkerAlongPath(w, path, speed, dt, isPushing) {
     return false;
 }
 
-function setWorkerRidePose(w, elapsed) {
+function setWorkerRidePose(w, elapsed, dt) {
+    const stepDt = Math.min(0.05, Math.max(0.004, (typeof dt === 'number' && dt > 0) ? dt : 0.016));
     const baseY = w.pelvisBaseY || 0.90;
-    const spdRatio = Math.min(1, Math.abs(vehicle.speed) / 9.0);
-    const roadBump = Math.sin(elapsed * 9.5 + w.id * 1.9) * 0.012 * spdRatio;
-    const breath = Math.sin(elapsed * 2.4 + w.id * 1.4) * 0.012;
-    const sway = Math.sin(elapsed * 3.8 + w.id) * 0.022 + vehicle.roll * 0.85;
-    const k = 0.16;
+    const isLeftWorker = w.side > 0;
+    const absSpd = Math.abs(vehicle.speed || 0);
+    const spdNorm = Math.min(1.0, absSpd / 11.0);
+    const suspRearVel = (vehicle.susp && vehicle.susp.vel) ? 0.5 * (vehicle.susp.vel[2] + vehicle.susp.vel[3]) : 0;
 
-    // Slightly crouched athletic stance absorbing road bumps on the rear footboard
-    w.pelvis.position.y = _lerpVal(w.pelvis.position.y, baseY - 0.018 + roadBump, k);
-    _lerpRot(w.pelvis, 0.04, 0, -sway * 0.35, k);
-    _lerpRot(w.torsoGroup, 0.05 + breath - vehicle.pitch * 0.65, w.side * 0.14, sway, k);
-    _lerpRot(w.headGroup, -0.04, Math.sin(elapsed * 0.85 + w.id * 2.2) * 0.24, -sway * 0.4, k);
+    // 1. Frame-rate-independent second-order spring inertia (visibly reacts to turns, braking, launch & bumps!)
+    if (w._latPos === undefined) {
+        w._latPos = 0; w._latVel = 0;
+        w._lonPos = 0; w._lonVel = 0;
+        w._bobPos = 0; w._bobVel = 0;
+        w._headTargetYaw = 0; w._headNextLook = 0;
+    }
 
-    // Slight knee bend for dynamic balance
-    _lerpRot(w.leftLeg.hip, -0.10, 0, -0.03, k);
-    _lerpRot(w.leftLeg.knee, 0.20, 0, 0, k);
-    _lerpRot(w.rightLeg.hip, -0.10, 0, 0.03, k);
-    _lerpRot(w.rightLeg.knee, 0.20, 0, 0, k);
+    const yawRateApprox = (Math.abs(vehicle.speed || 0) > 0.2) ? ((vehicle.speed / 3.6) * Math.tan(vehicle.steerAngle || 0)) : 0;
+    const rawLatForce = Math.max(-0.55, Math.min(0.55, yawRateApprox * Math.min(1.2, absSpd / 6.0) * 0.42 + (vehicle.lateralSlip || 0) * 0.095));
+    const rawLonForce = Math.max(-0.42, Math.min(0.42, (vehicle.lastAccel || 0) * 0.085));
+    const rawBumpForce = Math.max(-0.085, Math.min(0.045, -suspRearVel * 0.068));
 
-    // Inner arm (toward truck center X=0) reaches forward & inward to grip GrabRail_L / GrabRail_R
-    const innerArm = w.side > 0 ? w.leftArm : w.rightArm;
-    const outerArm = w.side > 0 ? w.rightArm : w.leftArm;
-    _lerpRot(innerArm.shoulder, -1.36, -w.side * 0.22, w.side * 0.16, k);
-    _lerpRot(innerArm.elbow, -0.62, 0, 0, k);
-    // Outer arm relaxed with subtle dynamic balance swing
-    _lerpRot(outerArm.shoulder, -0.16 + Math.sin(elapsed * 3.2 + w.id) * 0.05, 0, -w.side * (0.14 + Math.abs(vehicle.roll) * 0.6), k);
-    _lerpRot(outerArm.elbow, -0.30, 0, 0, k);
+    // Spring-damper integration (natural heavy human mass follow-through & rebound)
+    w._latVel += (26.0 * (rawLatForce - w._latPos) - 7.8 * w._latVel) * stepDt;
+    w._latPos = Math.max(-0.48, Math.min(0.48, w._latPos + w._latVel * stepDt));
+
+    w._lonVel += (30.0 * (rawLonForce - w._lonPos) - 8.4 * w._lonVel) * stepDt;
+    w._lonPos = Math.max(-0.38, Math.min(0.38, w._lonPos + w._lonVel * stepDt));
+
+    w._bobVel += (52.0 * (rawBumpForce - w._bobPos) - 10.2 * w._bobVel) * stepDt;
+    w._bobPos = Math.max(-0.085, Math.min(0.035, w._bobPos + w._bobVel * stepDt));
+
+    const k = 1.0 - Math.exp(-stepDt * 11.0);
+    const kHead = 1.0 - Math.exp(-stepDt * 5.2);
+
+    // 2. Distinct natural stance angle per worker (breaks mirrored mannequin silhouette!)
+    if (w.group && w.group.parent === tailgateBody) {
+        const stanceYaw = isLeftWorker ? -0.34 : 0.24;
+        w.group.rotation.y = _lerpVal(w.group.rotation.y, stanceYaw, k);
+    }
+
+    // Natural breathing, weight-shift at standstill & road vibration rhythm
+    const breath = Math.sin(elapsed * (isLeftWorker ? 1.95 : 2.25) + w.id * 2.2) * 0.026;
+    const weightShift = Math.sin(elapsed * (isLeftWorker ? 0.68 : 0.82) + w.id * 2.7) * (absSpd < 0.6 ? 0.085 : 0.045);
+    const roadPulse = Math.sin(elapsed * 8.2 + w.id * 1.9) * 0.012 * spdNorm;
+    const braceDrop = Math.abs(w._latPos) * 0.075 + Math.max(0, -w._lonPos) * 0.095;
+
+    // Pelvis visibly pumps down over bumps & under braking (boots remain planted on footboard!)
+    const pelvisDrop = 0.044 + braceDrop - w._bobPos + Math.abs(roadPulse) * 0.6;
+    w.pelvis.position.y = _lerpVal(w.pelvis.position.y, baseY - pelvisDrop, k);
+    _lerpRot(
+        w.pelvis,
+        0.06 - w._lonPos * 0.42,
+        w.side * 0.10 + weightShift * 0.75,
+        -w._latPos * 0.45 - (vehicle.roll || 0) * 0.45 + weightShift * 0.45,
+        k
+    );
+
+    // Torso clearly leans into/against turns, pitches forward on braking, rocks back on launch
+    const torsoPitch = (isLeftWorker ? 0.11 : 0.08) + breath - w._lonPos * 0.72 - (vehicle.pitch || 0) * 0.55;
+    const torsoYaw = w.side * (isLeftWorker ? 0.18 : 0.12) - w._latPos * 0.45 + weightShift * 0.55;
+    const torsoRoll = w._latPos * 0.68 + (vehicle.roll || 0) * 0.68 + weightShift * 0.70;
+    _lerpRot(w.torsoGroup, torsoPitch, torsoYaw, torsoRoll, k);
+
+    // 3. Intentional, human head glances (hold-and-look timing -> scans sidewalks & turns, NOT a metronome!)
+    if (elapsed >= w._headNextLook) {
+        w._headNextLook = elapsed + 1.4 + Math.random() * 2.2;
+        const r = Math.random();
+        // Bias glances outward toward sidewalks (looking for bins) with occasional forward/partner check
+        if (r < 0.52) w._headTargetYaw = w.side * (0.34 + Math.random() * 0.34);
+        else if (r < 0.80) w._headTargetYaw = (Math.random() - 0.5) * 0.24;
+        else w._headTargetYaw = -w.side * (0.28 + Math.random() * 0.24);
+    }
+    const turnLook = (vehicle.steerAngle || 0) * 0.75;
+    const headPitch = -0.05 + Math.max(0, -w._lonPos) * 0.48 + Math.sin(elapsed * 1.1 + w.id) * 0.05;
+    const headYaw = Math.max(-0.78, Math.min(0.78, w._headTargetYaw + turnLook));
+    _lerpRot(w.headGroup, headPitch, headYaw, -torsoRoll * 0.50, kHead);
+
+    // 4. Athletic shock-absorbing knees (clearly visible bend & bump compression!)
+    const innerLeg = isLeftWorker ? w.leftLeg : w.rightLeg;
+    const outerLeg = isLeftWorker ? w.rightLeg : w.leftLeg;
+    const kneeFlex = 0.34 + Math.max(0, -w._bobPos) * 5.8 + braceDrop * 3.2;
+    const shiftBend = weightShift * 0.75;
+    _lerpRot(innerLeg.hip, -0.22 - kneeFlex * 0.52 + shiftBend, 0, -w.side * 0.06, k);
+    _lerpRot(innerLeg.knee, Math.min(0.88, kneeFlex + 0.08 - shiftBend), 0, 0, k);
+    _lerpRot(outerLeg.hip, -0.14 - kneeFlex * 0.44 - shiftBend, 0, w.side * 0.075, k);
+    _lerpRot(outerLeg.knee, Math.min(0.82, kneeFlex * 0.86 + shiftBend), 0, 0, k);
+
+    // 5. Inner arm firmly anchored to vertical GrabRail; outer arm gives clear distinct character & balance!
+    const innerArm = isLeftWorker ? w.leftArm : w.rightArm;
+    const outerArm = isLeftWorker ? w.rightArm : w.leftArm;
+    const gripTension = Math.abs(w._latPos) * 0.38 + Math.abs(w._lonPos) * 0.45;
+    _lerpRot(innerArm.shoulder, -0.78 - gripTension * 0.26, -w.side * 0.26, -w.side * 0.14, k);
+    _lerpRot(innerArm.elbow, -1.08 + gripTension * 0.22, 0, 0, k);
+
+    if (isLeftWorker) {
+        // Left worker: relaxed hand resting near hip/belt, swings slightly to counterbalance turns & braking
+        _lerpRot(
+            outerArm.shoulder,
+            -0.24 + w._lonPos * 0.72 + Math.sin(elapsed * 1.85) * 0.05,
+            0.14,
+            -0.26 - w._latPos * 0.65 - weightShift * 0.55,
+            k
+        );
+        _lerpRot(outerArm.elbow, -0.82 - Math.abs(w._latPos) * 0.25 + w._lonPos * 0.28, 0, 0, k);
+    } else {
+        // Right worker: looser counterbalance arm with clear turn/braking swing
+        _lerpRot(
+            outerArm.shoulder,
+            0.08 + w._lonPos * 0.88 + Math.sin(elapsed * 2.1 + 1.3) * 0.07,
+            -0.08,
+            0.22 - w._latPos * 0.82 + weightShift * 0.65,
+            k
+        );
+        _lerpRot(outerArm.elbow, -0.44 - Math.abs(w._latPos) * 0.35 - Math.max(0, -w._lonPos) * 0.32, 0, 0, k);
+    }
 }
 
 function setWorkerOperateControlPose(w, elapsed) {

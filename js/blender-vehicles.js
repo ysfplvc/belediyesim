@@ -110,6 +110,8 @@ const blenderGarbage = {
     steerPivotFL: null,
     steerPivotFR: null,
     rollingWheels: [],
+    wheelNodes: [],
+    kinematics: null,
     slideBasePos: new THREE.Vector3(),
     lifterBasePos: new THREE.Vector3(),
     beaconMats: [],
@@ -125,6 +127,8 @@ const blenderSweeper = {
     steerPivotFL: null,
     steerPivotFR: null,
     rollingWheels: [],
+    wheelNodes: [],
+    kinematics: null,
     sweeperAssembly: null,
     asmBaseY: 0,
     brushArmL: null,
@@ -146,8 +150,100 @@ let proceduralGarbageRefs = {
     wheelChildren: [],
     steerPivotFL: null,
     steerPivotFR: null,
-    rollingWheels: []
+    rollingWheels: [],
+    wheelNodes: []
 };
+
+function _applyTruckWeathering(root, vehicleKey) {
+    if (typeof Tex === 'undefined' || !Tex.truckPaintRough) return;
+    const matCache = new Map();
+    const box = new THREE.Box3();
+    root.updateMatrixWorld(true);
+    root.traverse(obj => {
+        if (!obj.isMesh || !obj.material) return;
+        const on = (obj.name || '').toLowerCase();
+        if (on.includes('glass') || on.includes('warning') || on.includes('chevron')) return;
+        box.setFromObject(obj);
+        const isLower = /(fender|bumper|skirt|lifter|footboard|chassis|mudflap|axle|tank)/.test(on) || (box.min.y < 1.05 && box.max.y < 1.45);
+        const isWheelObj = /(wheel|rim|hub|tire)/.test(on);
+        const applyMat = m => {
+            if (!m) return m;
+            const mn = (m.name || '').toLowerCase();
+            // Keep lights, emissives, decals, glass, chrome, reflective tapes crisp & untouched
+            const hasEmissive = m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.05 && (m.emissiveIntensity || 0) > 0.05;
+            if (hasEmissive || /(light|beacon|taillight|amber|red|glass|chrome|chevron|tape|warning|mirror)/.test(mn)) {
+                return m;
+            }
+            const isDecal = on.includes('decal') || mn.includes('decal');
+            const isTire = /(tire|rubber)/.test(mn);
+            const isRim = isWheelObj && /(alu|steel|metal|rim|hub)/.test(mn);
+            const isChassis = /(chassis|dark|engine|tank|axle|bumper|fender|step|mudflap|skirt|plastic)/.test(mn);
+            const isPaint = /(green|body|cab|hopper|tailgate|white|paint)/.test(mn);
+            if (!isDecal && !isTire && !isRim && !isChassis && !isPaint) return m;
+
+            const zone = isDecal ? 'decal' : (isTire ? 'tire' : (isRim ? 'rim' : (isChassis ? 'chassis' : (isLower ? 'paintLow' : 'paintUp'))));
+            const key = m.uuid + ':' + zone;
+            if (matCache.has(key)) return matCache.get(key);
+
+            const wm = m.clone();
+            const isGreenPaint = isPaint && mn.includes('green');
+            if (isDecal) {
+                wm.roughnessMap = Tex.truckPaintRough;
+                wm.roughness = 0.56;
+                wm.envMapIntensity = 0.95;
+                attachWinterWeatheringShader(wm, { vehicleKey, splashMaxY: 1.72, splashStrength: 0.88, snowTopStrength: 0.22, tag: 'truck_decal' });
+            } else if (isTire) {
+                // Disable UV-dependent maps on GLB tires so our UV-independent cylindrical tread shader stays razor sharp!
+                wm.roughnessMap = null;
+                wm.bumpMap = null;
+                wm.roughness = 0.86;
+                wm.metalness = 0.03;
+                wm.color.setHex(0x282b30).convertSRGBToLinear();
+                wm.envMapIntensity = 0.58;
+                attachWinterWeatheringShader(wm, { splashMaxY: 0.95, splashStrength: 0.80, snowTopStrength: 0.16, isTire: true, tireAxleY: false, tag: 'truck_tire' });
+            } else if (isRim) {
+                wm.roughnessMap = null;
+                wm.bumpMap = null;
+                wm.roughness = 0.34;
+                wm.metalness = 0.80;
+                wm.color.setHex(0x9ca5b0).convertSRGBToLinear();
+                wm.envMapIntensity = 0.95;
+                attachWinterWeatheringShader(wm, { splashMaxY: 0.95, splashStrength: 0.72, snowTopStrength: 0.12, isRim: true, tireAxleY: false, tag: 'truck_rim' });
+            } else if (isChassis) {
+                wm.roughnessMap = Tex.truckLowerRough;
+                wm.bumpMap = Tex.truckPaintBump;
+                wm.bumpScale = 0.015;
+                wm.roughness = 0.86;
+                wm.metalness = 0.40;
+                wm.envMapIntensity = 0.72;
+                attachWinterWeatheringShader(wm, { vehicleKey, splashMaxY: 1.50, splashStrength: 0.92, snowTopStrength: 0.42, tag: 'truck_chassis' });
+            } else if (isLower) {
+                wm.roughnessMap = Tex.truckLowerRough;
+                wm.bumpMap = Tex.truckPaintBump;
+                wm.bumpScale = 0.015;
+                wm.roughness = 0.82;
+                wm.metalness = 0.12;
+                if (isGreenPaint) wm.color.setHex(0x1f7a2e).convertSRGBToLinear();
+                else wm.color.multiplyScalar(0.92);
+                wm.envMapIntensity = 0.95;
+                attachWinterWeatheringShader(wm, { vehicleKey, splashMaxY: 1.72, splashStrength: 0.95, snowTopStrength: 0.76, tag: 'truck_low' });
+            } else {
+                wm.roughnessMap = Tex.truckPaintRough;
+                wm.bumpMap = Tex.truckPaintBump;
+                wm.bumpScale = 0.009;
+                wm.roughness = 0.56;
+                wm.metalness = 0.12;
+                if (isGreenPaint) wm.color.setHex(0x269238).convertSRGBToLinear();
+                wm.envMapIntensity = 1.15;
+                attachWinterWeatheringShader(wm, { vehicleKey, splashMaxY: 1.56, splashStrength: 0.90, snowTopStrength: 0.88, tag: 'truck_up' });
+            }
+            wm.needsUpdate = true;
+            matCache.set(key, wm);
+            return wm;
+        };
+        obj.material = Array.isArray(obj.material) ? obj.material.map(applyMat) : applyMat(obj.material);
+    });
+}
 
 function _prepGLBMeshes(root) {
     root.traverse(obj => {
@@ -189,6 +285,58 @@ function _reparentKeepLocal(node, newParent) {
     newParent.add(node);
 }
 
+// All roof/tailgate snow & wheel-arch slush is now rendered seamlessly via v7 multi-layer surface shader (zero floating caps!)
+function _buildTruck3DSnowAccumulation() {}
+function updateTruckSnowVisuals() {}
+
+// Measures exact upright local axle coordinates, wheelbase, track width & per-wheel radii from GLB wheel nodes!
+function _measureVehicleKinematics(wheelsGrp, spFL, spFR, wFL, wFR, wRL, wRR) {
+    const def = {
+        frontZ: 2.35, rearZ: -1.25, wheelbase: 3.60,
+        frontTrack: 2.12, rearTrack: 1.96,
+        offsets: [[1.06, 2.35], [-1.06, 2.35], [0.98, -1.25], [-0.98, -1.25]],
+        wheelRadii: [0.50, 0.50, 0.50, 0.50]
+    };
+    if (!wheelsGrp || !spFL || !spFR || !wRL || !wRR) return def;
+    wheelsGrp.updateMatrixWorld(true);
+
+    const fZ = 0.5 * (spFL.position.z + spFR.position.z);
+    const rZ = 0.5 * (wRL.position.z + wRR.position.z);
+    const wb = Math.max(2.2, Math.min(5.4, fZ - rZ));
+    const fTrack = Math.max(1.4, Math.min(2.6, Math.abs(spFL.position.x - spFR.position.x)));
+    const rTrack = Math.max(1.4, Math.min(2.6, Math.abs(wRL.position.x - wRR.position.x)));
+
+    const box = new THREE.Box3();
+    const wheels = [wFL, wFR, wRL, wRR];
+    const radii = [0.50, 0.50, 0.50, 0.50];
+    for (let i = 0; i < 4; i++) {
+        const w = wheels[i];
+        if (!w) continue;
+        box.setFromObject(w);
+        if (!box.isEmpty()) {
+            const r = (box.max.y - box.min.y) * 0.5;
+            if (isFinite(r) && r > 0.25 && r < 0.85) {
+                radii[i] = r;
+                w.userData.radius = r;
+            }
+        }
+    }
+    return {
+        frontZ: fZ,
+        rearZ: rZ,
+        wheelbase: wb,
+        frontTrack: fTrack,
+        rearTrack: rTrack,
+        offsets: [
+            [spFL.position.x, spFL.position.z],
+            [spFR.position.x, spFR.position.z],
+            [wRL.position.x,  wRL.position.z],
+            [wRR.position.x,  wRR.position.z]
+        ],
+        wheelRadii: radii
+    };
+}
+
 function loadBlenderVehicles() {
     if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader === 'undefined') {
         console.warn('THREE.GLTFLoader bulunamadı; prosedürel kamyon kullanılıyor.');
@@ -201,6 +349,7 @@ function loadBlenderVehicles() {
     proceduralGarbageRefs.steerPivotFL = steerPivotFL;
     proceduralGarbageRefs.steerPivotFR = steerPivotFR;
     proceduralGarbageRefs.rollingWheels = rollingWheels.slice();
+    proceduralGarbageRefs.wheelNodes = (typeof suspWheelNodes !== 'undefined') ? suspWheelNodes.slice() : [];
 
     const loader = new THREE.GLTFLoader();
 
@@ -210,6 +359,7 @@ function loadBlenderVehicles() {
         gltf => {
             const root = gltf.scene;
             _prepGLBMeshes(root);
+            _applyTruckWeathering(root, 'garbage');
 
             const glbTruckRoot = root.getObjectByName('Truck_Root') || root;
 
@@ -286,21 +436,26 @@ function loadBlenderVehicles() {
             if (glbControlBox) controlBoxR = glbControlBox;
             if (glbBeacon) beaconLight = glbBeacon;
 
-            // Mark Blender wheels with forward rollSign = +1
+            // Mark Blender wheels with forward rollSign = +1 and save baseY for 4-corner suspension travel!
             const gWheels = [wFL, wFR, wRL, wRR].filter(Boolean);
             gWheels.forEach(w => { w.userData.rollSign = 1; });
+            const gWheelNodes = [spFL, spFR, wRL, wRR];
+            gWheelNodes.forEach(n => { if (n) n.userData.baseY = n.position.y; });
 
             blenderGarbage.bodyGroup = bodyGrp;
             blenderGarbage.wheelsGroup = wheelsGrp;
             blenderGarbage.steerPivotFL = spFL;
             blenderGarbage.steerPivotFR = spFR;
             blenderGarbage.rollingWheels = gWheels;
+            blenderGarbage.wheelNodes = gWheelNodes;
             blenderGarbage.beaconMats = _collectMatByName(bodyGrp, 'Mat_Light_Amber');
             blenderGarbage.brakeMats = _collectMatByName(bodyGrp, 'Mat_Light_Red');
             blenderGarbage.reverseMats = _collectMatByName(bodyGrp, 'Mat_Light_White');
             blenderGarbage.loaded = true;
 
+            _buildTruck3DSnowAccumulation(bodyGrp, glbTruckRoot, false);
             truckSuspensionGroup.add(bodyGrp);
+            blenderGarbage.kinematics = _measureVehicleKinematics(wheelsGrp, spFL, spFR, wFL, wFR, wRL, wRR);
             truckRoot.add(wheelsGrp);
 
             // Keep procedural headlight SpotLights, cones, and beacon PointLight active on Blender vehicles!
@@ -352,6 +507,7 @@ function loadBlenderVehicles() {
         gltf => {
             const root = gltf.scene;
             _prepGLBMeshes(root);
+            _applyTruckWeathering(root, 'sweeper');
 
             const glbSweeperRoot = root.getObjectByName('Sweeper_Root') || root;
 
@@ -376,12 +532,15 @@ function loadBlenderVehicles() {
 
             const sWheels = [wFL, wFR, wRL, wRR].filter(Boolean);
             sWheels.forEach(w => { w.userData.rollSign = 1; });
+            const sWheelNodes = [spFL, spFR, wRL, wRR];
+            sWheelNodes.forEach(n => { if (n) n.userData.baseY = n.position.y; });
 
             blenderSweeper.bodyGroup = bodyGrp;
             blenderSweeper.wheelsGroup = wheelsGrp;
             blenderSweeper.steerPivotFL = spFL;
             blenderSweeper.steerPivotFR = spFR;
             blenderSweeper.rollingWheels = sWheels;
+            blenderSweeper.wheelNodes = sWheelNodes;
 
             blenderSweeper.sweeperAssembly = glbSweeperRoot.getObjectByName('Sweeper_Assembly');
             if (blenderSweeper.sweeperAssembly) {
@@ -405,7 +564,9 @@ function loadBlenderVehicles() {
             sweeperWorldSusp = new THREE.Group();
             sweeperWorldSusp.name = 'Sweeper_World_Susp';
             sweeperWorldRoot.add(sweeperWorldSusp);
+            _buildTruck3DSnowAccumulation(bodyGrp, glbSweeperRoot, true);
             sweeperWorldSusp.add(bodyGrp);
+            blenderSweeper.kinematics = _measureVehicleKinematics(wheelsGrp, spFL, spFR, wFL, wFR, wRL, wRR);
             sweeperWorldRoot.add(wheelsGrp);
             if (typeof vehiclesState !== 'undefined') {
                 sweeperWorldRoot.position.copy(vehiclesState.sweeper.pos);
@@ -439,23 +600,37 @@ function loadBlenderVehicles() {
                 const clone = templateRoot.clone(true);
                 const workerRoot = clone.getObjectByName('Worker_Root') || clone;
 
-                // Give Worker 1 a distinct yellow municipal cap
-                if (idx === 1) {
-                    workerRoot.traverse(obj => {
-                        if (!obj.isMesh || !obj.material) return;
-                        const replaceCap = m => {
-                            if (m && m.name && m.name.indexOf('Mat_Worker_Cap') === 0) {
-                                const cMat = m.clone();
-                                cMat.color.setHex(0xeab308);
-                                return cMat;
-                            }
-                            return m;
-                        };
-                        obj.material = Array.isArray(obj.material)
-                            ? obj.material.map(replaceCap)
-                            : replaceCap(obj.material);
-                    });
-                }
+                // Apply subtle winter frost integration on Blender sanitation workers (clean revert in dry mode!)
+                const wMatCache = new Map();
+                workerRoot.traverse(obj => {
+                    if (!obj.isMesh || !obj.material) return;
+                    const patchW = m => {
+                        if (!m) return m;
+                        const mn = (m.name || '').toLowerCase();
+                        const cacheK = m.uuid + ':' + idx;
+                        if (wMatCache.has(cacheK)) return wMatCache.get(cacheK);
+                        const wm = m.clone();
+                        if (idx === 1 && mn.indexOf('mat_worker_cap') === 0) {
+                            wm.color.setHex(0xeab308);
+                        }
+                        if (mn.includes('vest')) {
+                            registerSnowMaterial(wm, {
+                                label: `workerVest[${idx}] (Kış Işığı Uyumu)`,
+                                snowColor: 0x9fb08a, snowBlend: 0.24, snowRoughness: 0.72
+                            });
+                        }
+                        if (!mn.includes('skin') && !mn.includes('eye')) {
+                            attachWinterWeatheringShader(wm, {
+                                splashMaxY: 0.42, splashStrength: 0.28, snowTopStrength: 0.06, isWorker: true, tag: 'worker_win'
+                            });
+                        }
+                        wMatCache.set(cacheK, wm);
+                        return wm;
+                    };
+                    obj.material = Array.isArray(obj.material)
+                        ? obj.material.map(patchW)
+                        : patchW(obj.material);
+                });
 
                 // Clear procedural cylinders from w.group and insert Blender articulated worker
                 while (w.group.children.length > 0) {
@@ -517,21 +692,45 @@ function applyActiveVehicleVisuals() {
         blenderSweeper.wheelsGroup.visible = true;
     }
 
-    // Rebind active steering & wheel roll arrays
+    // Rebind active steering, wheel roll & 4-corner suspension wheel nodes
+    const activeKin = (isGarbage ? blenderGarbage.kinematics : blenderSweeper.kinematics) || {
+        frontZ: 2.35, rearZ: -1.25, wheelbase: 3.60,
+        frontTrack: 2.12, rearTrack: 1.96,
+        offsets: [[1.06, 2.35], [-1.06, 2.35], [0.98, -1.25], [-0.98, -1.25]],
+        wheelRadii: [0.50, 0.50, 0.50, 0.50]
+    };
+    if (typeof vehicle !== 'undefined' && vehicle.kinematics) {
+        vehicle.kinematics.frontZ = activeKin.frontZ;
+        vehicle.kinematics.rearZ = activeKin.rearZ;
+        vehicle.kinematics.wheelbase = activeKin.wheelbase;
+        vehicle.kinematics.frontTrack = activeKin.frontTrack;
+        vehicle.kinematics.rearTrack = activeKin.rearTrack;
+        for (let i = 0; i < 4; i++) {
+            vehicle.kinematics.wheelRadii[i] = activeKin.wheelRadii[i];
+            if (typeof _CORNER_OFFSETS !== 'undefined' && _CORNER_OFFSETS[i] && activeKin.offsets[i]) {
+                _CORNER_OFFSETS[i][0] = activeKin.offsets[i][0];
+                _CORNER_OFFSETS[i][1] = activeKin.offsets[i][1];
+            }
+        }
+    }
+    if (typeof resetWheelTrackAnchors === 'function') resetWheelTrackAnchors();
     if (isGarbage) {
         if (blenderGarbage.loaded) {
             steerPivotFL = blenderGarbage.steerPivotFL;
             steerPivotFR = blenderGarbage.steerPivotFR;
             rollingWheels = blenderGarbage.rollingWheels;
+            suspWheelNodes = blenderGarbage.wheelNodes;
         } else {
             steerPivotFL = proceduralGarbageRefs.steerPivotFL;
             steerPivotFR = proceduralGarbageRefs.steerPivotFR;
             rollingWheels = proceduralGarbageRefs.rollingWheels;
+            suspWheelNodes = proceduralGarbageRefs.wheelNodes;
         }
     } else if (blenderSweeper.loaded) {
         steerPivotFL = blenderSweeper.steerPivotFL;
         steerPivotFR = blenderSweeper.steerPivotFR;
         rollingWheels = blenderSweeper.rollingWheels;
+        suspWheelNodes = blenderSweeper.wheelNodes;
     }
 
     // Workers remain physically mounted on the Garbage Truck at all times!
@@ -582,6 +781,7 @@ function teleportToDepot() {
     vehicle.heading = Math.PI;
     vehicle.speed = 0;
     vehicle.steerAngle = 0;
+    if (typeof resetWheelTrackAnchors === 'function') resetWheelTrackAnchors();
     if (typeof vehiclesState !== 'undefined') {
         const vs = vehiclesState[state.activeVehicle];
         vs.pos.copy(vehicle.pos);
@@ -640,7 +840,12 @@ function switchVehicle() {
         vehicle.lateralSlip = 0;
         vehicle.velX = 0;
         vehicle.velZ = 0;
-        if (vehicle.lastTrackPos) vehicle.lastTrackPos.set(9999, 0, 9999);
+        if (vehicle.susp) {
+            vehicle.susp.comp.fill(0);
+            vehicle.susp.vel.fill(0);
+            vehicle.susp.heave = 0;
+        }
+        if (typeof resetWheelTrackAnchors === 'function') resetWheelTrackAnchors();
         state.fuel = (typeof newS.fuel === 'number') ? newS.fuel : 100;
     }
 

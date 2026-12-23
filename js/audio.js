@@ -17,6 +17,7 @@ class DieselTruckAudio {
         this.chugLfo = null;
         this.chugGain = null;
         this.engineFilter = null;
+        this.engineFilter2 = null;
         this.engineGain = null;
         this.exhaustNoise = null;
         this.exhaustFilter = null;
@@ -133,7 +134,17 @@ class DieselTruckAudio {
             this.chugLfo.connect(this.chugGain);
             this.chugGain.connect(this.engineFilter.frequency);
 
-            this.engineFilter.connect(this.engineGain);
+            // 2-stage lowpass cascade (-24dB/oct): kills harsh upper buzz, keeps deep calm diesel growl
+            this.engineFilter.frequency.value = 185;
+            this.engineFilter.Q.value = 1.15;
+
+            this.engineFilter2 = this.ctx.createBiquadFilter();
+            this.engineFilter2.type = 'lowpass';
+            this.engineFilter2.frequency.value = 250;
+            this.engineFilter2.Q.value = 0.85;
+
+            this.engineFilter.connect(this.engineFilter2);
+            this.engineFilter2.connect(this.engineGain);
             this.engineGain.connect(this.masterGain);
 
             // Deep exhaust rumble noise (brown noise bandpass 110–300Hz)
@@ -211,7 +222,25 @@ class DieselTruckAudio {
         this.ptoLoadTarget = Math.max(0, Math.min(1, load));
     }
 
-    updateEngine(kmh, throttle, braking, ptoLoad) {
+    playAutoShiftTick(isUpshift = true) {
+        if (!this.ctx || !this.started || this.muted || !this.whiteBuffer) return;
+        const now = this.ctx.currentTime;
+        // Subtle pneumatic heavy-truck gearbox breath (non-intrusive, crisp gear feel)
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.whiteBuffer;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.value = isUpshift ? 950 : 620;
+        f.Q.value = 1.6;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(isUpshift ? 0.045 : 0.032, now + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        src.connect(f); f.connect(g); g.connect(this.masterGain);
+        src.start(now, Math.random() * 0.5, 0.13);
+    }
+
+    updateEngine(kmh, throttle, braking, ptoLoad, physData) {
         if (!this.ctx || !this.started || this.muted) return;
         if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
         const now = this.ctx.currentTime;
@@ -219,55 +248,70 @@ class DieselTruckAudio {
         this._lastEngineTime = now;
 
         const rawKmh = Math.abs(kmh);
-        const kAlpha = 1 - Math.exp(-dt * 9.0);
-        this.smoothKmh += (rawKmh - this.smoothKmh) * kAlpha;
+        this.smoothKmh += (rawKmh - this.smoothKmh) * (1 - Math.exp(-dt * 9.0));
 
-        const tTarget = throttle ? 1.0 : 0.0;
-        const tRate = throttle ? 5.5 : 4.2;
+        const shiftDip = !!(physData && physData.shiftDip);
+        const inCockpit = !!(physData && physData.inCockpit);
+
+        const tTarget = (throttle && !shiftDip) ? 1.0 : 0.0;
+        const tRate = shiftDip ? 16.0 : (tTarget > this.smoothThrottle ? 5.8 : 4.6);
         this.smoothThrottle += (tTarget - this.smoothThrottle) * (1 - Math.exp(-dt * tRate));
 
         const pTarget = (typeof ptoLoad === 'number') ? Math.max(0, Math.min(1, ptoLoad)) : this.ptoLoadTarget;
         this.smoothPtoLoad += (pTarget - this.smoothPtoLoad) * (1 - Math.exp(-dt * 3.8));
 
-        // Smooth automatic 4-speed heavy truck gear hysteresis (eliminates hard pitch jumps!)
-        if (this.virtualGear === 1 && this.smoothKmh > 13.0) this.virtualGear = 2;
-        else if (this.virtualGear === 2 && this.smoothKmh < 9.5) this.virtualGear = 1;
-        else if (this.virtualGear === 2 && this.smoothKmh > 25.0) this.virtualGear = 3;
-        else if (this.virtualGear === 3 && this.smoothKmh < 20.5) this.virtualGear = 2;
-        else if (this.virtualGear === 3 && this.smoothKmh > 37.5) this.virtualGear = 4;
-        else if (this.virtualGear === 4 && this.smoothKmh < 32.5) this.virtualGear = 3;
+        // Drive RPM directly from real 6-speed physics gearbox (with clean fallback if physData omitted)
+        let targetRpm;
+        if (physData && typeof physData.rpmNorm === 'number') {
+            targetRpm = Math.max(physData.rpmNorm, this.smoothPtoLoad * 0.44);
+        } else {
+            targetRpm = Math.max(Math.min(1, this.smoothKmh / 48) * 0.55 + this.smoothThrottle * 0.18, this.smoothPtoLoad * 0.44);
+        }
+        targetRpm = Math.max(0, Math.min(1, targetRpm));
 
-        let gearRatio = 0;
-        if (this.virtualGear === 1) gearRatio = Math.min(1, this.smoothKmh / 13.5);
-        else if (this.virtualGear === 2) gearRatio = 0.34 + Math.max(0, Math.min(1, (this.smoothKmh - 9.5) / 16.0)) * 0.66;
-        else if (this.virtualGear === 3) gearRatio = 0.40 + Math.max(0, Math.min(1, (this.smoothKmh - 20.5) / 17.5)) * 0.60;
-        else gearRatio = 0.46 + Math.max(0, Math.min(1, (this.smoothKmh - 32.5) / 18.0)) * 0.54;
-
-        const targetRpm = Math.min(1, Math.max(gearRatio * 0.80 + this.smoothThrottle * 0.22, this.smoothPtoLoad * 0.46));
-        const rpmRate = targetRpm > this.smoothRpm ? 4.8 : 3.2;
+        // Fast downward tracking during upshifts so every D1->D2->D3->D4 drop is clearly audible!
+        const rpmRate = shiftDip ? 14.0 : (targetRpm > this.smoothRpm ? 6.5 : 8.5);
         this.smoothRpm += (targetRpm - this.smoothRpm) * (1 - Math.exp(-dt * rpmRate));
 
-        const baseF = 53 + this.smoothRpm * 62; // 53Hz idle -> 115Hz under load (silky & deep)
-        const chugF = 13.5 + this.smoothRpm * 15.5;
-        const cutoff = 205 + this.smoothRpm * 285 + this.smoothThrottle * 105 + this.smoothPtoLoad * 65;
+        // Calm, deep muffled heavy diesel curve (~700..2050 RPM ceiling — NEVER shrill)
+        const baseF = 43 + this.smoothRpm * 43; // 43 Hz idle -> 86 Hz max cap
+        const chugF = 11.2 + this.smoothRpm * 14.5;
+        const cockpitCut = inCockpit ? -52 : 0;
+        const shiftCut = shiftDip ? -75 : 0;
+        const cutoff1 = Math.max(130, 175 + this.smoothRpm * 155 + this.smoothThrottle * 75 + this.smoothPtoLoad * 45 + cockpitCut + shiftCut);
+        const cutoff2 = Math.max(165, cutoff1 * 1.24);
 
-        // Gentle ducking when loud trash dump foley is active so action SFX stays crisp
-        const dumpDuck = now < this._dumpBusyUntil ? 0.72 : 1.0;
+        const dumpDuck = now < this._dumpBusyUntil ? 0.68 : 1.0;
+        const cabGain = inCockpit ? 0.84 : 1.0;
+        const tau = shiftDip ? 0.032 : 0.06;
 
-        this.cylOsc1.frequency.setTargetAtTime(baseF, now, 0.075);
-        this.cylOsc2.frequency.setTargetAtTime(baseF * 1.5, now, 0.075);
-        this.subOsc.frequency.setTargetAtTime(baseF * 0.75, now, 0.075);
-        this.chugLfo.frequency.setTargetAtTime(chugF, now, 0.08);
-        this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.09);
-        this.engineGain.gain.setTargetAtTime((0.18 + this.smoothRpm * 0.12 + this.smoothThrottle * 0.075 + this.smoothPtoLoad * 0.04) * dumpDuck, now, 0.09);
-        this.exhaustFilter.frequency.setTargetAtTime(160 + this.smoothRpm * 180, now, 0.09);
-        this.exhaustGain.gain.setTargetAtTime((0.11 + this.smoothRpm * 0.13 + this.smoothThrottle * 0.09) * dumpDuck, now, 0.09);
+        this.cylOsc1.frequency.setTargetAtTime(baseF, now, tau);
+        this.cylOsc2.frequency.setTargetAtTime(baseF * 1.5, now, tau);
+        this.subOsc.frequency.setTargetAtTime(baseF * 0.67, now, tau);
+        this.chugLfo.frequency.setTargetAtTime(chugF, now, 0.065);
+        // Stronger rhythmic chug at idle/low RPM, smoother deep thrum at cruise
+        if (this.chugGain) {
+            this.chugGain.gain.setTargetAtTime(52 - this.smoothRpm * 18, now, 0.08);
+        }
+        this.engineFilter.frequency.setTargetAtTime(cutoff1, now, tau);
+        if (this.engineFilter2) {
+            this.engineFilter2.frequency.setTargetAtTime(cutoff2, now, tau);
+        }
+        this.engineGain.gain.setTargetAtTime(
+            (0.17 + this.smoothRpm * 0.095 + this.smoothThrottle * 0.065 + this.smoothPtoLoad * 0.035) * dumpDuck * cabGain,
+            now, 0.075
+        );
+        this.exhaustFilter.frequency.setTargetAtTime(130 + this.smoothRpm * 125 + (inCockpit ? -25 : 0), now, 0.08);
+        this.exhaustGain.gain.setTargetAtTime(
+            (0.10 + this.smoothRpm * 0.11 + this.smoothThrottle * 0.08) * dumpDuck * cabGain,
+            now, 0.075
+        );
         if (this.roadGain) {
-            const roadVol = Math.min(0.18, Math.max(0, (this.smoothKmh - 2) / 42) * 0.18);
+            const roadVol = Math.min(0.16, Math.max(0, (this.smoothKmh - 3) / 48) * 0.16) * (inCockpit ? 0.78 : 1.0);
             this.roadGain.gain.setTargetAtTime(roadVol, now, 0.10);
         }
 
-        if (this.wasBraking && !braking && this.smoothKmh > 1.8) {
+        if (this.wasBraking && !braking && this.smoothKmh > 2.2) {
             this.playAirBrake();
         }
         this.wasBraking = !!braking;

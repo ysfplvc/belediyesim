@@ -10,7 +10,9 @@ function buildLivingCity(roadCoords, blockCenters) {
 
     const carColors = [0xdc2626, 0x2563eb, 0xf8fafc, 0x334155, 0xf59e0b, 0x0f766e, 0x64748b, 0x7c2d12];
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.15, metalness: 0.3 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x181a1d, roughness: 0.88 });
+    const tireMat = attachWinterWeatheringShader(new THREE.MeshStandardMaterial({ color: 0x181a1d, roughness: 0.88 }), {
+        splashMaxY: 0.65, splashStrength: 0.65, snowTopStrength: 0.18, isTire: true, tag: 'ai_tire'
+    });
     const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 10);
     wheelGeo.rotateZ(Math.PI / 2);
     const carShadowMat = new THREE.MeshBasicMaterial({
@@ -57,9 +59,9 @@ function buildLivingCity(roadCoords, blockCenters) {
 
     laneConfigs.forEach((cfg, idx) => {
         const g = new THREE.Group();
-        const bodyMat = new THREE.MeshStandardMaterial({
-            color: carColors[idx % carColors.length], roughness: 0.28, metalness: 0.38
-        });
+        const bodyMat = attachWinterWeatheringShader(new THREE.MeshStandardMaterial({
+            color: carColors[idx % carColors.length], roughness: 0.28, metalness: 0.38, envMapIntensity: 1.25
+        }), { splashMaxY: 0.68, splashStrength: 0.72, snowTopStrength: 0.68, tag: 'ai_car' });
         const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.65, metalness: 0.3 });
         const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.82 });
 
@@ -153,7 +155,8 @@ function buildLivingCity(roadCoords, blockCenters) {
         const cShGeo = new THREE.PlaneGeometry(2.75, len + 1.0);
         cShGeo.rotateX(-Math.PI / 2);
         const cShadow = new THREE.Mesh(cShGeo, carShadowMat);
-        cShadow.position.y = 0.095;
+        cShadow.position.y = 0.098;
+        cShadow.renderOrder = 6;
         g.add(cShadow);
 
         // Glowing brake lights & headlights
@@ -265,6 +268,7 @@ function buildLivingCity(roadCoords, blockCenters) {
 
         const pShadow = new THREE.Mesh(pedShadowGeo, pedShadowMat);
         pShadow.position.y = 0.015;
+        pShadow.renderOrder = 6;
         pg.add(pShadow);
 
         const isX = edge < 2;
@@ -389,6 +393,6 @@ function updateLivingCity(dt) {
         if (p.armR) p.armR.rotation.x = s * 0.42;
         const bob = Math.abs(Math.cos(p.phase)) * 0.025;
         p.group.position.y = 0.24 + bob;
-        if (p.shadow) p.shadow.position.y = 0.015 - bob;
+        if (p.shadow) p.shadow.position.y = (state.weather === 2 ? 0.078 : 0.015) - bob;
     });
 }

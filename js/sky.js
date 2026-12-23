@@ -9,46 +9,47 @@ let skyStarPoints = null;
 let sunDiscMesh = null;
 let sunHaloMesh = null;
 let cloudMatRef = null;
+let cloudDomeHigh = null, cloudDomeLow = null;
 let hemiLightRef = null;
 
 const TIME_MODES = [
     {
-        // Balanced warm-sunlight / cool-shadow contrast (cinematic PC look, NOT washed out!)
+        // Balanced warm-sunlight / cool-shadow contrast (cinematic ~27 deg sun, ACES exposure 1.02)
         label: 'Gündüz', icon: '☀️',
-        bg: 0x9fb5c7, fog: 0xc2b9ae, fogDens: 0.0022,
-        sunColor: 0xffe2ba, sunInt: 1.18, sunPos: [72, 42, -52],
-        hemiSky: 0x9ec0e6, hemiGround: 0x4b4238, hemiInt: 0.44,
-        cloudCol: 0xede5dc, exposure: 0.80,
-        stops: ['#2f5a8a', '#648db5', '#bfb9b0', '#dfd2c3'],
-        envGround: '#3e3932',
-        sunDiscCol: 0xfff1d6, sunDiscOpacity: 0.92,
-        bloomThreshold: 0.92, bloomStrength: 0.16, bloomRadius: 0.42,
+        bg: 0x9ab5cc, fog: 0xc4ccd4, fogDens: 0.0020,
+        sunColor: 0xfff3e0, sunInt: 1.42, sunPos: [72, 46, -52],
+        hemiSky: 0x8fb7e3, hemiGround: 0x524c44, hemiInt: 0.54,
+        cloudCol: 0xf0ebe4, exposure: 1.02,
+        stops: ['#285488', '#5e8cb8', '#b8c4cf', '#e2dcd2'],
+        envGround: '#433f39',
+        sunDiscCol: 0xfff4dc, sunDiscOpacity: 0.94,
+        bloomThreshold: 0.94, bloomStrength: 0.16, bloomRadius: 0.42,
         stars: false, lampsOn: false, winGlow: 0.0
     },
     {
         // Rich dramatic Golden Hour sunset
         label: 'Akşamüstü', icon: '🌅',
-        bg: 0xb9724f, fog: 0xba7855, fogDens: 0.0028,
-        sunColor: 0xff9447, sunInt: 1.28, sunPos: [-92, 18, -36],
-        hemiSky: 0xd19479, hemiGround: 0x352c32, hemiInt: 0.38,
-        cloudCol: 0xe3a884, exposure: 0.82,
+        bg: 0xb9724f, fog: 0xba7855, fogDens: 0.0026,
+        sunColor: 0xff9447, sunInt: 1.48, sunPos: [-92, 20, -36],
+        hemiSky: 0xd19479, hemiGround: 0x382e34, hemiInt: 0.44,
+        cloudCol: 0xe3a884, exposure: 1.04,
         stops: ['#22305a', '#693e66', '#c6664b', '#eab072'],
         envGround: '#322624',
         sunDiscCol: 0xffb36b, sunDiscOpacity: 0.95,
-        bloomThreshold: 0.80, bloomStrength: 0.28, bloomRadius: 0.50,
+        bloomThreshold: 0.84, bloomStrength: 0.26, bloomRadius: 0.50,
         stars: false, lampsOn: true, winGlow: 0.65
     },
     {
         // Deep crisp indigo-navy night with glowing lamps & warm windows
         label: 'Gece', icon: '🌙',
-        bg: 0x081120, fog: 0x0b1526, fogDens: 0.0033,
-        sunColor: 0x7ca2d6, sunInt: 0.36, sunPos: [-58, 62, -48],
-        hemiSky: 0x1d345c, hemiGround: 0x0f141b, hemiInt: 0.28,
-        cloudCol: 0x19253a, exposure: 0.92,
+        bg: 0x081120, fog: 0x0b1526, fogDens: 0.0031,
+        sunColor: 0x7ca2d6, sunInt: 0.40, sunPos: [-58, 62, -48],
+        hemiSky: 0x1d345c, hemiGround: 0x0f141b, hemiInt: 0.30,
+        cloudCol: 0x19253a, exposure: 1.08,
         stops: ['#030710', '#0a1528', '#112039', '#1a2c47'],
         envGround: '#0d121a',
         sunDiscCol: 0xdce8fa, sunDiscOpacity: 0.78,
-        bloomThreshold: 0.66, bloomStrength: 0.40, bloomRadius: 0.55,
+        bloomThreshold: 0.70, bloomStrength: 0.38, bloomRadius: 0.55,
         stars: true, lampsOn: true, winGlow: 1.35
     }
 ];
@@ -85,27 +86,39 @@ function _makeSunHaloTex() {
     return new THREE.CanvasTexture(c);
 }
 
-function updateEnvironmentMap(mode) {
+function updateEnvironmentMap(mode, isSnow) {
     if (!pmremGenerator || !renderer) return;
     try {
         const envScene = new THREE.Scene();
-        const envTex = _makeSkyTex(mode.stops, mode.envGround);
+        const stops = (isSnow && state.timeOfDay === 0)
+            ? ['#356091', '#7ea4c9', '#c6d5e3', '#dce6f0']
+            : mode.stops;
+        const groundCol = (isSnow && state.timeOfDay !== 2) ? '#78899c' : mode.envGround;
+        const envTex = _makeSkyTex(stops, groundCol);
         const envSphere = new THREE.Mesh(
             new THREE.SphereGeometry(40, 20, 14),
             new THREE.MeshBasicMaterial({ map: envTex, side: THREE.BackSide })
         );
         envScene.add(envSphere);
 
-        // Bright sun/moon disc baked into envMap for sharp metallic & glass specular highlights!
+        // Bright sun/moon disc + soft atmospheric sky bounce baked into PMREM for crisp glass, slush & paint IBL!
         const sDir = new THREE.Vector3(mode.sunPos[0], mode.sunPos[1], mode.sunPos[2]).normalize();
         const sSpot = new THREE.Mesh(
-            new THREE.SphereGeometry(3.2, 10, 8),
+            new THREE.SphereGeometry(3.8, 12, 8),
             new THREE.MeshBasicMaterial({ color: mode.sunDiscCol })
         );
         sSpot.position.copy(sDir).multiplyScalar(32);
         envScene.add(sSpot);
 
-        const nextRT = pmremGenerator.fromScene(envScene, 0.04);
+        const skyBounce = new THREE.Mesh(
+            new THREE.PlaneGeometry(24, 14),
+            new THREE.MeshBasicMaterial({ color: state.timeOfDay === 2 ? 0x1c2f4f : 0xcde2f8, side: THREE.DoubleSide })
+        );
+        skyBounce.position.set(-sDir.x * 26, 16, -sDir.z * 26);
+        skyBounce.lookAt(0, 0, 0);
+        envScene.add(skyBounce);
+
+        const nextRT = pmremGenerator.fromScene(envScene, 0.03);
         if (currentEnvRT) currentEnvRT.dispose();
         currentEnvRT = nextRT;
         scene.environment = currentEnvRT.texture;
@@ -114,7 +127,72 @@ function updateEnvironmentMap(mode) {
         envSphere.material.dispose();
         sSpot.geometry.dispose();
         sSpot.material.dispose();
+        skyBounce.geometry.dispose();
+        skyBounce.material.dispose();
     } catch (e) {}
+}
+
+function _makeSoftCloudTex(seedOffset, coverage = 1.0) {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 512, 256);
+
+    // Deterministic pseudo-random helper for clean reproducible cloud banks
+    let s = 1337 + seedOffset * 97;
+    const rnd = () => {
+        s = (s * 16807) % 2147483647;
+        return (s - 1) / 2147483646;
+    };
+
+    const puffCount = Math.round(74 * coverage);
+    for (let i = 0; i < puffCount; i++) {
+        const cx = rnd() * 512;
+        const cy = 22 + rnd() * 164;
+        const lobes = 3 + Math.floor(rnd() * 3);
+        const baseR = 22 + rnd() * 34;
+        for (let l = 0; l < lobes; l++) {
+            const ox = cx + (rnd() - 0.5) * baseR * 1.9;
+            const oy = cy + (rnd() - 0.5) * baseR * 0.42;
+            const rx = baseR * (0.65 + rnd() * 0.72);
+            const ry = rx * (0.34 + rnd() * 0.18);
+            const alpha = (0.14 + rnd() * 0.22) * (1.0 - Math.max(0, (oy - 145) / 85) * 0.45);
+            // Draw wrapped horizontally so u=0 and u=1 join seamlessly with zero sky seam!
+            [-512, 0, 512].forEach(shift => {
+                const wx = ox + shift;
+                if (wx + rx < 0 || wx - rx > 512) return;
+                ctx.save();
+                ctx.translate(wx, oy);
+                ctx.scale(1, ry / rx);
+                const g = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
+                g.addColorStop(0.0, `rgba(255,255,255,${alpha.toFixed(3)})`);
+                g.addColorStop(0.48, `rgba(246,249,255,${(alpha * 0.58).toFixed(3)})`);
+                g.addColorStop(1.0, 'rgba(240,245,255,0.0)');
+                ctx.fillStyle = g;
+                ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+                ctx.restore();
+            });
+        }
+    }
+
+    // Smooth vertical horizon fade mask -> clouds dissolve organically into the horizon!
+    ctx.globalCompositeOperation = 'destination-in';
+    const mask = ctx.createLinearGradient(0, 0, 0, 256);
+    mask.addColorStop(0.0, 'rgba(255,255,255,0.72)');
+    mask.addColorStop(0.14, 'rgba(255,255,255,1.0)');
+    mask.addColorStop(0.60, 'rgba(255,255,255,1.0)');
+    mask.addColorStop(0.86, 'rgba(255,255,255,0.18)');
+    mask.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = mask;
+    ctx.fillRect(0, 0, 512, 256);
+    ctx.globalCompositeOperation = 'source-over';
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = 4;
+    return tex;
 }
 
 function buildSkyAndClouds() {
@@ -163,20 +241,38 @@ function buildSkyAndClouds() {
     skyStarPoints.visible = false;
     scene.add(skyStarPoints);
 
-    cloudMatRef = new THREE.MeshStandardMaterial({ color: 0xede5dc, roughness: 0.96, metalness: 0.0 });
-    for (let i = 0; i < 24; i++) {
-        const cg = new THREE.Group();
-        const puffs = 3 + (i % 3);
-        for (let p = 0; p < puffs; p++) {
-            const m = new THREE.Mesh(new THREE.SphereGeometry(6.0 + Math.random() * 5.0, 10, 7), cloudMatRef);
-            m.position.set((p - 1) * 6.5, (Math.random() - 0.5) * 1.8, (Math.random() - 0.5) * 4.0);
-            m.scale.set(1.4, 0.48, 0.98);
-            cg.add(m);
-        }
-        cg.position.set(-240 + Math.random() * 480, 68 + Math.random() * 26, -240 + Math.random() * 480);
-        scene.add(cg);
-        clouds.push({ group: cg, speed: 0.75 + Math.random() * 0.85 });
-    }
+    // Lightweight 2-layer soft transparent cloud domes (2 draw calls total, zero hard oval spheres!)
+    clouds = [];
+    cloudMatRef = null;
+    cloudDomeHigh = new THREE.Mesh(
+        new THREE.SphereGeometry(475, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.49),
+        new THREE.MeshBasicMaterial({
+            map: _makeSoftCloudTex(0, 1.0),
+            color: 0xf7f9fc,
+            transparent: true,
+            opacity: 0.58,
+            side: THREE.BackSide,
+            depthWrite: false,
+            fog: false
+        })
+    );
+    cloudDomeHigh.renderOrder = -2;
+    scene.add(cloudDomeHigh);
+
+    cloudDomeLow = new THREE.Mesh(
+        new THREE.SphereGeometry(445, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.48),
+        new THREE.MeshBasicMaterial({
+            map: _makeSoftCloudTex(17, 0.85),
+            color: 0xebeef4,
+            transparent: true,
+            opacity: 0.44,
+            side: THREE.BackSide,
+            depthWrite: false,
+            fog: false
+        })
+    );
+    cloudDomeLow.renderOrder = -1;
+    scene.add(cloudDomeLow);
 }
 
 const WEATHER_MODES = [
@@ -226,13 +322,89 @@ function buildWeatherSystems() {
     snowSystem = new THREE.Points(
         sGeo,
         new THREE.PointsMaterial({
-            color: 0xf4f8fc, map: Tex.snowFlake || null, size: 0.13,
-            transparent: true, opacity: 0.82, depthWrite: false, sizeAttenuation: true
+            color: 0xe6eff8, map: Tex.snowFlake || null, size: 0.17,
+            transparent: true, opacity: 0.88, depthWrite: false, sizeAttenuation: true
         })
     );
     snowSystem.frustumCulled = false;
     snowSystem.visible = false;
     scene.add(snowSystem);
+}
+
+function applySnowMaterials(isSnow) {
+    if (typeof winterShaderUniforms !== 'undefined' && winterShaderUniforms.uWinterAmount) {
+        winterShaderUniforms.uWinterAmount.value = isSnow ? 1.0 : 0.0;
+    }
+    if (typeof snowMaterialsRegistry !== 'undefined') {
+        for (let i = 0; i < snowMaterialsRegistry.length; i++) {
+            const entry = snowMaterialsRegistry[i];
+            const m = entry.mat;
+            const orig = m && m.userData && m.userData._origSnowState;
+            if (!m || !orig) continue;
+            if (isSnow) {
+                if (entry.snowMap) m.map = entry.snowMap;
+                if (entry.snowBumpMap) m.bumpMap = entry.snowBumpMap;
+                if (entry.snowBumpScale !== null && typeof m.bumpScale === 'number') m.bumpScale = entry.snowBumpScale;
+                if (entry.snowRoughnessMap) m.roughnessMap = entry.snowRoughnessMap;
+                if (entry.snowVertexColors !== null) m.vertexColors = entry.snowVertexColors;
+                if (orig.color && m.color && entry.snowColor) {
+                    m.color.copy(orig.color).lerp(entry.snowColor, entry.snowBlend);
+                }
+                if (entry.snowRoughness !== null && typeof m.roughness === 'number') {
+                    m.roughness = entry.snowRoughness;
+                }
+                if (entry.snowEnvMapIntensity !== null && typeof m.envMapIntensity === 'number') {
+                    m.envMapIntensity = entry.snowEnvMapIntensity;
+                }
+                if (entry.snowEmissive && m.emissive) {
+                    m.emissive.copy(entry.snowEmissive);
+                    if (entry.snowEmissiveIntensity !== null) m.emissiveIntensity = entry.snowEmissiveIntensity;
+                }
+            } else {
+                m.map = orig.map;
+                m.bumpMap = orig.bumpMap;
+                if (orig.bumpScale !== null && typeof m.bumpScale === 'number') m.bumpScale = orig.bumpScale;
+                m.roughnessMap = orig.roughnessMap;
+                m.vertexColors = orig.vertexColors;
+                if (orig.color && m.color) m.color.copy(orig.color);
+                if (orig.roughness !== null && typeof m.roughness === 'number') m.roughness = orig.roughness;
+                if (orig.envMapIntensity !== null && typeof m.envMapIntensity === 'number') m.envMapIntensity = orig.envMapIntensity;
+                if (orig.emissive && m.emissive) m.emissive.copy(orig.emissive);
+                if (orig.emissiveIntensity !== null && typeof m.emissiveIntensity === 'number') {
+                    m.emissiveIntensity = orig.emissiveIntensity;
+                }
+            }
+            m.needsUpdate = true;
+        }
+    }
+
+    // Swap mountain slope-aware winter vertex colors (keeps dark granite cliffs visible against snowy peaks!)
+    if (typeof mountainMeshRef !== 'undefined' && mountainMeshRef && mountainMeshRef.userData) {
+        const ud = mountainMeshRef.userData;
+        if (ud.snowColorAttr && ud.origColorAttr) {
+            mountainMeshRef.geometry.setAttribute('color', isSnow ? ud.snowColorAttr : ud.origColorAttr);
+            mountainMeshRef.geometry.attributes.color.needsUpdate = true;
+        }
+    }
+
+    // Lift ground contact AO shadows cleanly above snow blanket in Snow mode (zero buried shadows!)
+    if (typeof snowContactLiftRefs !== 'undefined') {
+        for (let i = 0; i < snowContactLiftRefs.length; i++) {
+            const ref = snowContactLiftRefs[i];
+            if (ref && ref.obj) ref.obj.position.y = isSnow ? ref.snowY : ref.dryY;
+        }
+    }
+    if (typeof contactShadowMesh !== 'undefined' && contactShadowMesh) {
+        contactShadowMesh.position.y = isSnow ? 0.098 : 0.072;
+        contactShadowMesh.renderOrder = isSnow ? 7 : 0;
+    }
+    if (typeof updateTruckSnowVisuals === 'function') {
+        updateTruckSnowVisuals(
+            typeof vehicle !== 'undefined' ? (vehicle.snowAccum || 0) : 0,
+            typeof vehicle !== 'undefined' ? (vehicle.dirtLevel || 0) : 0,
+            !!isSnow
+        );
+    }
 }
 
 function setWeather(modeIdx) {
@@ -253,16 +425,64 @@ function setWeather(modeIdx) {
         if (typeof seedWindshieldWeather === 'function') seedWindshieldWeather(state.weather);
         if (state.weather === 2 && typeof tireTracksPool !== 'undefined' && tireTracksPool && tireTracksPool.mesh) {
             tireTracksPool.mesh.visible = true;
-            if (typeof vehicle !== 'undefined' && vehicle.lastTrackPos) vehicle.lastTrackPos.set(9999, 0, 9999);
+            if (typeof resetWheelTrackAnchors === 'function') resetWheelTrackAnchors();
         } else if (typeof clearTireTracks === 'function') {
             clearTireTracks();
         }
     }
-
-    // Bright frosty ground & snow-dusted mountain tint during snow (balanced, NOT clipped!)
-    if (typeof groundMeshRef !== 'undefined' && groundMeshRef && groundMeshRef.material) {
-        groundMeshRef.material.color.setHex(state.weather === 2 ? 0xe0eaf4 : 0xffffff);
+    if (typeof winterShaderUniforms !== 'undefined') {
+        if (winterShaderUniforms.uRainAmount) winterShaderUniforms.uRainAmount.value = (state.weather === 1) ? 1.0 : 0.0;
     }
+    if (state.weather === 2) {
+        if (typeof SnowField !== 'undefined' && SnowField.ready) {
+            SnowField.setVisible(true);
+            SnowField.resetWheelAnchors();
+        }
+        if (typeof tireTracksPool !== 'undefined' && tireTracksPool && tireTracksPool.mesh && typeof SnowField !== 'undefined' && SnowField.ready) {
+            tireTracksPool.mesh.visible = false;
+        }
+        if (typeof vehicle !== 'undefined') {
+            vehicle.snowCoat = 0.0;
+            vehicle.slushCoat = 0.0;
+            vehicle.snowAccum = 0.0;
+            vehicle.dirtLevel = vehicle.mudCoat || 0.0;
+            if (typeof winterShaderUniforms !== 'undefined') {
+                winterShaderUniforms.uSnowCoat.value = 0.0;
+                winterShaderUniforms.uSlushCoat.value = 0.0;
+                winterShaderUniforms.uSnowAccum.value = 0.0;
+            }
+        }
+    } else {
+        if (typeof SnowField !== 'undefined' && SnowField.ready) {
+            SnowField.setVisible(false);
+            if (state.weather === 0) SnowField.reset();
+        }
+        if (typeof clearSnowSprayPool === 'function') clearSnowSprayPool();
+        if (typeof vehicle !== 'undefined') {
+            vehicle.wheelspin = 0;
+            vehicle.absActive = false;
+            if (state.weather === 0) {
+                vehicle.snowCoat = 0.0;
+                vehicle.slushCoat = 0.0;
+                vehicle.mudCoat = 0.0;
+                vehicle.wetness = 0.0;
+                vehicle.snowAccum = 0.0;
+                vehicle.dirtLevel = 0.0;
+                if (typeof winterShaderUniforms !== 'undefined') {
+                    winterShaderUniforms.uSnowCoat.value = 0.0;
+                    winterShaderUniforms.uSlushCoat.value = 0.0;
+                    winterShaderUniforms.uMudCoat.value = 0.0;
+                    winterShaderUniforms.uWetness.value = 0.0;
+                    winterShaderUniforms.uSnowAccum.value = 0.0;
+                    winterShaderUniforms.uDirtLevel.value = 0.0;
+                }
+            }
+            // In Rain (1), keep existing snowCoat/slushCoat/mudCoat for a few seconds so you visibly watch the rain wash the truck clean!
+        }
+    }
+
+    // Apply/restore ALL registered outdoor winter materials using their saved original userData states!
+    applySnowMaterials(state.weather === 2);
 
     // Re-apply time-of-day mood blended with weather atmosphere
     setTimeOfDay(state.timeOfDay);
@@ -334,7 +554,9 @@ function setTimeOfDay(modeIdx) {
     scene.background.copy(bgCol);
     scene.fog.color.copy(fogCol);
     scene.fog.density = m.fogDens * wm.fogMult;
-    renderer.toneMappingExposure = m.exposure * (state.weather === 1 ? 0.90 : 1.0);
+    renderer.toneMappingExposure = state.weather === 1
+        ? m.exposure * 0.92
+        : (state.weather === 2 && state.timeOfDay === 0 ? 0.90 : m.exposure);
 
     if (skyDomeMesh) {
         if (skyDomeMesh.material.map) skyDomeMesh.material.map.dispose();
@@ -356,24 +578,64 @@ function setTimeOfDay(modeIdx) {
     if (skyStarPoints) skyStarPoints.visible = m.stars;
     if (cloudMatRef) cloudMatRef.color.setHex(m.cloudCol);
 
+    // Sync soft 2-layer sky clouds across Day / Dusk / Night & Sunny / Rain / Snow
+    const w = state.weather || 0;
+    if (cloudDomeHigh && cloudDomeHigh.material) {
+        if (state.timeOfDay === 2) {
+            cloudDomeHigh.material.color.setHex(0x18273e);
+            cloudDomeHigh.material.opacity = w === 0 ? 0.14 : 0.24;
+        } else if (state.timeOfDay === 1) {
+            cloudDomeHigh.material.color.setHex(w === 1 ? 0x8e726e : (w === 2 ? 0xc8b2ab : 0xffbe94));
+            cloudDomeHigh.material.opacity = w === 0 ? 0.64 : 0.74;
+        } else {
+            cloudDomeHigh.material.color.setHex(w === 1 ? 0x7b8b9c : (w === 2 ? 0xd2dde8 : 0xf7f9fc));
+            cloudDomeHigh.material.opacity = w === 1 ? 0.78 : (w === 2 ? 0.76 : 0.58);
+        }
+    }
+    if (cloudDomeLow && cloudDomeLow.material) {
+        if (state.timeOfDay === 2) {
+            cloudDomeLow.material.color.setHex(0x132034);
+            cloudDomeLow.material.opacity = w === 0 ? 0.09 : 0.18;
+        } else if (state.timeOfDay === 1) {
+            cloudDomeLow.material.color.setHex(w === 1 ? 0x6f595a : (w === 2 ? 0xa99694 : 0xe88966));
+            cloudDomeLow.material.opacity = w === 0 ? 0.50 : 0.62;
+        } else {
+            cloudDomeLow.material.color.setHex(w === 1 ? 0x637384 : (w === 2 ? 0xbac8d6 : 0xebeef4));
+            cloudDomeLow.material.opacity = w === 1 ? 0.68 : (w === 2 ? 0.64 : 0.44);
+        }
+    }
+
     if (sunLight) {
-        sunLight.color.setHex(m.sunColor);
-        sunLight.intensity = m.sunInt;
+        if (state.weather === 2 && state.timeOfDay === 0) {
+            // Warm winter sun (#ffeed6) sculpting long shadows across 3D snow drifts & ruts!
+            sunLight.color.setHex(0xffeed6);
+            sunLight.intensity = m.sunInt * 1.06;
+        } else {
+            sunLight.color.setHex(m.sunColor);
+            sunLight.intensity = m.sunInt;
+        }
     }
     if (hemiLightRef) {
-        hemiLightRef.color.setHex(m.hemiSky);
-        hemiLightRef.groundColor.setHex(m.hemiGround);
-        hemiLightRef.intensity = m.hemiInt;
+        if (state.weather === 2 && state.timeOfDay !== 2) {
+            // Deeper cool winter blue shadow fill -> breaks flat white paper look instantly!
+            hemiLightRef.color.setHex(0x6b9ad0);
+            hemiLightRef.groundColor.setHex(0x36475c);
+            hemiLightRef.intensity = state.timeOfDay === 0 ? 0.36 : 0.44;
+        } else {
+            hemiLightRef.color.setHex(m.hemiSky);
+            hemiLightRef.groundColor.setHex(m.hemiGround);
+            hemiLightRef.intensity = m.hemiInt;
+        }
     }
 
     if (bloomPass) {
-        bloomPass.threshold = m.bloomThreshold;
-        bloomPass.strength = m.bloomStrength;
+        bloomPass.threshold = state.weather === 2 && state.timeOfDay === 0 ? 0.98 : m.bloomThreshold;
+        bloomPass.strength = state.weather === 2 && state.timeOfDay === 0 ? 0.08 : m.bloomStrength;
         bloomPass.radius = m.bloomRadius;
     }
 
     // Bake fresh sky reflection map into scene.environment!
-    updateEnvironmentMap(m);
+    updateEnvironmentMap(m, state.weather === 2);
 
     // Toggle street lamps & glowing windows (respecting per-material nightScale!)
     nightWindowMats.forEach(mat => {
@@ -385,16 +647,39 @@ function setTimeOfDay(modeIdx) {
     });
     streetLampLights.forEach(pl => { pl.intensity = m.lampsOn ? (state.timeOfDay === 2 ? 2.1 : 0.90) : 0; });
 
-    // Subtle night / rain damp-asphalt specular sheen for headlights & amber beacons!
-    if (typeof roadMatRef !== 'undefined' && roadMatRef) {
-        let rVal = state.timeOfDay === 2 ? 0.62 : (state.timeOfDay === 1 ? 0.85 : 1.0);
-        if (state.weather === 1) rVal = Math.min(rVal, 0.38); // wet shiny rain asphalt!
-        else if (state.weather === 2) rVal = 0.88;
-        roadMatRef.roughness = rVal;
-        roadMatRef.color.setHex(state.weather === 2 ? 0xdde7f0 : 0xffffff);
-        roadMatRef.envMapIntensity = state.weather === 1 ? 1.85 : (state.timeOfDay === 2 ? 1.55 : 1.0);
-        roadMatRef.needsUpdate = true;
-    }
+    // Weather-aware asphalt contrast (darker slushy charcoal-grey in Snow vs. wet sheen in Rain vs. saved original in Dry!)
+    const asphaltMats = [
+        typeof roadMatRef !== 'undefined' ? roadMatRef : null,
+        typeof interMatRef !== 'undefined' ? interMatRef : null,
+        typeof lfRoadMatRef !== 'undefined' ? lfRoadMatRef : null
+    ];
+    asphaltMats.forEach(rm => {
+        if (!rm) return;
+        if (!rm.userData) rm.userData = {};
+        if (!rm.userData._origRoadState) {
+            rm.userData._origRoadState = {
+                color: rm.color ? rm.color.clone() : new THREE.Color(0xffffff),
+                roughness: typeof rm.roughness === 'number' ? rm.roughness : 1.0,
+                envMapIntensity: typeof rm.envMapIntensity === 'number' ? rm.envMapIntensity : 1.0
+            };
+        }
+        const origR = rm.userData._origRoadState;
+        if (state.weather === 2) {
+            // Slushy darker charcoal-grey asphalt for unmistakable contrast against bright snow-covered surroundings
+            rm.color.copy(origR.color).multiplyScalar(0.68);
+            rm.roughness = 0.64;
+            rm.envMapIntensity = state.timeOfDay === 2 ? 1.45 : 1.15;
+        } else if (state.weather === 1) {
+            rm.color.copy(origR.color).multiplyScalar(0.84);
+            rm.roughness = 0.36;
+            rm.envMapIntensity = 1.85;
+        } else {
+            rm.color.copy(origR.color);
+            rm.roughness = state.timeOfDay === 2 ? Math.min(origR.roughness, 0.62) : (state.timeOfDay === 1 ? Math.min(origR.roughness, 0.85) : origR.roughness);
+            rm.envMapIntensity = state.timeOfDay === 2 ? 1.55 : origR.envMapIntensity;
+        }
+        rm.needsUpdate = true;
+    });
 
     // Sync cockpit interior material mood across Gündüz / Akşamüstü / Gece (supports matcap & standard!)
     if (typeof cockpitInteriorMats !== 'undefined' && cockpitInteriorMats.length > 0) {
@@ -420,6 +705,9 @@ function setTimeOfDay(modeIdx) {
     if (btn) {
         btn.innerHTML = `<span class="text-sm leading-none">${m.icon}</span>`;
         btn.title = `Zaman: ${m.label} (T)`;
+    }
+    if (typeof SnowField !== 'undefined' && SnowField.ready) {
+        SnowField.syncLighting(state.timeOfDay);
     }
 }
 

@@ -5,16 +5,30 @@
  * ============================================================
  */
 function buildCity() {
-    // 1. Massive Grass Terrain with Bump Map
+    // 1. Sculpted 3D Outer Terrain & Meadows (120x120 subdivided, synced 1:1 with sampleTerrainRelief!)
+    const groundGeo = new THREE.PlaneGeometry(520, 520, 120, 120);
+    groundGeo.rotateX(-Math.PI / 2);
+    const gPos = groundGeo.attributes.position;
+    for (let i = 0; i < gPos.count; i++) {
+        const gx = gPos.getX(i);
+        const gz = gPos.getZ(i);
+        gPos.setY(i, typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(gx, gz, false) : 0);
+    }
+    groundGeo.computeVertexNormals();
     const ground = new THREE.Mesh(
-        new THREE.PlaneGeometry(520, 520),
+        groundGeo,
         new THREE.MeshStandardMaterial({
-            map: Tex.grass, bumpMap: Tex.grassBump, bumpScale: 0.08, roughness: 0.96, metalness: 0.0
+            map: Tex.grass, bumpMap: Tex.grassBump, bumpScale: 0.10, roughness: 0.96, metalness: 0.0
         })
     );
-    ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     groundMeshRef = ground;
+    registerSnowMaterial(ground.material, {
+        label: 'groundMeshRef (Dış Arazi Çimi → Sculpted 3D Kar)',
+        snowMap: Tex.snowGround, snowBumpMap: Tex.snowBump, snowBumpScale: 0.36,
+        snowRoughnessMap: Tex.snowRough, snowColor: 0xdbe6f1, snowBlend: 0.65, snowRoughness: 1.0,
+        snowEnvMapIntensity: 0.55
+    });
     scene.add(ground);
 
     const roadCoords = [-96, -48, 0, 48, 96];
@@ -45,24 +59,26 @@ function buildCity() {
         roughnessMap: lfRoadRough, roughness: 1.0, metalness: 0.06,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
     });
+    lfRoadMatRef = lfRoadMat;
 
     const interMat = new THREE.MeshStandardMaterial({
         map: Tex.interAsphalt,
         bumpMap: Tex.roadBump, bumpScale: 0.025, roughness: 0.90, metalness: 0.05,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
     });
+    interMatRef = interMat;
 
     Tex.sidewalk.repeat.set(10, 10);
     Tex.sidewalkBump.repeat.set(10, 10);
     Tex.sidewalkRough.repeat.set(10, 10);
-    const sidewalkMat = new THREE.MeshStandardMaterial({
+    const sidewalkMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
         map: Tex.sidewalk,
         bumpMap: Tex.sidewalkBump, bumpScale: 0.04,
         roughnessMap: Tex.sidewalkRough, roughness: 1.0
-    });
-    const curbStoneMat = new THREE.MeshStandardMaterial({
+    }), { label: 'sidewalkMat (Kaldırımlar)', snowColor: 0xe2ecf5, snowBlend: 0.72, snowRoughness: 0.92 });
+    const curbStoneMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
         map: Tex.curb, bumpMap: Tex.sidewalkBump, bumpScale: 0.03, roughness: 0.88
-    });
+    }), { label: 'curbStoneMat (Bordürler)', snowColor: 0xdbe6f0, snowBlend: 0.65, snowRoughness: 0.92 });
     const drainGrateMat = new THREE.MeshStandardMaterial({
         map: Tex.drainGrate, roughness: 0.58, metalness: 0.65,
         polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
@@ -118,7 +134,7 @@ function buildCity() {
         });
     });
 
-    // Outer perimeter concrete curb walls framing the ring road outer edge (eliminates dead-end look!)
+    // Outer perimeter concrete curb walls framing the ring road outer edge (now physically solid for 4-corner suspension!)
     const outerCurbNS = new THREE.BoxGeometry(0.45, 0.28, 204.6);
     const outerCurbEW = new THREE.BoxGeometry(204.6, 0.28, 0.45);
     [
@@ -127,13 +143,13 @@ function buildCity() {
         { geo: outerCurbEW, x: 0, z: 102.2 }
     ].forEach(c => {
         const cm = new THREE.Mesh(c.geo, curbStoneMat);
-        cm.position.set(c.x, 0.14, c.z); cm.receiveShadow = true; scene.add(cm);
+        cm.position.set(c.x, 0.14, c.z); cm.castShadow = true; cm.receiveShadow = true; scene.add(cm);
     });
     // East outer curb split cleanly around the Landfill access road at Z = -48
     const eCurb1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 48.0), curbStoneMat);
-    eCurb1.position.set(102.2, 0.14, -78.2); scene.add(eCurb1);
+    eCurb1.position.set(102.2, 0.14, -78.2); eCurb1.castShadow = true; eCurb1.receiveShadow = true; scene.add(eCurb1);
     const eCurb2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 144.0), curbStoneMat);
-    eCurb2.position.set(102.2, 0.14, 30.2); scene.add(eCurb2);
+    eCurb2.position.set(102.2, 0.14, 30.2); eCurb2.castShadow = true; eCurb2.receiveShadow = true; scene.add(eCurb2);
 
     // East Access Boulevard leading straight into Landfill Gate at (112, 0, -48)
     const lfRoadGeo = new THREE.PlaneGeometry(roadW, 20);
@@ -184,24 +200,52 @@ function buildCity() {
         const fm = new THREE.MeshStandardMaterial({
             map: tex,
             bumpMap: Tex.facadeBump,
-            bumpScale: 0.08,
+            bumpScale: 0.14,
+            roughnessMap: Tex.facadeRough,
+            roughness: 1.0,
+            metalness: 0.16,
+            envMapIntensity: 1.55,
             emissive: 0xffd58a,
             emissiveMap: Tex.facadesNight[i],
-            emissiveIntensity: 0.0,
-            roughness: 0.86,
-            metalness: 0.04
+            emissiveIntensity: 0.0
         });
         nightWindowMats.push(fm);
         return fm;
     });
 
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x5c6066, bumpMap: Tex.roofGravel, bumpScale: 0.06, roughness: 0.94 });
-    const parapetMat = new THREE.MeshStandardMaterial({ color: 0x7c7b77, roughness: 0.88 });
-    const balconyMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd0, roughness: 0.82 });
+    const parkGrassMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
+        map: Tex.parkGrass || Tex.grass,
+        bumpMap: Tex.parkGrassBump || Tex.grassBump,
+        bumpScale: 0.07,
+        roughness: 0.94,
+        metalness: 0.0
+    }), {
+        label: 'parkGrassMat (Park Çimleri → Kar)',
+        snowMap: Tex.snowParkGrass, snowBumpMap: Tex.snowBump, snowBumpScale: 0.32,
+        snowRoughnessMap: Tex.snowRough, snowColor: 0xdde8f2, snowBlend: 0.78, snowRoughness: 1.0,
+        snowEnvMapIntensity: 0.55
+    });
+    if (typeof parkGrassMats !== 'undefined') parkGrassMats.push(parkGrassMat);
+
+    const roofMat = registerSnowMaterial(new THREE.MeshStandardMaterial({ color: 0x5c6066, bumpMap: Tex.roofGravel, bumpScale: 0.06, roughness: 0.94 }), {
+        label: 'roofMat (Çatılar)', snowColor: 0xe6eff8, snowBlend: 0.78, snowRoughness: 0.92
+    });
+    const parapetMat = registerSnowMaterial(new THREE.MeshStandardMaterial({ color: 0x7c7b77, roughness: 0.88 }), {
+        label: 'parapetMat (Çatı Parapet & Korniş)', snowColor: 0xdce6f0, snowBlend: 0.58, snowRoughness: 0.90
+    });
+    const balconyMat = registerSnowMaterial(new THREE.MeshStandardMaterial({ color: 0xc8ccd0, roughness: 0.82 }), {
+        label: 'balconyMat (Balkon & Pencere Pervazı)', snowColor: 0xe4edf6, snowBlend: 0.62, snowRoughness: 0.88
+    });
     const railingMat = new THREE.MeshStandardMaterial({ color: 0x2f3742, metalness: 0.72, roughness: 0.38 });
-    const roofPropMat = new THREE.MeshStandardMaterial({ color: 0x8b9094, metalness: 0.3, roughness: 0.65 });
+    const roofPropMat = registerSnowMaterial(new THREE.MeshStandardMaterial({ color: 0x8b9094, metalness: 0.3, roughness: 0.65 }), {
+        label: 'roofPropMat (Çatı Ekipmanları)', snowColor: 0xdce6f0, snowBlend: 0.45, snowRoughness: 0.80
+    });
     const downspoutMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, metalness: 0.55, roughness: 0.45 });
-    const awningMats = Tex.awnings.map(tex => new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82 }));
+    const awningMats = Tex.awnings.map((tex, ai) => registerSnowMaterial(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82 }), {
+        label: `awningMats[${ai}] (Dükkan Tenteleri → Karlı)`,
+        snowMap: (Tex.awningsSnow && Tex.awningsSnow[ai]) ? Tex.awningsSnow[ai] : null,
+        snowColor: 0xf4f8fc, snowBlend: 0.45, snowRoughness: 0.92
+    }));
     const solarMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, metalness: 0.65, roughness: 0.22 });
 
     // Instanced prop transform lists (for rock-solid 60 FPS!)
@@ -217,6 +261,12 @@ function buildCity() {
     const bollardPositions = [];
     const trashBasketPositions = [];
     const pedSignPositions = [];
+    const corniceTransforms = [];
+    const sillTransforms = [];
+    const lintelTransforms = [];
+    const bldgFootprints = [];
+    const shopSnowLips = [];
+    snowContactLiftRefs = [];
 
     const curbEdgeGeoNS = new THREE.BoxGeometry(0.28, 0.26, 36.2);
     const curbEdgeGeoEW = new THREE.BoxGeometry(36.2, 0.26, 0.28);
@@ -259,8 +309,17 @@ function buildCity() {
             } else if (isDepot) {
                 buildMunicipalDepot(bx, bz);
             } else if (isPark) {
-                const grassPad = new THREE.Mesh(new THREE.BoxGeometry(30, 0.08, 30), new THREE.MeshStandardMaterial({ map: Tex.grass, bumpMap: Tex.grassBump, bumpScale: 0.06, roughness: 0.96 }));
-                grassPad.position.set(bx, 0.26, bz);
+                const parkGeo = new THREE.PlaneGeometry(30, 30, 16, 16);
+                parkGeo.rotateX(-Math.PI / 2);
+                const pkPos = parkGeo.attributes.position;
+                for (let i = 0; i < pkPos.count; i++) {
+                    const wx = bx + pkPos.getX(i);
+                    const wz = bz + pkPos.getZ(i);
+                    pkPos.setY(i, typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(wx, wz, false) : 0);
+                }
+                parkGeo.computeVertexNormals();
+                const grassPad = new THREE.Mesh(parkGeo, parkGrassMat);
+                grassPad.position.set(bx, 0.285, bz);
                 grassPad.receiveShadow = true;
                 scene.add(grassPad);
 
@@ -330,13 +389,14 @@ function buildCity() {
                     scene.add(roofDeck);
                     const pThick = 0.36, pH = 0.68;
                     const pN = new THREE.Mesh(new THREE.BoxGeometry(sp.w + 0.35, pH, pThick), parapetMat);
-                    pN.position.set(fx, sp.h + 0.56, fz - sp.d / 2); scene.add(pN);
+                    pN.position.set(fx, sp.h + 0.56, fz - sp.d / 2); pN.castShadow = true; pN.receiveShadow = true; scene.add(pN);
                     const pS = new THREE.Mesh(new THREE.BoxGeometry(sp.w + 0.35, pH, pThick), parapetMat);
-                    pS.position.set(fx, sp.h + 0.56, fz + sp.d / 2); scene.add(pS);
+                    pS.position.set(fx, sp.h + 0.56, fz + sp.d / 2); pS.castShadow = true; pS.receiveShadow = true; scene.add(pS);
                     const pW = new THREE.Mesh(new THREE.BoxGeometry(pThick, pH, sp.d + 0.35), parapetMat);
-                    pW.position.set(fx - sp.w / 2, sp.h + 0.56, fz); scene.add(pW);
+                    pW.position.set(fx - sp.w / 2, sp.h + 0.56, fz); pW.castShadow = true; pW.receiveShadow = true; scene.add(pW);
                     const pE = new THREE.Mesh(new THREE.BoxGeometry(pThick, pH, sp.d + 0.35), parapetMat);
-                    pE.position.set(fx + sp.w / 2, sp.h + 0.56, fz); scene.add(pE);
+                    pE.position.set(fx + sp.w / 2, sp.h + 0.56, fz); pE.castShadow = true; pE.receiveShadow = true; scene.add(pE);
+                    bldgFootprints.push({ x: fx, z: fz, w: sp.w, d: sp.d });
                     const wTank = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.7, 10), roofPropMat);
                     wTank.position.set(fx - sp.w * 0.24, sp.h + 1.25, fz - sp.d * 0.2); scene.add(wTank);
                     const acBox = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.95, 1.1), roofPropMat);
@@ -360,8 +420,11 @@ function buildCity() {
                         shopIdx++;
                         const dirZ = sp.oz > 0 ? 1 : -1;
                         const faceZ = fz + dirZ * (sp.d / 2 + 0.08);
+                        const signFascia = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.68, 1.14, 0.24), railingMat);
+                        signFascia.position.set(fx, 3.85, faceZ - dirZ * 0.02); signFascia.castShadow = true; scene.add(signFascia);
                         const sign = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.64, 1.0, 0.20), sMat);
-                        sign.position.set(fx, 3.85, faceZ); scene.add(sign);
+                        sign.position.set(fx, 3.85, faceZ + dirZ * 0.03); sign.castShadow = true; scene.add(sign);
+                        shopSnowLips.push({ x: fx, y: 4.46, z: faceZ + dirZ * 0.02, w: sp.w * 0.68, d: 0.30 });
                         const storeFrame = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.78, 2.75, 0.16), railingMat);
                         storeFrame.position.set(fx, 1.62, faceZ - dirZ * 0.02); scene.add(storeFrame);
                         const storeGlass = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.72, 2.45, 0.08), shopGlassMat);
@@ -370,6 +433,7 @@ function buildCity() {
                         awning.position.set(fx, 3.12, faceZ + dirZ * 0.70);
                         awning.rotation.x = dirZ * 0.34;
                         awning.castShadow = true;
+                        awning.receiveShadow = true;
                         scene.add(awning);
                     }
 
@@ -393,6 +457,39 @@ function buildCity() {
                             baluster.position.set(fx + bxOff, by + 0.08, railZ); scene.add(baluster);
                         }
                     }
+
+                    // UV-exact 3D facade trim snapped directly to Tex.facades window rows/cols (zero slicing!)
+                    const pxToWorldY = py => 0.24 + sp.h * (1.0 - py / 1024.0);
+                    const uCols = [-0.3164, -0.0117, 0.2930];
+                    const sillW_Z = sp.w * (128 / 512);
+                    const sillW_X = sp.d * (128 / 512);
+                    const linW_Z = sp.w * (116 / 512);
+                    const linW_X = sp.d * (116 / 512);
+                    for (let row = 0; row < 5; row++) {
+                        const rowPy = 64 + row * 180;
+                        // Floor cornice band (exactly on painted trim line at rowPy - 21)
+                        corniceTransforms.push({ x: fx, y: pxToWorldY(rowPy - 21), z: fz, sx: sp.w + 0.24, sz: sp.d + 0.24 });
+                        const sillY = pxToWorldY(rowPy + 113);
+                        const lintelY = pxToWorldY(rowPy - 8);
+                        uCols.forEach(uOff => {
+                            // +Z and -Z faces (flip uOff on -Z to match BoxGeometry UV!)
+                            [-1, 1].forEach(szDir => {
+                                const wx = fx + (szDir > 0 ? uOff : -uOff) * sp.w;
+                                const wz = fz + szDir * (sp.d / 2 + 0.08);
+                                sillTransforms.push({ x: wx, y: sillY, z: wz, ry: 0, sx: sillW_Z });
+                                lintelTransforms.push({ x: wx, y: lintelY, z: wz - szDir * 0.02, ry: 0, sx: linW_Z });
+                            });
+                            // +X and -X street-facing faces (flip uOff on +X to match BoxGeometry UV!)
+                            [-1, 1].forEach(sxDir => {
+                                const wx = fx + sxDir * (sp.w / 2 + 0.08);
+                                const wz = fz + (sxDir > 0 ? -uOff : uOff) * sp.d;
+                                sillTransforms.push({ x: wx, y: sillY, z: wz, ry: Math.PI / 2, sx: sillW_X });
+                                lintelTransforms.push({ x: wx - sxDir * 0.02, y: lintelY, z: wz, ry: Math.PI / 2, sx: linW_X });
+                            });
+                        });
+                    }
+                    // Ground-floor stone plinth cornice line (py = 877)
+                    corniceTransforms.push({ x: fx, y: pxToWorldY(877), z: fz, sx: sp.w + 0.22, sz: sp.d + 0.22 });
 
                     addAABBCollider(fx, fz, sp.w + 0.4, sp.d + 0.4, sp.h, true, true);
                 });
@@ -458,6 +555,69 @@ function buildCity() {
     }
 
     const dummy = new THREE.Object3D();
+
+    // 3A. Instanced 3D Building Facade Depth Trim (ONLY 3 draw calls for the ENTIRE 4x4 city!)
+    if (corniceTransforms.length > 0) {
+        const bldgCorniceIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.22, 1), parapetMat, corniceTransforms.length);
+        bldgCorniceIM.castShadow = true; bldgCorniceIM.receiveShadow = true;
+        corniceTransforms.forEach((ct, i) => {
+            dummy.position.set(ct.x, ct.y, ct.z);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.set(ct.sx, 1, ct.sz);
+            dummy.updateMatrix();
+            bldgCorniceIM.setMatrixAt(i, dummy.matrix);
+        });
+        bldgCorniceIM.instanceMatrix.needsUpdate = true;
+        scene.add(bldgCorniceIM);
+    }
+    if (sillTransforms.length > 0) {
+        const bldgSillIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.16, 0.24), balconyMat, sillTransforms.length);
+        bldgSillIM.castShadow = true; bldgSillIM.receiveShadow = true;
+        sillTransforms.forEach((st, i) => {
+            dummy.position.set(st.x, st.y, st.z);
+            dummy.rotation.set(0, st.ry, 0);
+            dummy.scale.set(st.sx, 1, 1);
+            dummy.updateMatrix();
+            bldgSillIM.setMatrixAt(i, dummy.matrix);
+        });
+        bldgSillIM.instanceMatrix.needsUpdate = true;
+        scene.add(bldgSillIM);
+    }
+    if (lintelTransforms.length > 0) {
+        const bldgLintelIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.14, 0.18), parapetMat, lintelTransforms.length);
+        bldgLintelIM.castShadow = true; bldgLintelIM.receiveShadow = true;
+        lintelTransforms.forEach((lt, i) => {
+            dummy.position.set(lt.x, lt.y, lt.z);
+            dummy.rotation.set(0, lt.ry, 0);
+            dummy.scale.set(lt.sx, 1, 1);
+            dummy.updateMatrix();
+            bldgLintelIM.setMatrixAt(i, dummy.matrix);
+        });
+        bldgLintelIM.instanceMatrix.needsUpdate = true;
+        scene.add(bldgLintelIM);
+    }
+    // 3B. Soft Ground-Floor Building Contact AO Plinth Shadows (1 draw call, lifts cleanly above sidewalk snow!)
+    if (bldgFootprints.length > 0) {
+        const aoGeo = new THREE.PlaneGeometry(1, 1);
+        aoGeo.rotateX(-Math.PI / 2);
+        const bldgAOMat = new THREE.MeshBasicMaterial({
+            map: Tex.contactShadow, transparent: true, opacity: 0.42, depthWrite: false,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+        });
+        const bldgAOIM = new THREE.InstancedMesh(aoGeo, bldgAOMat, bldgFootprints.length);
+        bldgAOIM.renderOrder = 4;
+        bldgFootprints.forEach((bp, i) => {
+            dummy.position.set(bp.x, 0, bp.z);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.set(bp.w + 2.6, 1, bp.d + 2.6);
+            dummy.updateMatrix();
+            bldgAOIM.setMatrixAt(i, dummy.matrix);
+        });
+        bldgAOIM.instanceMatrix.needsUpdate = true;
+        bldgAOIM.position.y = 0.252;
+        scene.add(bldgAOIM);
+        snowContactLiftRefs.push({ obj: bldgAOIM, dryY: 0.252, snowY: 0.338 });
+    }
     const tmpTint = new THREE.Color();
     const barkMat = new THREE.MeshStandardMaterial({
         map: Tex.bark, bumpMap: Tex.barkBump, bumpScale: 0.08, roughness: 0.94
@@ -486,12 +646,15 @@ function buildCity() {
         limbGeo.translate(0, 1.05, 0);
         const leafGeo = new THREE.PlaneGeometry(3.25, 3.25);
 
-        const leafMat = new THREE.MeshStandardMaterial({
+        const leafMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
             map: Tex.leafCluster,
             alphaTest: 0.42,
             side: THREE.DoubleSide,
             roughness: 0.86,
             metalness: 0.0
+        }), {
+            label: 'leafMat (Geniş Yapraklı Ağaçlar → Karlı)',
+            snowMap: Tex.leafSnow, snowColor: 0xf2f7fc, snowBlend: 0.65, snowRoughness: 0.94
         });
         const leafDepthMat = new THREE.MeshDepthMaterial({
             depthPacking: THREE.RGBADepthPacking,
@@ -522,8 +685,9 @@ function buildCity() {
         ];
 
         treePositions.forEach((p, i) => {
+            const gy = typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(p.x, p.z, false) : 0;
             const baseYaw = (i * 2.39996) % (Math.PI * 2);
-            dummy.position.set(p.x, 1.8 * p.s, p.z);
+            dummy.position.set(p.x, 1.8 * p.s + gy, p.z);
             dummy.rotation.set(0, baseYaw, (Math.sin(i * 3.1) * 0.04));
             dummy.scale.set(p.s, p.s, p.s);
             dummy.updateMatrix();
@@ -531,7 +695,7 @@ function buildCity() {
 
             for (let b = 0; b < limbsPerTree; b++) {
                 const lYaw = baseYaw + (b / limbsPerTree) * Math.PI * 2 + 0.3;
-                dummy.position.set(p.x, 2.75 * p.s, p.z);
+                dummy.position.set(p.x, 2.75 * p.s + gy, p.z);
                 dummy.rotation.order = 'YXZ';
                 dummy.rotation.set(0.58 + (b % 2) * 0.12, lYaw, 0);
                 dummy.scale.set(p.s, p.s * (0.9 + (b % 2) * 0.16), p.s);
@@ -545,7 +709,7 @@ function buildCity() {
                 const off = leafOffsets[c];
                 const rx = off.x * cosY - off.z * sinY;
                 const rz = off.x * sinY + off.z * cosY;
-                dummy.position.set(p.x + rx * p.s, off.y * p.s, p.z + rz * p.s);
+                dummy.position.set(p.x + rx * p.s, off.y * p.s + gy, p.z + rz * p.s);
                 dummy.rotation.order = 'YXZ';
                 dummy.rotation.set(off.rx, baseYaw + off.ry, off.rz);
                 const cs = p.s * off.sc;
@@ -569,12 +733,15 @@ function buildCity() {
         const pCardGeo = new THREE.PlaneGeometry(3.85, 3.25);
         pCardGeo.translate(0, 1.38, 0); // origin at woody stem base!
 
-        const pineMat = new THREE.MeshStandardMaterial({
+        const pineMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
             map: Tex.pineBranch,
             alphaTest: 0.36,
             side: THREE.DoubleSide,
             roughness: 0.88,
             metalness: 0.0
+        }), {
+            label: 'pineMat (Çam Ağaçları → Karlı)',
+            snowMap: Tex.pineSnow, snowColor: 0xf2f7fc, snowBlend: 0.68, snowRoughness: 0.94
         });
         const pineDepthMat = new THREE.MeshDepthMaterial({
             depthPacking: THREE.RGBADepthPacking,
@@ -599,8 +766,9 @@ function buildCity() {
 
         let idxCursor = 0;
         pinePositions.forEach((p, i) => {
+            const gy = typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(p.x, p.z, false) : 0;
             const baseYaw = (i * 1.97) % (Math.PI * 2);
-            dummy.position.set(p.x, 2.7 * p.s, p.z);
+            dummy.position.set(p.x, 2.7 * p.s + gy, p.z);
             dummy.rotation.set(0, baseYaw, 0);
             dummy.scale.set(p.s, p.s, p.s);
             dummy.updateMatrix();
@@ -610,7 +778,7 @@ function buildCity() {
             tiers.forEach((tr, ti) => {
                 for (let b = 0; b < tr.n; b++) {
                     const yaw = baseYaw + ti * 0.58 + (b / tr.n) * Math.PI * 2;
-                    dummy.position.set(p.x, tr.y * p.s, p.z);
+                    dummy.position.set(p.x, tr.y * p.s + gy, p.z);
                     dummy.rotation.order = 'YXZ';
                     dummy.rotation.set(tr.tilt, yaw, 0);
                     const bs = p.s * tr.sc;
@@ -632,17 +800,21 @@ function buildCity() {
     if (bushPositions.length > 0) {
         const bushPlaneGeo = new THREE.PlaneGeometry(1.95, 1.38);
         bushPlaneGeo.translate(0, 0.62, 0);
-        const bushMat = new THREE.MeshStandardMaterial({
+        const bushMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
             map: Tex.bushCluster, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.90
+        }), {
+            label: 'bushMat (Çalılar → Karlı)',
+            snowMap: Tex.bushSnow, snowColor: 0xf2f7fc, snowBlend: 0.65, snowRoughness: 0.94
         });
         const bushIM = new THREE.InstancedMesh(bushPlaneGeo, bushMat, bushPositions.length * 2);
         bushIM.castShadow = true; bushIM.receiveShadow = true;
         bushPositions.forEach((p, i) => {
+            const gy = typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(p.x, p.z, false) : 0;
             const yaw = (i * 1.37) % Math.PI;
             const sh = 0.85 + ((i * 29) % 100) * 0.0028;
             tmpTint.setRGB(sh * 0.98, sh, sh * 0.90);
             for (let k = 0; k < 2; k++) {
-                dummy.position.set(p.x, p.y, p.z);
+                dummy.position.set(p.x, p.y + gy, p.z);
                 dummy.rotation.set(0, yaw + k * (Math.PI / 2), 0);
                 dummy.scale.set(p.s, p.s * (0.85 + (i % 3) * 0.1), p.s);
                 dummy.updateMatrix();
@@ -659,16 +831,20 @@ function buildCity() {
     if (grassTuftPositions.length > 0) {
         const gtGeo = new THREE.PlaneGeometry(0.95, 0.72);
         gtGeo.translate(0, 0.30, 0);
-        const gtMat = new THREE.MeshStandardMaterial({
+        const gtMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
             map: Tex.grassTuft, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.92
+        }), {
+            label: 'gtMat (Yol Kenarı Ot Öbekleri → Karlı)',
+            snowMap: Tex.grassTuftSnow, snowColor: 0xf2f7fc, snowBlend: 0.65, snowRoughness: 0.95
         });
         const gtIM = new THREE.InstancedMesh(gtGeo, gtMat, grassTuftPositions.length * 2);
         grassTuftPositions.forEach((p, i) => {
+            const gy = typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(p.x, p.z, false) : 0;
             const yaw = (i * 2.13) % Math.PI;
             const sh = 0.82 + ((i * 41) % 100) * 0.0032;
             tmpTint.setRGB(sh * 1.02, sh, sh * 0.86);
             for (let k = 0; k < 2; k++) {
-                dummy.position.set(p.x, p.y, p.z);
+                dummy.position.set(p.x, p.y + gy, p.z);
                 dummy.rotation.set(0, yaw + k * (Math.PI / 2), 0);
                 dummy.scale.set(p.s, p.s * 0.95, p.s);
                 dummy.updateMatrix();
@@ -691,14 +867,18 @@ function buildCity() {
             rPos.setXYZ(i, vx * warp, Math.max(-0.22, vy * warp * 0.65), vz * warp);
         }
         rGeo.computeVertexNormals();
-        const rMat = new THREE.MeshStandardMaterial({
+        const rMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
             map: Tex.mountainRock, bumpMap: Tex.mountainBump, bumpScale: 0.14,
             color: 0x8d8880, roughness: 0.94, metalness: 0.02
+        }), {
+            label: 'rMat (Kayalar)',
+            snowColor: 0xdde7f0, snowBlend: 0.62, snowRoughness: 0.94
         });
         const rockIM = new THREE.InstancedMesh(rGeo, rMat, rockPositions.length);
         rockIM.castShadow = true; rockIM.receiveShadow = true;
         rockPositions.forEach((p, i) => {
-            dummy.position.set(p.x, p.y + 0.16 * p.s, p.z);
+            const gy = typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(p.x, p.z, false) : 0;
+            dummy.position.set(p.x, p.y + gy + 0.16 * p.s, p.z);
             dummy.rotation.set((i % 3) * 0.12, (i * 1.73) % (Math.PI * 2), (i % 2) * 0.1);
             dummy.scale.set(p.s * (1.0 + (i % 3) * 0.25), p.s * 0.72, p.s * (0.85 + (i % 2) * 0.3));
             dummy.updateMatrix();
@@ -709,7 +889,9 @@ function buildCity() {
 
     // Instanced Street Furniture (Park Benches, Bollards, Trash Baskets, Pedestrian Signs!)
     if (benchPositions.length > 0) {
-        const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4f2b, roughness: 0.86 });
+        const woodMat = registerSnowMaterial(new THREE.MeshStandardMaterial({ color: 0x7c4f2b, roughness: 0.86 }), {
+            label: 'woodMat (Park Bankları)', snowColor: 0xdce6f0, snowBlend: 0.50, snowRoughness: 0.92
+        });
         const ironMat = new THREE.MeshStandardMaterial({ color: 0x262b33, metalness: 0.65, roughness: 0.45 });
         const seatIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 0.08, 0.50), woodMat, benchPositions.length);
         const backIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 0.42, 0.07), woodMat, benchPositions.length);
@@ -763,6 +945,33 @@ function buildCity() {
         scene.add(sPoleIM, sPlateIM);
     }
 
+    // Soft Ground Contact AO Shadows under City/Park Trees (1 draw call, lifts cleanly above sidewalk snow!)
+    const cityTreeAOs = [];
+    treePositions.concat(pinePositions).forEach(p => {
+        if (Math.abs(p.x) < 100 && Math.abs(p.z) < 100) cityTreeAOs.push(p);
+    });
+    if (cityTreeAOs.length > 0) {
+        const tAoGeo = new THREE.PlaneGeometry(3.8, 3.8);
+        tAoGeo.rotateX(-Math.PI / 2);
+        const tAoMat = new THREE.MeshBasicMaterial({
+            map: Tex.contactShadow, transparent: true, opacity: 0.48, depthWrite: false,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+        });
+        const treeAOIM = new THREE.InstancedMesh(tAoGeo, tAoMat, cityTreeAOs.length);
+        treeAOIM.renderOrder = 4;
+        cityTreeAOs.forEach((p, i) => {
+            dummy.position.set(p.x, 0, p.z);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.set(p.s, 1, p.s);
+            dummy.updateMatrix();
+            treeAOIM.setMatrixAt(i, dummy.matrix);
+        });
+        treeAOIM.instanceMatrix.needsUpdate = true;
+        treeAOIM.position.y = 0.256;
+        scene.add(treeAOIM);
+        snowContactLiftRefs.push({ obj: treeAOIM, dryY: 0.256, snowY: 0.340 });
+    }
+
     // Sculpted Surrounding Mountain & Foothill Terrain enclosing the entire valley!
     buildSurroundingMountains();
 
@@ -774,6 +983,8 @@ function buildCity() {
     const poleIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.16, 6.8, 7), poleMat, lampPositions.length);
     const armIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 0.14, 0.16), poleMat, lampPositions.length);
     const bulbIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.68, 0.14, 0.34), bulbMat, lampPositions.length);
+    poleIM.castShadow = true;
+    armIM.castShadow = true;
     lampPositions.forEach((p, i) => {
         const dir = p.rotY === 0 ? 1 : -1;
         dummy.position.set(p.x, 3.4, p.z); dummy.scale.set(1, 1, 1); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
@@ -795,8 +1006,10 @@ function buildCity() {
 
     // 4. LARGE AUTOMATED GATED LANDFILL (80m x 72m: X = 112..192, Z = -84..-12)
     buildLargeLandfill(fencePostPositions, bulbMat);
+    // 4B. Realistic Yellow-Black Municipal Speed Bumps (exact 1:1 cosine profile with sampleSpeedBumpHeight!)
+    buildSpeedBumps();
     // 5. Winter Snow Blanket Layer & Curb Snow Banks (visible in Karlı mode, ready for Snow Plow!)
-    buildSnowWorld(roadCoords, blockCenters);
+    buildSnowWorld(roadCoords, blockCenters, shopSnowLips);
 
     // Instanced Fence Posts around Landfill
     if (fencePostPositions.length > 0) {
@@ -1021,10 +1234,11 @@ function buildSurroundingMountains() {
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
-    const cForest = new THREE.Color(0x416032);
-    const cScree = new THREE.Color(0x575247);
-    const cRock = new THREE.Color(0x767066);
-    const cPeak = new THREE.Color(0xa6a096);
+    const cForest = new THREE.Color(0x354d2f);
+    const cMeadow = new THREE.Color(0x4c583e);
+    const cCliff = new THREE.Color(0x4b5159);
+    const cRock = new THREE.Color(0x70747b);
+    const cSnow = new THREE.Color(0xe6eef6);
     const tmpCol = new THREE.Color();
 
     const ridgeNoise = (nx, nz, freq) => {
@@ -1058,36 +1272,75 @@ function buildSurroundingMountains() {
     geo.computeVertexNormals();
     const norm = geo.attributes.normal;
     const colors = new Float32Array(pos.count * 3);
+    const snowColors = new Float32Array(pos.count * 3);
+    const cWinFoothill = new THREE.Color(0xdce6f2);
+    const cWinCliff = new THREE.Color(0x475363);
+    const cWinRock = new THREE.Color(0x738192);
+    const cWinPeak = new THREE.Color(0xf4f8fc);
     for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
         const h = pos.getY(i);
-        const slope = 1.0 - Math.max(0, norm.getY(i)); // 0 = flat, >0.25 = steep cliff!
+        const slope = 1.0 - Math.max(0, norm.getY(i)); // 0 = flat, >0.23 = steep rock cliff!
+        const snowNoise = Math.sin(x * 0.045 + z * 0.032) * 5.5 + Math.cos(x * 0.09 - z * 0.07) * 3.0;
+        const snowLine = 36 + snowNoise;
+
         if (h < 1.5) {
             tmpCol.copy(cForest);
-        } else if (slope > 0.24) {
-            tmpCol.copy(cRock).lerp(cPeak, Math.min(1, Math.max(0, (h - 32) / 48)) * 0.65);
-        } else if (h < 22) {
-            tmpCol.copy(cForest).lerp(cScree, Math.max(0, h / 22) * 0.55 + slope * 1.4);
-        } else if (h < 54) {
-            tmpCol.copy(cScree).lerp(cRock, Math.min(1, (h - 22) / 32));
+        } else if (slope > 0.23) {
+            // Steep exposed dark granite/slate cliff faces with only light high-peak dusting
+            tmpCol.copy(cCliff).lerp(cRock, Math.min(1, Math.max(0, (h - 24) / 42)) * 0.65);
+            if (h > 58 && slope < 0.30) {
+                tmpCol.lerp(cSnow, Math.min(0.42, (h - 58) / 28 * (0.30 - slope) / 0.07));
+            }
+        } else if (h > snowLine) {
+            // Patchy alpine snow caps in upper ridges & gentler high bowls
+            const sFrac = Math.min(1, (h - snowLine) / 14) * Math.min(1, Math.max(0.25, (0.23 - slope) / 0.08));
+            tmpCol.copy(cRock).lerp(cSnow, sFrac);
+        } else if (h < 18) {
+            tmpCol.copy(cForest).lerp(cMeadow, Math.max(0, h / 18) * 0.72 + slope * 1.15);
         } else {
-            tmpCol.copy(cRock).lerp(cPeak, Math.min(1, (h - 54) / 34));
+            tmpCol.copy(cMeadow).lerp(cRock, Math.min(1, (h - 18) / 24));
         }
         colors[i * 3] = tmpCol.r;
         colors[i * 3 + 1] = tmpCol.g;
         colors[i * 3 + 2] = tmpCol.b;
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-    const mtnMat = new THREE.MeshStandardMaterial({
+        // Winter sculpted vertex colors: exposed dark granite cliffs on steep slopes vs bright snowy bowls & peaks!
+        if (slope > 0.21) {
+            const cFrac = Math.min(1, (slope - 0.21) / 0.16);
+            tmpCol.copy(cWinRock).lerp(cWinCliff, cFrac);
+        } else if (h > 30) {
+            tmpCol.copy(cWinFoothill).lerp(cWinPeak, Math.min(1, (h - 30) / 36));
+        } else {
+            tmpCol.copy(cWinFoothill).lerp(cWinPeak, Math.max(0, 0.45 - slope * 1.5));
+        }
+        snowColors[i * 3] = tmpCol.r;
+        snowColors[i * 3 + 1] = tmpCol.g;
+        snowColors[i * 3 + 2] = tmpCol.b;
+    }
+    const origColorAttr = new THREE.BufferAttribute(colors, 3);
+    const snowColorAttr = new THREE.BufferAttribute(snowColors, 3);
+    geo.setAttribute('color', origColorAttr);
+
+    const mtnMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
         map: Tex.mountainRock,
         bumpMap: Tex.mountainBump,
-        bumpScale: 0.45,
+        bumpScale: 0.72,
         vertexColors: true,
-        roughness: 0.94,
+        roughness: 0.92,
         metalness: 0.02
+    }), {
+        label: 'mtnMat (Dağlar & Yamaçlar → Tam Karlı Kayalık)',
+        snowMap: Tex.snowMountain, snowBumpMap: Tex.mountainBump, snowBumpScale: 0.92,
+        snowRoughnessMap: Tex.snowRough, snowVertexColors: true,
+        snowColor: 0xf4f8fc, snowBlend: 0.35, snowRoughness: 1.0
     });
     const mtnMesh = new THREE.Mesh(geo, mtnMat);
     mtnMesh.receiveShadow = true;
+    mtnMesh.userData.origColorAttr = origColorAttr;
+    mtnMesh.userData.snowColorAttr = snowColorAttr;
+    mountainMeshRef = mtnMesh;
     scene.add(mtnMesh);
 }
 
@@ -1307,83 +1560,116 @@ function buildFuelAttendant(bx, bz) {
     };
 }
 
-function buildSnowWorld(roadCoords, blockCenters) {
+function buildSpeedBumps() {
+    if (typeof SPEED_BUMPS === 'undefined' || !SPEED_BUMPS.length) return;
+    // Build smooth raised-cosine speed bump geometry matching sampleSpeedBumpHeight 1:1
+    const segsX = 12, segsZ = 14;
+    const bGeo = new THREE.PlaneGeometry(11.0, 2.30, segsX, segsZ);
+    bGeo.rotateX(-Math.PI / 2);
+    const pos = bGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+        const lx = Math.abs(pos.getX(i));
+        const lz = Math.abs(pos.getZ(i));
+        const edgeFade = lx > 4.95 ? Math.max(0, (5.5 - lx) / 0.55) : 1.0;
+        const h = 0.135 * 0.5 * (1.0 + Math.cos(Math.PI * Math.min(1, lz / 1.15))) * edgeFade;
+        pos.setY(i, h);
+    }
+    bGeo.computeVertexNormals();
+
+    const bumpMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
+        map: Tex.hazard,
+        roughness: 0.72,
+        metalness: 0.08,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3
+    }), {
+        label: 'speedBumpMat (Kasisler → Kışta Hafif Karlı)',
+        snowColor: 0xcbd7e4, snowBlend: 0.42, snowRoughness: 0.88
+    });
+
+    const bumpIM = new THREE.InstancedMesh(bGeo, bumpMat, SPEED_BUMPS.length);
+    bumpIM.castShadow = true;
+    bumpIM.receiveShadow = true;
+    const d = new THREE.Object3D();
+    SPEED_BUMPS.forEach((b, i) => {
+        d.position.set(b.x, 0.038, b.z);
+        d.rotation.set(0, b.axis === 'ew' ? Math.PI / 2 : 0, 0);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        bumpIM.setMatrixAt(i, d.matrix);
+    });
+    bumpIM.instanceMatrix.needsUpdate = true;
+    scene.add(bumpIM);
+}
+
+function resetSnowBanks() {
+    if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.reset();
+}
+
+function buildSnowWorld(roadCoords, blockCenters, shopSnowLips) {
     snowWorldGroup = new THREE.Group();
     snowWorldGroup.name = 'Snow_World_Layer';
     snowWorldGroup.visible = false;
 
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xe6edf4, roughness: 0.92, metalness: 0.0 });
-    const snowRoadMat = new THREE.MeshStandardMaterial({
-        map: Tex.snowRoad, transparent: true, opacity: 0.78, roughness: 0.72,
-        depthWrite: false,
-        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4
-    });
+    // 1. Live 3D Deformable Snow Heightfield (replaces static road planes & puffy snow pillows!)
+    if (typeof SnowField !== 'undefined' && typeof SnowField.init === 'function') {
+        SnowField.init(roadCoords, blockCenters, snowWorldGroup);
+    }
 
-    // 1. Winter asphalt overlay: granular snow shoulders + center ridge, clear readable driving lanes!
-    const nsGeo = new THREE.PlaneGeometry(12.0, 204);
-    nsGeo.rotateX(-Math.PI / 2);
-    const ewGeo = new THREE.PlaneGeometry(12.0, 204);
-    ewGeo.rotateX(-Math.PI / 2); ewGeo.rotateY(Math.PI / 2);
-    roadCoords.forEach(c => {
-        const ns = new THREE.Mesh(nsGeo, snowRoadMat);
-        ns.position.set(c, 0.045, 0); ns.receiveShadow = true; snowWorldGroup.add(ns);
-        const ew = new THREE.Mesh(ewGeo, snowRoadMat);
-        ew.position.set(0, 0.047, c); ew.receiveShadow = true; snowWorldGroup.add(ew);
+    // 2. Snow Caps over Building Roofs, Shopfront Sign Snow Lips & Facility Roofs (Fuel, Depot, Landfill Booth)
+    const roofCapMat = new THREE.MeshStandardMaterial({
+        map: Tex.snowParkGrass || null,
+        bumpMap: Tex.snowBump || null,
+        bumpScale: 0.22,
+        roughnessMap: Tex.snowRough || null,
+        color: 0xdce7f2,
+        roughness: 1.0,
+        envMapIntensity: 0.55
     });
-
-    // 2. Crisp winter snow blankets on city block sidewalks & park lawns
-    const slabSnowGeo = new THREE.BoxGeometry(36.0, 0.04, 36.0);
-    blockCenters.forEach((bx, bi) => {
-        blockCenters.forEach((bz, bj) => {
-            if ((bi === 1 && bj === 3) || (bi === 2 && bj === 0)) return; // keep fuel/depot aprons semi-clear
-            const ss = new THREE.Mesh(slabSnowGeo, snowMat);
-            ss.position.set(bx, 0.256, bz); ss.receiveShadow = true; snowWorldGroup.add(ss);
-        });
-    });
-
-    // 3. Continuous low plowed snow ridges hugging the SIDEWALK CURB LINE (NOT floating pancakes in the road!)
-    const bankTransforms = [];
-    const nearInter = (v) => roadCoords.some(r => Math.abs(v - r) < 8.6);
-    roadCoords.forEach(rc => {
-        for (let p = -94; p <= 94; p += 3.6) {
-            if (nearInter(p)) continue;
-            [-1, 1].forEach(side => {
-                bankTransforms.push({ x: rc + side * 6.08, z: p, s: 0.90 + Math.random() * 0.28, ry: Math.PI * 0.02 * (Math.random() - 0.5) });
-                bankTransforms.push({ x: p, z: rc + side * 6.08, s: 0.90 + Math.random() * 0.28, ry: Math.PI / 2 + Math.PI * 0.02 * (Math.random() - 0.5) });
-            });
-        }
-    });
-    const bankGeo = new THREE.BoxGeometry(0.95, 0.26, 4.1);
-    snowBanksIM = new THREE.InstancedMesh(bankGeo, snowMat, bankTransforms.length);
-    snowBanksIM.receiveShadow = true;
     const dObj = new THREE.Object3D();
-    bankTransforms.forEach((bt, i) => {
-        dObj.position.set(bt.x, 0.24, bt.z);
-        dObj.rotation.set(0, bt.ry, 0);
-        dObj.scale.set(0.85, bt.s * 0.72, 1.0);
-        dObj.updateMatrix();
-        snowBanksIM.setMatrixAt(i, dObj.matrix);
+    // Facility roofs (Fuel Station Canopy & Kiosk, Municipal Depot Shed & Office, Landfill Security Booth)
+    [
+        { x: -24, y: 6.46, z:  70.0, w: 19.1, h: 0.18, d: 13.1 }, // Fuel canopy
+        { x: -24, y: 4.53, z:  83.5, w: 16.6, h: 0.16, d:  6.8 }, // Fuel kiosk
+        { x:  24, y: 5.76, z: -74.0, w: 24.1, h: 0.18, d: 11.3 }, // Depot carport
+        { x:  24, y: 4.14, z: -85.0, w: 15.6, h: 0.16, d:  5.8 }, // Depot office
+        { x: 122, y: 3.28, z: -40.5, w:  4.5, h: 0.16, d:  3.7 }  // Landfill weighbridge booth
+    ].forEach(fr => {
+        const fCap = new THREE.Mesh(new THREE.BoxGeometry(fr.w, fr.h, fr.d), roofCapMat);
+        fCap.position.set(fr.x, fr.y, fr.z);
+        fCap.receiveShadow = true;
+        snowWorldGroup.add(fCap);
     });
-    snowBanksIM.instanceMatrix.needsUpdate = true;
-    snowWorldGroup.add(snowBanksIM);
-
-    // 4. White snow caps over surrounding building roofs (subtle visual punch!)
-    const roofCapMat = new THREE.MeshStandardMaterial({ color: 0xf1f6fc, roughness: 0.90 });
     blockCenters.forEach((bx, bi) => {
         blockCenters.forEach((bz, bj) => {
             if ((bi === 1 && bj === 2) || (bi === 2 && bj === 1) || (bi === 1 && bj === 3) || (bi === 2 && bj === 0)) return;
             [
-                { ox: -7.5, oz: -7.5, w: 12.1, d: 11.9, h: 11 + ((bi + bj) % 3) * 3.8 },
-                { ox: 7.5, oz: -7.5, w: 11.9, d: 12.1, h: 14 + ((bi * 2 + bj) % 3) * 3.2 },
-                { ox: -7.5, oz: 7.5, w: 11.9, d: 11.7, h: 9.5 + ((bi + bj * 2) % 3) * 3.4 },
-                { ox: 7.5, oz: 7.5, w: 12.1, d: 11.9, h: 13 + ((bi + bj) % 2) * 4.5 }
+                { ox: -7.5, oz: -7.5, w: 12.15, d: 11.95, h: 11 + ((bi + bj) % 3) * 3.8 },
+                { ox: 7.5, oz: -7.5, w: 11.95, d: 12.15, h: 14 + ((bi * 2 + bj) % 3) * 3.2 },
+                { ox: -7.5, oz: 7.5, w: 11.95, d: 11.75, h: 9.5 + ((bi + bj * 2) % 3) * 3.4 },
+                { ox: 7.5, oz: 7.5, w: 12.15, d: 11.95, h: 13 + ((bi + bj) % 2) * 4.5 }
             ].forEach(sp => {
-                const cap = new THREE.Mesh(new THREE.BoxGeometry(sp.w, 0.22, sp.d), roofCapMat);
-                cap.position.set(bx + sp.ox, sp.h + 0.44, bz + sp.oz);
+                const cap = new THREE.Mesh(new THREE.BoxGeometry(sp.w, 0.25, sp.d), roofCapMat);
+                cap.position.set(bx + sp.ox, sp.h + 0.455, bz + sp.oz);
+                cap.receiveShadow = true;
                 snowWorldGroup.add(cap);
             });
         });
     });
+    if (Array.isArray(shopSnowLips) && shopSnowLips.length > 0) {
+        const lipIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.11, 1), roofCapMat, shopSnowLips.length);
+        lipIM.castShadow = true; lipIM.receiveShadow = true;
+        shopSnowLips.forEach((sl, i) => {
+            dObj.position.set(sl.x, sl.y, sl.z);
+            dObj.rotation.set(0, 0, 0);
+            dObj.scale.set(sl.w, 1, sl.d);
+            dObj.updateMatrix();
+            lipIM.setMatrixAt(i, dObj.matrix);
+        });
+        lipIM.instanceMatrix.needsUpdate = true;
+        snowWorldGroup.add(lipIM);
+    }
 
     scene.add(snowWorldGroup);
 }
@@ -1448,17 +1734,32 @@ function buildMunicipalDepot(bx, bz) {
 }
 
 function buildLargeLandfill(fencePostPositions, bulbMat) {
-    // 80m x 72m pad: X = 112..192, Z = -84..-12 (center X=152, Z=-48)
-    const pad = new THREE.Mesh(
-        new THREE.PlaneGeometry(80, 72),
-        new THREE.MeshStandardMaterial({ map: Tex.dirt, roughness: 0.96 })
-    );
-    pad.rotation.x = -Math.PI / 2;
+    // 80m x 72m sculpted 3D rutted landfill pad: X = 112..192, Z = -84..-12 (synced 1:1 with sampleTerrainRelief!)
+    const padGeo = new THREE.PlaneGeometry(80, 72, 48, 44);
+    padGeo.rotateX(-Math.PI / 2);
+    const pAttr = padGeo.attributes.position;
+    for (let i = 0; i < pAttr.count; i++) {
+        const wx = 152 + pAttr.getX(i);
+        const wz = -48 + pAttr.getZ(i);
+        pAttr.setY(i, typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(wx, wz, false) : 0);
+    }
+    padGeo.computeVertexNormals();
+    const padMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
+        map: Tex.dirt, bumpMap: Tex.wasteBump, bumpScale: 0.14, roughness: 0.96
+    }), {
+        label: 'landfillPad (Döküm Sahası → Karlı Çamurlu)',
+        snowMap: Tex.snowGround, snowBumpMap: Tex.snowBump, snowBumpScale: 0.34,
+        snowRoughnessMap: Tex.snowRough, snowColor: 0xc8d4e0, snowBlend: 0.58, snowRoughness: 1.0,
+        snowEnvMapIntensity: 0.55
+    });
+    const pad = new THREE.Mesh(padGeo, padMat);
     pad.position.set(152, 0.03, -48);
     pad.receiveShadow = true;
     scene.add(pad);
 
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x6b7278, roughness: 0.92 });
+    const wallMat = registerSnowMaterial(new THREE.MeshStandardMaterial({ color: 0x6b7278, roughness: 0.92 }), {
+        label: 'landfillWallMat (Döküm Sahası Duvarları)', snowColor: 0xcbd7e4, snowBlend: 0.28, snowRoughness: 0.94
+    });
     const wireMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65, metalness: 0.5, transparent: true, opacity: 0.45, side: THREE.DoubleSide });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x2f353c, metalness: 0.65, roughness: 0.45 });
 
@@ -1539,8 +1840,12 @@ function buildLargeLandfill(fencePostPositions, bulbMat) {
     bayPad.rotation.x = -Math.PI / 2; bayPad.position.set(DUMP_BAY_CENTER.x, 0.05, DUMP_BAY_CENTER.z); scene.add(bayPad);
 
     // Multi-faceted Rugged Garbage Mounds
-    const moundMat = new THREE.MeshStandardMaterial({
+    const moundMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
         map: Tex.wasteMound, bumpMap: Tex.wasteBump, bumpScale: 0.18, roughness: 0.98
+    }), {
+        label: 'landfillMoundMat (Döküm Tepeleri → Karlı)',
+        snowMap: Tex.snowMountain, snowBumpMap: Tex.wasteBump, snowBumpScale: 0.26,
+        snowColor: 0xdce6f0, snowBlend: 0.62, snowRoughness: 0.96, snowEnvMapIntensity: 0.50
     });
     const moundGeo = new THREE.ConeGeometry(13.5, 6.4, 14, 3);
     const posAttr = moundGeo.attributes.position;
@@ -1644,7 +1949,9 @@ function buildFullDumpsters() {
         const cShadow = new THREE.Mesh(binShadowGeo, binShadowMat);
         cShadow.position.set(sp.x, 0.26, sp.z);
         cShadow.rotation.y = sp.rotY;
+        cShadow.renderOrder = 6;
         scene.add(cShadow);
+        snowContactLiftRefs.push({ obj: cShadow, dryY: 0.26, snowY: 0.342 });
 
         const binGroup = new THREE.Group();
         binGroup.position.set(sp.x, 0.24, sp.z);

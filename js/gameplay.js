@@ -128,6 +128,7 @@ function runCollectionSequence(bin) {
                 phase = 1; phaseT = 0;
                 w0Path.length = 0;
                 w0Path.push(...buildExteriorPath(bin.homePos, rearCenterStaging));
+                if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.resetBinAnchor();
                 if (typeof audio.playBinRoll === 'function') audio.playBinRoll(1.6);
                 statusEl.textContent = 'Görevli konteyneri arka kaldırıcıya getiriyor...';
             }
@@ -147,6 +148,9 @@ function runCollectionSequence(bin) {
                     const moveHeading = Math.atan2(dx, dz);
                     bin.group.rotation.y = lerpAngle(bin.group.rotation.y, moveHeading, dt * 8);
                     bin.casterWheels.forEach(cw => { cw.rotation.x += step * 3.8; });
+                    if (state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready) {
+                        SnowField.carveBinStep(bin.group.position.x, bin.group.position.z, dx / dist, dz / dist, true);
+                    }
 
                     // Smooth zero-slide worker pushing follow + synchronized stride!
                     const behindX = bin.group.position.x - (dx / dist) * 0.82;
@@ -272,6 +276,7 @@ function runCollectionSequence(bin) {
                 bin.group.position.set(curW.x, 0.06, curW.z);
                 bin.group.rotation.set(0, vehicle.heading, 0);
                 binReturnPath = buildExteriorPath(bin.group.position, bin.homePos);
+                if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.resetBinAnchor();
                 if (typeof audio.playBinRoll === 'function') audio.playBinRoll(1.4);
                 phase = 4; phaseT = 0;
                 statusEl.textContent = 'Görevli boş konteyneri yerine bırakıyor...';
@@ -293,6 +298,9 @@ function runCollectionSequence(bin) {
                     const moveHeading = Math.atan2(dx, dz);
                     bin.group.rotation.y = lerpAngle(bin.group.rotation.y, moveHeading, dt * 8);
                     bin.casterWheels.forEach(cw => { cw.rotation.x += step * 3.8; });
+                    if (state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready) {
+                        SnowField.carveBinStep(bin.group.position.x, bin.group.position.z, dx / dist, dz / dist, false);
+                    }
 
                     // Smooth zero-slide pushing walk on bin return!
                     const behindX = bin.group.position.x - (dx / dist) * 0.66;

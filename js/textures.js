@@ -657,30 +657,30 @@ function makeMountainRockTextures() {
     bc.width = 512; bc.height = 512;
     const bctx = bc.getContext('2d');
 
-    // Neutral light rock base so vertex colors (forest / rock / peak) multiply naturally!
-    ctx.fillStyle = '#d4d0ca';
+    // Neutral light rock base so vertex colors (forest / cliff / snow) multiply crisply!
+    ctx.fillStyle = '#dcdad6';
     ctx.fillRect(0, 0, 512, 512);
     bctx.fillStyle = '#808080';
     bctx.fillRect(0, 0, 512, 512);
 
     // Layered geological strata bands
-    for (let y = 0; y < 512; y += 14 + Math.random() * 18) {
-        const shade = 165 + Math.floor(Math.random() * 65);
-        const h = 8 + Math.random() * 18;
-        ctx.fillStyle = `rgba(${shade},${shade - 3},${shade - 8},0.32)`;
+    for (let y = 0; y < 512; y += 12 + Math.random() * 16) {
+        const shade = 158 + Math.floor(Math.random() * 78);
+        const h = 7 + Math.random() * 16;
+        ctx.fillStyle = `rgba(${shade},${shade - 2},${shade - 6},0.36)`;
         ctx.fillRect(0, y, 512, h);
-        const bVal = 70 + Math.floor(Math.random() * 125);
-        bctx.fillStyle = `rgba(${bVal},${bVal},${bVal},0.48)`;
+        const bVal = 55 + Math.floor(Math.random() * 145);
+        bctx.fillStyle = `rgba(${bVal},${bVal},${bVal},0.55)`;
         bctx.fillRect(0, y, 512, h);
     }
 
-    // Angular rock cracks & fractures
-    for (let i = 0; i < 120; i++) {
+    // Stronger angular rock cliff cracks & fractures
+    for (let i = 0; i < 165; i++) {
         let x = Math.random() * 512, y = Math.random() * 512;
-        ctx.strokeStyle = 'rgba(70,66,62,0.34)';
-        ctx.lineWidth = 1.5 + Math.random() * 2.5;
-        bctx.strokeStyle = 'rgba(20,20,20,0.65)';
-        bctx.lineWidth = 2 + Math.random() * 3;
+        ctx.strokeStyle = 'rgba(56,58,64,0.40)';
+        ctx.lineWidth = 1.6 + Math.random() * 2.8;
+        bctx.strokeStyle = 'rgba(16,16,16,0.74)';
+        bctx.lineWidth = 2.2 + Math.random() * 3.2;
         ctx.beginPath(); bctx.beginPath();
         ctx.moveTo(x, y); bctx.moveTo(x, y);
         for (let s = 0; s < 5; s++) {
@@ -731,38 +731,38 @@ function buildTextures() {
     rbctx.fillStyle = '#808080';
     rbctx.fillRect(0, 0, 512, 512);
 
-    // Subtle darker asphalt patch repairs
+    // Subtle weathered asphalt repair patches (soft blended edges, no harsh black outlines!)
     const patchSpots = [
         { x: 140, y: 180, w: 190, h: 240 },
         { x: 640, y: 610, w: 220, h: 210 },
         { x: 260, y: 760, w: 160, h: 150 }
     ];
     patchSpots.forEach(p => {
-        rctx.fillStyle = 'rgba(62,67,74,0.38)';
+        rctx.fillStyle = 'rgba(58,63,70,0.22)';
         rctx.fillRect(p.x, p.y, p.w, p.h);
-        rctx.strokeStyle = 'rgba(38,42,48,0.52)';
-        rctx.lineWidth = 5;
+        rctx.strokeStyle = 'rgba(42,46,52,0.22)';
+        rctx.lineWidth = 1.5;
         rctx.strokeRect(p.x, p.y, p.w, p.h);
-        rrctx.fillStyle = 'rgba(182,182,182,0.60)';
+        rrctx.fillStyle = 'rgba(176,176,176,0.52)';
         rrctx.fillRect(p.x * 0.5, p.y * 0.5, p.w * 0.5, p.h * 0.5);
     });
 
-    // Polished longitudinal tire wear tracks (slightly darker + noticeably smoother roughness!)
+    // Polished longitudinal tire wear tracks (richer tonal & specular roughness contrast for Dusk/Night!)
     const trackXs = [155, 295, 680, 820];
     trackXs.forEach(tx => {
-        const tg = rctx.createLinearGradient(tx - 54, 0, tx + 54, 0);
-        tg.addColorStop(0, 'rgba(42,46,52,0)');
-        tg.addColorStop(0.5, 'rgba(42,46,52,0.30)');
-        tg.addColorStop(1, 'rgba(42,46,52,0)');
+        const tg = rctx.createLinearGradient(tx - 58, 0, tx + 58, 0);
+        tg.addColorStop(0, 'rgba(38,42,48,0)');
+        tg.addColorStop(0.5, 'rgba(38,42,48,0.34)');
+        tg.addColorStop(1, 'rgba(38,42,48,0)');
         rctx.fillStyle = tg;
-        rctx.fillRect(tx - 54, 0, 108, 1024);
+        rctx.fillRect(tx - 58, 0, 116, 1024);
 
-        const rg = rrctx.createLinearGradient(tx * 0.5 - 27, 0, tx * 0.5 + 27, 0);
-        rg.addColorStop(0, 'rgba(155,155,155,0)');
-        rg.addColorStop(0.5, 'rgba(155,155,155,0.75)');
-        rg.addColorStop(1, 'rgba(155,155,155,0)');
+        const rg = rrctx.createLinearGradient(tx * 0.5 - 29, 0, tx * 0.5 + 29, 0);
+        rg.addColorStop(0, 'rgba(142,142,142,0)');
+        rg.addColorStop(0.5, 'rgba(142,142,142,0.82)');
+        rg.addColorStop(1, 'rgba(142,142,142,0)');
         rrctx.fillStyle = rg;
-        rrctx.fillRect(tx * 0.5 - 27, 0, 54, 512);
+        rrctx.fillRect(tx * 0.5 - 29, 0, 58, 512);
     });
 
     // Subtle curb/gutter grime on road edges
@@ -789,18 +789,30 @@ function buildTextures() {
         rbctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
     }
 
-    // Fine dark tar seal cracks
-    rctx.strokeStyle = 'rgba(18,20,24,0.68)';
-    rctx.lineWidth = 3;
-    rbctx.strokeStyle = 'rgba(35,35,35,0.75)';
-    rbctx.lineWidth = 2;
-    for (let c = 0; c < 12; c++) {
-        let cx = 60 + Math.random() * 900, cy = Math.random() * 1024;
+    // Subtle organic asphalt micro-weathering mottling (replaces harsh zigzag cracks!)
+    for (let m = 0; m < 28; m++) {
+        const mx = Math.random() * 1024, my = Math.random() * 1024, mr = 46 + Math.random() * 94;
+        const mg = rctx.createRadialGradient(mx, my, 4, mx, my, mr);
+        const lighter = m % 2 === 0;
+        const a = (0.06 + Math.random() * 0.03).toFixed(3);
+        mg.addColorStop(0, lighter ? `rgba(116,122,130,${a})` : `rgba(40,44,50,${a})`);
+        mg.addColorStop(1, 'rgba(98,104,112,0)');
+        rctx.fillStyle = mg;
+        rctx.beginPath(); rctx.arc(mx, my, mr, 0, Math.PI * 2); rctx.fill();
+    }
+
+    // Only 6 ultra-fine, gentle hairline tar seams
+    rctx.strokeStyle = 'rgba(28,32,38,0.22)';
+    rctx.lineWidth = 1.2;
+    rbctx.strokeStyle = 'rgba(84,84,84,0.38)';
+    rbctx.lineWidth = 1;
+    for (let c = 0; c < 6; c++) {
+        let cx = 110 + Math.random() * 800, cy = Math.random() * 1024;
         rctx.beginPath(); rbctx.beginPath();
         rctx.moveTo(cx, cy); rbctx.moveTo(cx * 0.5, cy * 0.5);
-        for (let s = 0; s < 5; s++) {
-            cx += (Math.random() - 0.5) * 85;
-            cy += (Math.random() - 0.35) * 95;
+        for (let s = 0; s < 4; s++) {
+            cx += (Math.random() - 0.5) * 24;
+            cy += 14 + Math.random() * 26;
             rctx.lineTo(cx, cy); rbctx.lineTo(cx * 0.5, cy * 0.5);
         }
         rctx.stroke(); rbctx.stroke();
@@ -841,13 +853,14 @@ function buildTextures() {
         ictx.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
         ictx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
     }
-    ictx.strokeStyle = 'rgba(26,30,36,0.34)';
-    ictx.lineWidth = 2;
-    for (let c = 0; c < 4; c++) {
-        let cx = Math.random() * 512, cy = Math.random() * 512;
-        ictx.beginPath(); ictx.moveTo(cx, cy);
-        for (let s = 0; s < 4; s++) { cx += (Math.random() - 0.5) * 90; cy += (Math.random() - 0.5) * 90; ictx.lineTo(cx, cy); }
-        ictx.stroke();
+    // Subtle aggregate mottling on intersections (no harsh zigzag cracks!)
+    for (let m = 0; m < 10; m++) {
+        const mx = Math.random() * 512, my = Math.random() * 512, mr = 38 + Math.random() * 72;
+        const mg = ictx.createRadialGradient(mx, my, 4, mx, my, mr);
+        mg.addColorStop(0, m % 2 === 0 ? 'rgba(112,118,126,0.07)' : 'rgba(40,44,50,0.08)');
+        mg.addColorStop(1, 'rgba(95,101,109,0)');
+        ictx.fillStyle = mg;
+        ictx.beginPath(); ictx.arc(mx, my, mr, 0, Math.PI * 2); ictx.fill();
     }
     Tex.interAsphalt = new THREE.CanvasTexture(ic);
     Tex.interAsphalt.wrapS = Tex.interAsphalt.wrapT = THREE.RepeatWrapping;
@@ -981,6 +994,57 @@ function buildTextures() {
     Tex.grass.anisotropy = 4;
     Tex.grassBump = makeNoiseBump(256, 128, 42);
     Tex.grassBump.repeat.set(36, 36);
+
+    // 3A. Dedicated Multi-Tone Park Grass (512x512, repeat 4x4 so 30x30m park lawns never blur to flat green!)
+    const pgc = document.createElement('canvas');
+    pgc.width = 512; pgc.height = 512;
+    const pgctx = pgc.getContext('2d');
+    pgctx.fillStyle = '#506b3b';
+    pgctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 64; i++) {
+        const px = Math.random() * 512, py = Math.random() * 512, pr = 30 + Math.random() * 76;
+        const kind = i % 3;
+        const pgr = pgctx.createRadialGradient(px, py, 4, px, py, pr);
+        if (kind === 0) {
+            pgr.addColorStop(0, 'rgba(62,91,46,0.38)');
+            pgr.addColorStop(1, 'rgba(62,91,46,0)');
+        } else if (kind === 1) {
+            pgr.addColorStop(0, 'rgba(114,116,66,0.34)');
+            pgr.addColorStop(1, 'rgba(114,116,66,0)');
+        } else {
+            pgr.addColorStop(0, 'rgba(107,94,73,0.24)');
+            pgr.addColorStop(1, 'rgba(107,94,73,0)');
+        }
+        pgctx.fillStyle = pgr;
+        pgctx.beginPath(); pgctx.arc(px, py, pr, 0, Math.PI * 2); pgctx.fill();
+    }
+    // Subtle earthy dirt specks & worn trail breakup
+    for (let i = 0; i < 900; i++) {
+        const dx = Math.random() * 512, dy = Math.random() * 512;
+        pgctx.fillStyle = Math.random() > 0.5 ? 'rgba(107,94,73,0.22)' : 'rgba(84,74,56,0.18)';
+        pgctx.fillRect(dx, dy, 2 + Math.random() * 4, 2 + Math.random() * 3);
+    }
+    // 14,000 crisp directional turf blades + dry straw/clover accents
+    pgctx.lineWidth = 1.6;
+    for (let i = 0; i < 14000; i++) {
+        const gx = Math.random() * 512, gy = Math.random() * 512;
+        const dry = Math.random() > 0.72;
+        const r = dry ? (108 + Math.floor(Math.random() * 32)) : (50 + Math.floor(Math.random() * 30));
+        const g = dry ? (108 + Math.floor(Math.random() * 24)) : (78 + Math.floor(Math.random() * 38));
+        const b = dry ? (52 + Math.floor(Math.random() * 18)) : (34 + Math.floor(Math.random() * 20));
+        pgctx.strokeStyle = `rgba(${r},${g},${b},0.68)`;
+        pgctx.beginPath();
+        pgctx.moveTo(gx, gy);
+        pgctx.lineTo(gx + (Math.random() - 0.5) * 4.5, gy - 4 - Math.random() * 8.5);
+        pgctx.stroke();
+    }
+    Tex.parkGrass = new THREE.CanvasTexture(pgc);
+    Tex.parkGrass.wrapS = Tex.parkGrass.wrapT = THREE.RepeatWrapping;
+    Tex.parkGrass.repeat.set(4, 4);
+    Tex.parkGrass.encoding = THREE.sRGBEncoding;
+    Tex.parkGrass.anisotropy = 4;
+    Tex.parkGrassBump = makeNoiseBump(256, 128, 48);
+    Tex.parkGrassBump.repeat.set(4, 4);
 
     // 3B. Alpha-Cutout Foliage, Bark, Ground Clutter, Mountain Strata & Shared Contact Shadow
     const barkSet = makeBarkTextures();
@@ -1187,55 +1251,154 @@ function buildTextures() {
     snCtx.fillStyle = snG; snCtx.fillRect(0, 0, 32, 32);
     Tex.snowFlake = new THREE.CanvasTexture(snC);
 
-    // Realistic winter road overlay texture:
-    // CLEAR wet salted asphalt in the middle + granular snow drifts hugging shoulders & faint center ridge!
+    // High-contrast winter road overlay:
+    // Deep wet dark-anthracite slush wheel ruts carved cleanly between sculpted snow shoulders & center ridge!
     const srC = document.createElement('canvas');
     srC.width = 512; srC.height = 512;
     const sr = srC.getContext('2d');
     sr.clearRect(0, 0, 512, 512);
-    // Light frosted dusting across lanes (keeps underlying asphalt cracks & lane lines clearly readable!)
-    sr.fillStyle = 'rgba(214,224,234,0.22)';
+    // Damp compacted cool snow-slush base (never chalky flat white!)
+    sr.fillStyle = 'rgba(182,196,212,0.72)';
     sr.fillRect(0, 0, 512, 512);
-    // Thick granular wind-drifted snow shoulders along left & right curb edges
-    const leftEdge = sr.createLinearGradient(0, 0, 128, 0);
-    leftEdge.addColorStop(0.0, 'rgba(232,240,248,0.94)');
-    leftEdge.addColorStop(0.50, 'rgba(224,234,244,0.78)');
-    leftEdge.addColorStop(0.82, 'rgba(216,228,240,0.28)');
-    leftEdge.addColorStop(1.0, 'rgba(216,228,240,0.0)');
-    sr.fillStyle = leftEdge; sr.fillRect(0, 0, 128, 512);
-    const rightEdge = sr.createLinearGradient(512, 0, 384, 0);
-    rightEdge.addColorStop(0.0, 'rgba(232,240,248,0.94)');
-    rightEdge.addColorStop(0.50, 'rgba(224,234,244,0.78)');
-    rightEdge.addColorStop(0.82, 'rgba(216,228,240,0.28)');
-    rightEdge.addColorStop(1.0, 'rgba(216,228,240,0.0)');
-    sr.fillStyle = rightEdge; sr.fillRect(384, 0, 128, 512);
-    // Subtle slushy narrow ridge down the centerline (between opposite traffic lanes)
-    const midRidge = sr.createLinearGradient(224, 0, 288, 0);
-    midRidge.addColorStop(0.0, 'rgba(220,230,240,0.0)');
-    midRidge.addColorStop(0.5, 'rgba(222,232,242,0.52)');
-    midRidge.addColorStop(1.0, 'rgba(220,230,240,0.0)');
-    sr.fillStyle = midRidge; sr.fillRect(224, 0, 64, 512);
-    // Organic patchy snow crystals & wet dark slush speckle (breaks up any flat stripe!)
-    for (let i = 0; i < 6500; i++) {
+    // Thick crisp wind-drifted snow banks along left & right curb gutters
+    const leftEdge = sr.createLinearGradient(0, 0, 138, 0);
+    leftEdge.addColorStop(0.0, 'rgba(226,236,246,0.98)');
+    leftEdge.addColorStop(0.55, 'rgba(210,222,235,0.90)');
+    leftEdge.addColorStop(1.0, 'rgba(182,196,212,0.0)');
+    sr.fillStyle = leftEdge; sr.fillRect(0, 0, 138, 512);
+    const rightEdge = sr.createLinearGradient(512, 0, 374, 0);
+    rightEdge.addColorStop(0.0, 'rgba(226,236,246,0.98)');
+    rightEdge.addColorStop(0.55, 'rgba(210,222,235,0.90)');
+    rightEdge.addColorStop(1.0, 'rgba(182,196,212,0.0)');
+    sr.fillStyle = rightEdge; sr.fillRect(374, 0, 138, 512);
+    // Sculpted snowy center median ridge between opposing lanes
+    const midRidge = sr.createLinearGradient(212, 0, 300, 0);
+    midRidge.addColorStop(0.0, 'rgba(218,230,242,0.0)');
+    midRidge.addColorStop(0.5, 'rgba(224,235,246,0.92)');
+    midRidge.addColorStop(1.0, 'rgba(218,230,242,0.0)');
+    sr.fillStyle = midRidge; sr.fillRect(212, 0, 88, 512);
+    // Deep, unmistakable dark wet-slush asphalt wheel lanes (#202833) for crisp road-vs-sidewalk readability!
+    [116, 178, 334, 396].forEach(tx => {
+        const tg = sr.createLinearGradient(tx - 32, 0, tx + 32, 0);
+        tg.addColorStop(0.0, 'rgba(34,42,54,0.0)');
+        tg.addColorStop(0.32, 'rgba(30,38,48,0.74)');
+        tg.addColorStop(0.50, 'rgba(24,31,41,0.86)');
+        tg.addColorStop(0.68, 'rgba(30,38,48,0.74)');
+        tg.addColorStop(1.0, 'rgba(34,42,54,0.0)');
+        sr.fillStyle = tg;
+        sr.fillRect(tx - 32, 0, 64, 512);
+    });
+    // Granular snow & slush splatter grain across the road
+    for (let i = 0; i < 9200; i++) {
         const sx = Math.random() * 512;
         const sy = Math.random() * 512;
-        const edgeDist = Math.min(sx, 512 - sx);
-        if (edgeDist < 115) {
-            sr.fillStyle = Math.random() < 0.72 ? 'rgba(244,248,252,0.34)' : 'rgba(128,142,158,0.22)';
-            sr.fillRect(sx, sy, 2 + Math.random() * 6, 3 + Math.random() * 8);
-        } else if (Math.abs(sx - 256) < 38) {
-            sr.fillStyle = 'rgba(235,242,248,0.22)';
-            sr.fillRect(sx, sy, 2 + Math.random() * 5, 3 + Math.random() * 9);
-        } else if (Math.random() < 0.35) {
-            sr.fillStyle = Math.random() < 0.5 ? 'rgba(228,236,244,0.18)' : 'rgba(28,36,46,0.14)';
-            sr.fillRect(sx, sy, 2 + Math.random() * 4, 2 + Math.random() * 6);
-        }
+        const isSlush = Math.abs(sx - 147) < 52 || Math.abs(sx - 365) < 52;
+        sr.fillStyle = isSlush && Math.random() < 0.55
+            ? 'rgba(38,46,58,0.36)'
+            : (Math.random() < 0.55 ? 'rgba(234,242,250,0.44)' : 'rgba(138,158,180,0.38)');
+        sr.fillRect(sx, sy, 2 + Math.random() * 6, 3 + Math.random() * 10);
     }
     Tex.snowRoad = new THREE.CanvasTexture(srC);
     Tex.snowRoad.wrapS = Tex.snowRoad.wrapT = THREE.RepeatWrapping;
     Tex.snowRoad.repeat.set(1, 14);
-    Tex.snowRoad.anisotropy = 4;
+    Tex.snowRoad.anisotropy = 8;
     Tex.snowRoad.encoding = THREE.sRGBEncoding;
+
+    // Seamless snowy crossroad intersection texture (crossed dark wet-slush lanes + snowy corners, ZERO white box cut!)
+    const siC = document.createElement('canvas');
+    siC.width = 512; siC.height = 512;
+    const si = siC.getContext('2d');
+    si.clearRect(0, 0, 512, 512);
+    // Compacted winter snow base matching Tex.snowRoad
+    si.fillStyle = 'rgba(184,198,214,0.74)';
+    si.fillRect(0, 0, 512, 512);
+    // Snowy drift corners hugging the 4 sidewalk curb corners
+    [[0, 0], [512, 0], [0, 512], [512, 512]].forEach(([cx, cy]) => {
+        const cg = si.createRadialGradient(cx, cy, 12, cx, cy, 155);
+        cg.addColorStop(0.0, 'rgba(226,236,246,0.96)');
+        cg.addColorStop(0.55, 'rgba(210,222,235,0.72)');
+        cg.addColorStop(1.0, 'rgba(184,198,214,0.0)');
+        si.fillStyle = cg;
+        si.fillRect(0, 0, 512, 512);
+    });
+    // Crossed dark wet-slush wheel-track lanes matching Tex.snowRoad's exact [116, 178, 334, 396] track positions!
+    [116, 178, 334, 396].forEach(tx => {
+        const gV = si.createLinearGradient(tx - 32, 0, tx + 32, 0);
+        gV.addColorStop(0.0, 'rgba(30,38,48,0.0)');
+        gV.addColorStop(0.5, 'rgba(26,33,43,0.78)');
+        gV.addColorStop(1.0, 'rgba(30,38,48,0.0)');
+        si.fillStyle = gV;
+        si.fillRect(tx - 32, 0, 64, 512);
+
+        const gH = si.createLinearGradient(0, tx - 32, 0, tx + 32);
+        gH.addColorStop(0.0, 'rgba(30,38,48,0.0)');
+        gH.addColorStop(0.5, 'rgba(26,33,43,0.78)');
+        gH.addColorStop(1.0, 'rgba(30,38,48,0.0)');
+        si.fillStyle = gH;
+        si.fillRect(0, tx - 32, 512, 64);
+    });
+    // Center slush churn + fine snow/slush grain
+    const midChurn = si.createRadialGradient(256, 256, 18, 256, 256, 160);
+    midChurn.addColorStop(0.0, 'rgba(36,44,56,0.42)');
+    midChurn.addColorStop(1.0, 'rgba(36,44,56,0.0)');
+    si.fillStyle = midChurn;
+    si.fillRect(96, 96, 320, 320);
+    for (let i = 0; i < 4200; i++) {
+        const sx = Math.random() * 512, sy = Math.random() * 512;
+        si.fillStyle = Math.random() < 0.45 ? 'rgba(38,46,58,0.28)' : 'rgba(232,240,248,0.34)';
+        si.fillRect(sx, sy, 2 + Math.random() * 5, 2 + Math.random() * 5);
+    }
+    Tex.snowInter = new THREE.CanvasTexture(siC);
+    Tex.snowInter.encoding = THREE.sRGBEncoding;
+    Tex.snowInter.anisotropy = 8;
+
+    // Winter road roughness map: glossy damp slush wheel lanes (~0.28-0.36) vs matte snow curbs (~0.85)
+    const srrC = document.createElement('canvas');
+    srrC.width = 256; srrC.height = 256;
+    const srr = srrC.getContext('2d');
+    srr.fillStyle = 'rgb(218,218,218)';
+    srr.fillRect(0, 0, 256, 256);
+    [59, 89, 167, 197].forEach(tx => {
+        const rg = srr.createLinearGradient(tx - 16, 0, tx + 16, 0);
+        rg.addColorStop(0.0, 'rgba(72,72,72,0.0)');
+        rg.addColorStop(0.5, 'rgba(70,70,70,0.92)');
+        rg.addColorStop(1.0, 'rgba(72,72,72,0.0)');
+        srr.fillStyle = rg;
+        srr.fillRect(tx - 16, 0, 32, 256);
+    });
+    for (let i = 0; i < 2400; i++) {
+        const rv = 150 + Math.floor(Math.random() * 80);
+        srr.fillStyle = `rgba(${rv},${rv},${rv},0.22)`;
+        srr.fillRect(Math.random() * 256, Math.random() * 256, 2, 5);
+    }
+    Tex.snowRoadRough = new THREE.CanvasTexture(srrC);
+    Tex.snowRoadRough.wrapS = Tex.snowRoadRough.wrapT = THREE.RepeatWrapping;
+    Tex.snowRoadRough.repeat.set(1, 14);
+    Tex.snowRoadRough.anisotropy = 8;
+
+    // Winter road bump map: recessed longitudinal slush ruts + grainy snow ridges
+    const srbC = document.createElement('canvas');
+    srbC.width = 256; srbC.height = 256;
+    const srb = srbC.getContext('2d');
+    srb.fillStyle = 'rgb(142,142,142)';
+    srb.fillRect(0, 0, 256, 256);
+    [59, 89, 167, 197].forEach(tx => {
+        const bg = srb.createLinearGradient(tx - 15, 0, tx + 15, 0);
+        bg.addColorStop(0.0, 'rgba(82,82,82,0.0)');
+        bg.addColorStop(0.5, 'rgba(78,78,78,0.85)');
+        bg.addColorStop(1.0, 'rgba(82,82,82,0.0)');
+        srb.fillStyle = bg;
+        srb.fillRect(tx - 15, 0, 30, 256);
+    });
+    for (let i = 0; i < 3200; i++) {
+        const bv = 104 + Math.floor(Math.random() * 58);
+        srb.fillStyle = `rgba(${bv},${bv},${bv},0.35)`;
+        srb.fillRect(Math.random() * 256, Math.random() * 256, 2, 4);
+    }
+    Tex.snowRoadBump = new THREE.CanvasTexture(srbC);
+    Tex.snowRoadBump.wrapS = Tex.snowRoadBump.wrapT = THREE.RepeatWrapping;
+    Tex.snowRoadBump.repeat.set(1, 14);
+    Tex.snowRoadBump.anisotropy = 8;
 
     // Allison-style heavy truck push-button gear keypad texture (R / N / D / MODE)
     const kpC = document.createElement('canvas');
@@ -1286,6 +1449,32 @@ function buildTextures() {
     }
     Tex.facadeBump = new THREE.CanvasTexture(fbc);
 
+    // Roughness map for building facades: matte plaster (~0.91) vs. glossy window glass (~0.14)!
+    const frc = document.createElement('canvas');
+    frc.width = 512; frc.height = 1024;
+    const frctx = frc.getContext('2d');
+    frctx.fillStyle = '#e8e8e8';
+    frctx.fillRect(0, 0, 512, 1024);
+    for (let i = 0; i < 6000; i++) {
+        const rv = 218 + Math.floor(Math.random() * 28);
+        frctx.fillStyle = `rgb(${rv},${rv},${rv})`;
+        frctx.fillRect(Math.random() * 512, Math.random() * 1024, 5, 5);
+    }
+    for (let row = 0; row < 5; row++) {
+        const y = 64 + row * 180;
+        for (let col = 0; col < 3; col++) {
+            const x = 44 + col * 156;
+            // Glossy reflective glass panes (~0.095 roughness, excluding center vertical mullion & transom)
+            frctx.fillStyle = '#181818';
+            frctx.fillRect(x + 2, y + 2, 42, 32);
+            frctx.fillRect(x + 56, y + 2, 42, 32);
+            frctx.fillRect(x + 2, y + 43, 42, 59);
+            frctx.fillRect(x + 56, y + 43, 42, 59);
+        }
+    }
+    Tex.facadeRough = new THREE.CanvasTexture(frc);
+    Tex.facadeRough.anisotropy = 4;
+
     const palettes = [
         { wall: '#cbbda8', trim: '#9c8f7c', plinth: '#7c7468', frame: '#e5e0d8' },
         { wall: '#c4a28b', trim: '#967864', plinth: '#6f6258', frame: '#e0d6cd' },
@@ -1310,9 +1499,14 @@ function buildTextures() {
         fctx.fillStyle = p.wall;
         fctx.fillRect(0, 0, 512, 1024);
 
-        // Ground-floor stone plinth base
+        // Ground-floor stone plinth base + subtle bottom AO grime gradient
         fctx.fillStyle = p.plinth;
         fctx.fillRect(0, 880, 512, 144);
+        const botAo = fctx.createLinearGradient(0, 950, 0, 1024);
+        botAo.addColorStop(0, 'rgba(16,18,22,0.0)');
+        botAo.addColorStop(1, 'rgba(16,18,22,0.34)');
+        fctx.fillStyle = botAo;
+        fctx.fillRect(0, 950, 512, 74);
         fctx.fillStyle = p.trim;
         fctx.fillRect(0, 872, 512, 10);
 
@@ -1345,24 +1539,24 @@ function buildTextures() {
                 fctx.fillStyle = 'rgba(0,0,0,0.22)';
                 fctx.fillRect(x - 2, y - 2, 104, 108);
 
-                // Dark reflective glass pane
+                // Deeper glossy reflective glass pane with realistic dark interior depth
                 const gg = fctx.createLinearGradient(x, y, x + 100, y + 104);
-                gg.addColorStop(0, '#2a3d4f');
-                gg.addColorStop(0.5, '#3b5165');
-                gg.addColorStop(1, '#243545');
+                gg.addColorStop(0, '#132230');
+                gg.addColorStop(0.48, '#253e54');
+                gg.addColorStop(1, '#0f1b26');
                 fctx.fillStyle = gg;
                 fctx.fillRect(x, y, 100, 104);
 
                 // Subtle curtains / blinds hint inside glass
                 if (Math.random() < 0.55) {
-                    fctx.fillStyle = 'rgba(220,212,198,0.18)';
+                    fctx.fillStyle = 'rgba(220,212,198,0.16)';
                     fctx.fillRect(x + 2, y + 2, 96, 18 + Math.random() * 28);
                 }
-                // Diagonal sky reflection glint
-                fctx.fillStyle = 'rgba(200,225,245,0.13)';
+                // Crisp diagonal sky reflection streak
+                fctx.fillStyle = 'rgba(215,236,255,0.18)';
                 fctx.beginPath();
-                fctx.moveTo(x + 8, y); fctx.lineTo(x + 42, y);
-                fctx.lineTo(x + 10, y + 104); fctx.lineTo(x, y + 104);
+                fctx.moveTo(x + 8, y); fctx.lineTo(x + 38, y);
+                fctx.lineTo(x + 12, y + 104); fctx.lineTo(x, y + 104);
                 fctx.closePath(); fctx.fill();
 
                 // Center mullion & horizontal transom
@@ -1391,48 +1585,519 @@ function buildTextures() {
         Tex.facadesNight.push(new THREE.CanvasTexture(nc));
     });
 
-    // 14. Snow Tire Track Rut Texture (128x128 crisp dark wet-asphalt rut + subtle compacted snow edges)
+    // 14. Carved 3D-Look Recessed Snow Tire-Rut Decal Texture + Matching Bump Map!
     const ttC = document.createElement('canvas');
-    ttC.width = 128; ttC.height = 128;
+    ttC.width = 256; ttC.height = 256;
     const tt = ttC.getContext('2d');
-    tt.clearRect(0, 0, 128, 128);
-    // Subtle raised white snow displacement ridges along outer sides of tire groove
-    const sEdgeL = tt.createLinearGradient(0, 0, 22, 0);
-    sEdgeL.addColorStop(0.0, 'rgba(225,235,245,0.0)');
-    sEdgeL.addColorStop(0.55, 'rgba(220,232,244,0.34)');
-    sEdgeL.addColorStop(1.0, 'rgba(220,232,244,0.0)');
-    tt.fillStyle = sEdgeL; tt.fillRect(0, 0, 22, 128);
-    const sEdgeR = tt.createLinearGradient(128, 0, 106, 0);
-    sEdgeR.addColorStop(0.0, 'rgba(225,235,245,0.0)');
-    sEdgeR.addColorStop(0.55, 'rgba(220,232,244,0.34)');
-    sEdgeR.addColorStop(1.0, 'rgba(220,232,244,0.0)');
-    tt.fillStyle = sEdgeR; tt.fillRect(106, 0, 22, 128);
-    // Dark wet-asphalt compressed rut in the center
-    const ttGrad = tt.createLinearGradient(14, 0, 114, 0);
-    ttGrad.addColorStop(0.0, 'rgba(22, 28, 36, 0)');
-    ttGrad.addColorStop(0.14, 'rgba(24, 30, 38, 0.78)');
-    ttGrad.addColorStop(0.50, 'rgba(18, 22, 29, 0.88)');
-    ttGrad.addColorStop(0.86, 'rgba(24, 30, 38, 0.78)');
-    ttGrad.addColorStop(1.0, 'rgba(22, 28, 36, 0)');
+    const ttbC = document.createElement('canvas');
+    ttbC.width = 256; ttbC.height = 256;
+    const ttb = ttbC.getContext('2d');
+    tt.clearRect(0, 0, 256, 256);
+    ttb.fillStyle = 'rgb(128,128,128)';
+    ttb.fillRect(0, 0, 256, 256);
+
+    // Bright pale displaced snow berms pushed outward along both outer rims of the rut
+    const sEdgeL = tt.createLinearGradient(4, 0, 48, 0);
+    sEdgeL.addColorStop(0.0, 'rgba(225, 236, 246, 0.0)');
+    sEdgeL.addColorStop(0.55, 'rgba(234, 243, 252, 0.62)');
+    sEdgeL.addColorStop(1.0, 'rgba(160, 178, 198, 0.0)');
+    tt.fillStyle = sEdgeL; tt.fillRect(4, 0, 44, 256);
+    const sEdgeR = tt.createLinearGradient(252, 0, 208, 0);
+    sEdgeR.addColorStop(0.0, 'rgba(225, 236, 246, 0.0)');
+    sEdgeR.addColorStop(0.55, 'rgba(234, 243, 252, 0.62)');
+    sEdgeR.addColorStop(1.0, 'rgba(160, 178, 198, 0.0)');
+    tt.fillStyle = sEdgeR; tt.fillRect(208, 0, 44, 256);
+
+    // Bump map raised outer snow rims (brighter = higher)
+    const bEdgeL = ttb.createLinearGradient(6, 0, 46, 0);
+    bEdgeL.addColorStop(0.0, 'rgb(128,128,128)');
+    bEdgeL.addColorStop(0.55, 'rgb(232,232,232)');
+    bEdgeL.addColorStop(1.0, 'rgb(128,128,128)');
+    ttb.fillStyle = bEdgeL; ttb.fillRect(6, 0, 40, 256);
+    const bEdgeR = ttb.createLinearGradient(250, 0, 210, 0);
+    bEdgeR.addColorStop(0.0, 'rgb(128,128,128)');
+    bEdgeR.addColorStop(0.55, 'rgb(232,232,232)');
+    bEdgeR.addColorStop(1.0, 'rgb(128,128,128)');
+    ttb.fillStyle = bEdgeR; ttb.fillRect(210, 0, 40, 256);
+
+    // Deep recessed shadowed groove interior (cool winter slate-blue shadow + damp compressed slush)
+    const ttGrad = tt.createLinearGradient(32, 0, 224, 0);
+    ttGrad.addColorStop(0.0, 'rgba(34, 45, 58, 0.0)');
+    ttGrad.addColorStop(0.14, 'rgba(42, 54, 68, 0.78)');
+    ttGrad.addColorStop(0.28, 'rgba(32, 41, 52, 0.96)');
+    ttGrad.addColorStop(0.50, 'rgba(48, 59, 72, 0.88)');
+    ttGrad.addColorStop(0.72, 'rgba(32, 41, 52, 0.96)');
+    ttGrad.addColorStop(0.86, 'rgba(42, 54, 68, 0.78)');
+    ttGrad.addColorStop(1.0, 'rgba(34, 45, 58, 0.0)');
     tt.fillStyle = ttGrad;
-    tt.fillRect(14, 0, 100, 128);
-    // Subtle dark rubber tread grooves (continuous feel without dotted stripes!)
-    tt.fillStyle = 'rgba(10, 14, 20, 0.55)';
-    [34, 52, 72, 90].forEach(gx => tt.fillRect(gx, 0, 5, 128));
-    // Soft feathered top/bottom end fade so consecutive quads merge into a seamless ribbon
+    tt.fillRect(32, 0, 192, 256);
+
+    // Bump map recessed groove bed (darker = sunken)
+    const bGroove = ttb.createLinearGradient(34, 0, 222, 0);
+    bGroove.addColorStop(0.0, 'rgb(128,128,128)');
+    bGroove.addColorStop(0.20, 'rgb(52,52,52)');
+    bGroove.addColorStop(0.50, 'rgb(74,74,74)');
+    bGroove.addColorStop(0.80, 'rgb(52,52,52)');
+    bGroove.addColorStop(1.0, 'rgb(128,128,128)');
+    ttb.fillStyle = bGroove;
+    ttb.fillRect(34, 0, 188, 256);
+
+    // Deep heavy-truck chevron lug pockets & compressed snow ribs
+    tt.fillStyle = 'rgba(20, 27, 36, 0.56)';
+    ttb.fillStyle = 'rgb(24,24,24)';
+    [76, 124, 172].forEach(gx => {
+        tt.fillRect(gx, 0, 8, 256);
+        ttb.fillRect(gx, 0, 8, 256);
+    });
+    for (let ty = 6; ty < 256; ty += 22) {
+        tt.fillStyle = 'rgba(18, 24, 33, 0.52)';
+        ttb.fillStyle = 'rgb(20,20,20)';
+        tt.beginPath(); ttb.beginPath();
+        tt.moveTo(46, ty); tt.lineTo(74, ty + 5); tt.lineTo(74, ty + 14); tt.lineTo(46, ty + 9);
+        ttb.moveTo(46, ty); ttb.lineTo(74, ty + 5); ttb.lineTo(74, ty + 14); ttb.lineTo(46, ty + 9);
+        tt.closePath(); tt.fill(); ttb.closePath(); ttb.fill();
+
+        tt.beginPath(); ttb.beginPath();
+        tt.moveTo(210, ty + 7); tt.lineTo(182, ty + 12); tt.lineTo(182, ty + 21); tt.lineTo(210, ty + 16);
+        ttb.moveTo(210, ty + 7); ttb.lineTo(182, ty + 12); ttb.lineTo(182, ty + 21); ttb.lineTo(210, ty + 16);
+        tt.closePath(); tt.fill(); ttb.closePath(); ttb.fill();
+
+        tt.fillRect(88, ty + 2, 32, 9); ttb.fillRect(88, ty + 2, 32, 9);
+        tt.fillRect(136, ty + 11, 32, 9); ttb.fillRect(136, ty + 11, 32, 9);
+
+        // Raised packed-snow mini-ridges between tire lugs
+        tt.fillStyle = 'rgba(156, 174, 194, 0.28)';
+        ttb.fillStyle = 'rgb(164,164,164)';
+        tt.fillRect(88, ty + 12, 32, 5); ttb.fillRect(88, ty + 12, 32, 5);
+        tt.fillRect(136, ty + 2, 32, 5); ttb.fillRect(136, ty + 2, 32, 5);
+    }
+
+    for (let i = 0; i < 460; i++) {
+        const sx = 38 + Math.random() * 180;
+        const sy = Math.random() * 256;
+        tt.fillStyle = Math.random() < 0.55 ? 'rgba(24, 32, 42, 0.26)' : 'rgba(156, 174, 196, 0.24)';
+        tt.fillRect(sx, sy, 2 + Math.random() * 5, 2 + Math.random() * 4);
+    }
+
     tt.globalCompositeOperation = 'destination-in';
-    const ttV = tt.createLinearGradient(0, 0, 0, 128);
+    const ttV = tt.createLinearGradient(0, 0, 0, 256);
     ttV.addColorStop(0.0, 'rgba(0,0,0,0.0)');
-    ttV.addColorStop(0.12, 'rgba(0,0,0,1.0)');
-    ttV.addColorStop(0.88, 'rgba(0,0,0,1.0)');
+    ttV.addColorStop(0.22, 'rgba(0,0,0,1.0)');
+    ttV.addColorStop(0.78, 'rgba(0,0,0,1.0)');
     ttV.addColorStop(1.0, 'rgba(0,0,0,0.0)');
     tt.fillStyle = ttV;
-    tt.fillRect(0, 0, 128, 128);
+    tt.fillRect(0, 0, 256, 256);
     tt.globalCompositeOperation = 'source-over';
-    Tex.tireTrack = new THREE.CanvasTexture(ttC);
-    Tex.tireTrack.anisotropy = 4;
 
-    // 15. Dynamic Windshield Rain & Snow Accumulation Canvas (crystal-clear glass + subtle real droplets!)
+    Tex.tireTrack = new THREE.CanvasTexture(ttC);
+    Tex.tireTrack.encoding = THREE.sRGBEncoding;
+    Tex.tireTrack.anisotropy = 4;
+    Tex.tireTrackBump = new THREE.CanvasTexture(ttbC);
+    Tex.tireTrackBump.anisotropy = 4;
+
+    // 14B. Truck PBR Weathering Maps (break uniform "toy paint" look — built ONCE at startup!)
+    // Paint roughness: semi-gloss baseline (~0.42) + vertical rain/grime streaks + matte road-dust mottling (0.65..0.82)
+    const tprC = document.createElement('canvas');
+    tprC.width = 256; tprC.height = 256;
+    const tpr = tprC.getContext('2d');
+    tpr.fillStyle = 'rgb(108,108,108)';
+    tpr.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 42; i++) {
+        const px = Math.random() * 256, py = Math.random() * 256, pr = 16 + Math.random() * 44;
+        const v = 165 + Math.floor(Math.random() * 45);
+        const dg = tpr.createRadialGradient(px, py, 2, px, py, pr);
+        dg.addColorStop(0, `rgba(${v},${v},${v},0.42)`);
+        dg.addColorStop(1, `rgba(${v},${v},${v},0)`);
+        tpr.fillStyle = dg;
+        tpr.beginPath(); tpr.arc(px, py, pr, 0, Math.PI * 2); tpr.fill();
+    }
+    for (let i = 0; i < 65; i++) {
+        const sx = Math.random() * 256;
+        const sg = tpr.createLinearGradient(0, 0, 0, 80 + Math.random() * 140);
+        const sv = 152 + Math.floor(Math.random() * 52);
+        sg.addColorStop(0, `rgba(${sv},${sv},${sv},0.28)`);
+        sg.addColorStop(1, `rgba(${sv},${sv},${sv},0)`);
+        tpr.fillStyle = sg;
+        tpr.fillRect(sx, Math.random() * 80, 1 + Math.random() * 3.5, 160);
+    }
+    for (let i = 0; i < 1200; i++) {
+        const mv = 90 + Math.floor(Math.random() * 70);
+        tpr.fillStyle = `rgba(${mv},${mv},${mv},0.20)`;
+        tpr.fillRect(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 4, 1);
+    }
+    Tex.truckPaintRough = new THREE.CanvasTexture(tprC);
+    Tex.truckPaintRough.wrapS = Tex.truckPaintRough.wrapT = THREE.RepeatWrapping;
+    Tex.truckPaintRough.anisotropy = 4;
+
+    // Paint bump: subtle orange-peel grain (128 ± 14) + faint panel seam lines
+    const tpbC = document.createElement('canvas');
+    tpbC.width = 256; tpbC.height = 256;
+    const tpb = tpbC.getContext('2d');
+    tpb.fillStyle = 'rgb(128,128,128)';
+    tpb.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 7500; i++) {
+        const v = 114 + Math.floor(Math.random() * 29);
+        tpb.fillStyle = `rgb(${v},${v},${v})`;
+        tpb.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+    tpb.strokeStyle = 'rgba(72,72,72,0.52)';
+    tpb.lineWidth = 1.5;
+    [64, 128, 192].forEach(sy => { tpb.beginPath(); tpb.moveTo(0, sy); tpb.lineTo(256, sy); tpb.stroke(); });
+    tpb.strokeStyle = 'rgba(92,92,92,0.36)';
+    [128].forEach(sx => { tpb.beginPath(); tpb.moveTo(sx, 0); tpb.lineTo(sx, 256); tpb.stroke(); });
+    Tex.truckPaintBump = new THREE.CanvasTexture(tpbC);
+    Tex.truckPaintBump.wrapS = Tex.truckPaintBump.wrapT = THREE.RepeatWrapping;
+
+    // Lower skirt / fender / chassis dirt & mud spatter roughness (~0.72..0.94)
+    const tlrC = document.createElement('canvas');
+    tlrC.width = 256; tlrC.height = 256;
+    const tlr = tlrC.getContext('2d');
+    tlr.fillStyle = 'rgb(198,198,198)';
+    tlr.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 160; i++) {
+        const px = Math.random() * 256, py = Math.random() * 256, pr = 4 + Math.random() * 22;
+        const v = 185 + Math.floor(Math.random() * 56);
+        tlr.fillStyle = `rgba(${v},${v},${v},0.42)`;
+        tlr.beginPath(); tlr.arc(px, py, pr, 0, Math.PI * 2); tlr.fill();
+    }
+    for (let i = 0; i < 1800; i++) {
+        const v = 175 + Math.floor(Math.random() * 68);
+        tlr.fillStyle = `rgba(${v},${v},${v},0.30)`;
+        tlr.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+    Tex.truckLowerRough = new THREE.CanvasTexture(tlrC);
+    Tex.truckLowerRough.wrapS = Tex.truckLowerRough.wrapT = THREE.RepeatWrapping;
+
+    // Tire sidewall dusty matte rubber roughness (~0.80..0.97)
+    const tsrC = document.createElement('canvas');
+    tsrC.width = 256; tsrC.height = 256;
+    const tsr = tsrC.getContext('2d');
+    tsr.fillStyle = 'rgb(220,220,220)';
+    tsr.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 95; i++) {
+        const px = Math.random() * 256, py = Math.random() * 256, pr = 10 + Math.random() * 34;
+        const v = 205 + Math.floor(Math.random() * 44);
+        const sg = tsr.createRadialGradient(px, py, 2, px, py, pr);
+        sg.addColorStop(0, `rgba(${v},${v},${v},0.45)`);
+        sg.addColorStop(1, `rgba(${v},${v},${v},0)`);
+        tsr.fillStyle = sg;
+        tsr.beginPath(); tsr.arc(px, py, pr, 0, Math.PI * 2); tsr.fill();
+    }
+    Tex.tireSidewallRough = new THREE.CanvasTexture(tsrC);
+    Tex.tireSidewallRough.wrapS = Tex.tireSidewallRough.wrapT = THREE.RepeatWrapping;
+
+    // Deep heavy-truck winter/off-road chevron lug bump & sidewall rib map (256x256)
+    const tbC = document.createElement('canvas');
+    tbC.width = 256; tbC.height = 256;
+    const tb = tbC.getContext('2d');
+    tb.fillStyle = 'rgb(76,76,76)';
+    tb.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4500; i++) {
+        const v = 64 + Math.floor(Math.random() * 34);
+        tb.fillStyle = `rgb(${v},${v},${v})`;
+        tb.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+    // Deep interlocking off-road/winter tread blocks & shoulder lugs
+    tb.fillStyle = 'rgb(218,218,218)';
+    for (let y = 0; y < 256; y += 24) {
+        // Left shoulder chevron lug
+        tb.beginPath();
+        tb.moveTo(6, y + 2); tb.lineTo(66, y + 8); tb.lineTo(66, y + 20); tb.lineTo(6, y + 14);
+        tb.closePath(); tb.fill();
+        // Right shoulder chevron lug (staggered)
+        tb.beginPath();
+        tb.moveTo(250, y + 12); tb.lineTo(190, y + 18); tb.lineTo(190, y + 30); tb.lineTo(250, y + 24);
+        tb.closePath(); tb.fill();
+        // Center staggered heavy grip blocks
+        tb.fillRect(78, y + 2, 42, 15);
+        tb.fillRect(136, y + 12, 42, 15);
+        // Fine winter sipes cut inside center blocks
+        tb.fillStyle = 'rgb(62,62,62)';
+        tb.fillRect(82, y + 8, 34, 2);
+        tb.fillRect(140, y + 18, 34, 2);
+        tb.fillStyle = 'rgb(218,218,218)';
+    }
+    // Deep circumferential water/slush evacuation channels
+    tb.fillStyle = 'rgb(34,34,34)';
+    [70, 126, 182].forEach(cx => tb.fillRect(cx, 0, 6, 256));
+    Tex.tireBump = new THREE.CanvasTexture(tbC);
+    Tex.tireBump.wrapS = Tex.tireBump.wrapT = THREE.RepeatWrapping;
+    Tex.tireBump.anisotropy = 4;
+
+    // 14C. High-Contrast Crisp 512x512 Vehicle Mud/Slush Splatter, Road-Salt & Snow-Clump Mask
+    // R = sharp-edged flung mud droplets & wheel-arch streaks | G = fine road salt specks | B = packed snow chunks
+    const msC = document.createElement('canvas');
+    msC.width = 512; msC.height = 512;
+    const ms = msC.getContext('2d');
+    ms.fillStyle = 'rgb(0,0,0)';
+    ms.fillRect(0, 0, 512, 512);
+    const drawWrap = (fn) => {
+        for (let ox = -512; ox <= 512; ox += 512) {
+            for (let oy = -512; oy <= 512; oy += 512) fn(ox, oy);
+        }
+    };
+    let mSeed = 4219;
+    const mRnd = () => { mSeed = (mSeed * 16807) % 2147483647; return (mSeed - 1) / 2147483646; };
+    ms.globalCompositeOperation = 'lighter';
+    // Compact organic mud clumps & snow pockets (tighter radii -> crisp, never hazy fog!)
+    for (let i = 0; i < 110; i++) {
+        const x = mRnd() * 512, y = mRnd() * 512;
+        const rx = 6 + mRnd() * 18, ry = 4 + mRnd() * 12, ang = (mRnd() - 0.5) * 0.9;
+        const rVal = Math.floor(110 + mRnd() * 140);
+        const gVal = Math.floor(45 + mRnd() * 90);
+        const bVal = Math.floor(85 + mRnd() * 155);
+        drawWrap((ox, oy) => {
+            if (x + ox + rx < 0 || x + ox - rx > 512 || y + oy + rx < 0 || y + oy - rx > 512) return;
+            ms.save();
+            ms.translate(x + ox, y + oy);
+            ms.rotate(ang);
+            ms.scale(1, ry / rx);
+            const g = ms.createRadialGradient(0, 0, rx * 0.25, 0, 0, rx);
+            g.addColorStop(0.0, `rgb(${rVal},${gVal},${bVal})`);
+            g.addColorStop(0.75, `rgb(${Math.floor(rVal * 0.72)},${Math.floor(gVal * 0.6)},${Math.floor(bVal * 0.65)})`);
+            g.addColorStop(1.0, 'rgb(0,0,0)');
+            ms.fillStyle = g;
+            ms.beginPath(); ms.arc(0, 0, rx, 0, Math.PI * 2); ms.fill();
+            ms.restore();
+        });
+    }
+    // Crisp tire-flung mud streaks & sharp droplet splatters (realistic high-speed wheel spray!)
+    for (let i = 0; i < 820; i++) {
+        const x = mRnd() * 512, y = mRnd() * 512;
+        const len = 3 + mRnd() * 18, rad = 0.9 + mRnd() * 2.8;
+        const ang = -0.22 + (mRnd() - 0.5) * 0.50;
+        const rVal = Math.floor(145 + mRnd() * 110);
+        const gVal = Math.floor(95 + mRnd() * 145);
+        const bVal = mRnd() < 0.30 ? Math.floor(110 + mRnd() * 135) : 0;
+        drawWrap((ox, oy) => {
+            if (x + ox + len < 0 || x + ox - len > 512 || y + oy + len < 0 || y + oy - len > 512) return;
+            ms.save();
+            ms.translate(x + ox, y + oy);
+            ms.rotate(ang);
+            ms.fillStyle = `rgb(${rVal},${gVal},${bVal})`;
+            ms.beginPath(); ms.ellipse(0, 0, len * 0.5, rad, 0, 0, Math.PI * 2); ms.fill();
+            ms.restore();
+        });
+    }
+    // Dense sharp micro-speckling (flung slush dots + salt spray)
+    for (let i = 0; i < 6500; i++) {
+        const x = mRnd() * 512, y = mRnd() * 512;
+        const rv = mRnd() < 0.58 ? Math.floor(135 + mRnd() * 120) : 0;
+        const gv = Math.floor(90 + mRnd() * 165);
+        const bv = mRnd() < 0.50 ? Math.floor(95 + mRnd() * 155) : 0;
+        ms.fillStyle = `rgb(${rv},${gv},${bv})`;
+        ms.fillRect(x, y, 1.2 + mRnd() * 2.2, 1.2 + mRnd() * 2.2);
+    }
+    ms.globalCompositeOperation = 'source-over';
+    Tex.mudSplatter = new THREE.CanvasTexture(msC);
+    Tex.mudSplatter.wrapS = Tex.mudSplatter.wrapT = THREE.RepeatWrapping;
+    Tex.mudSplatter.anisotropy = 4;
+    if (typeof winterShaderUniforms !== 'undefined' && winterShaderUniforms.uMudSplatterTex) {
+        winterShaderUniforms.uMudSplatterTex.value = Tex.mudSplatter;
+    }
+
+    // 14D. Soft Multi-Lobe Billowing Snow-Dust & Mist Sprite Texture (128x128)
+    const spC = document.createElement('canvas');
+    spC.width = 128; spC.height = 128;
+    const spCtx = spC.getContext('2d');
+    spCtx.clearRect(0, 0, 128, 128);
+    const lobes = [
+        [64, 64, 48, 0.52],
+        [48, 56, 36, 0.42],
+        [80, 58, 34, 0.40],
+        [58, 78, 36, 0.38],
+        [74, 74, 30, 0.34],
+        [62, 46, 28, 0.32]
+    ];
+    lobes.forEach(([lx, ly, lr, la]) => {
+        const g = spCtx.createRadialGradient(lx, ly, lr * 0.08, lx, ly, lr);
+        g.addColorStop(0.0, `rgba(255,255,255,${la})`);
+        g.addColorStop(0.45, `rgba(245,250,255,${(la * 0.58).toFixed(3)})`);
+        g.addColorStop(0.78, `rgba(232,242,252,${(la * 0.18).toFixed(3)})`);
+        g.addColorStop(1.0, 'rgba(225,238,250,0.0)');
+        spCtx.fillStyle = g;
+        spCtx.beginPath(); spCtx.arc(lx, ly, lr, 0, Math.PI * 2); spCtx.fill();
+    });
+    Tex.snowSprayPuff = new THREE.CanvasTexture(spC);
+    Tex.snowSprayPuff.encoding = THREE.sRGBEncoding;
+
+    // 15. Real Snow-Covered World Texture Variants (built ONCE at startup so color*map NEVER stays green/red!)
+    const makeSnowBlanketTex = (baseHex, driftHex, shadowHex, repX, repY, rockSpecks = 0) => {
+        const sc = document.createElement('canvas');
+        sc.width = 512; sc.height = 512;
+        const sx = sc.getContext('2d');
+        sx.fillStyle = baseHex;
+        sx.fillRect(0, 0, 512, 512);
+        // Wind-blown snow drifts & gentle blue shadow troughs
+        for (let i = 0; i < 68; i++) {
+            const px = Math.random() * 512, py = Math.random() * 512, pr = 34 + Math.random() * 88;
+            const g = sx.createRadialGradient(px, py, 4, px, py, pr);
+            const isLight = i % 2 === 0;
+            g.addColorStop(0, isLight ? driftHex : shadowHex);
+            g.addColorStop(1, 'rgba(232,240,248,0)');
+            sx.fillStyle = g;
+            sx.beginPath(); sx.arc(px, py, pr, 0, Math.PI * 2); sx.fill();
+        }
+        // Fine sparkling crystalline snow grain
+        for (let i = 0; i < 9500; i++) {
+            const v = 222 + Math.floor(Math.random() * 34);
+            sx.fillStyle = `rgba(${v},${Math.min(255, v + 3)},${Math.min(255, v + 8)},0.38)`;
+            sx.fillRect(Math.random() * 512, Math.random() * 512, 2 + Math.random() * 3, 2 + Math.random() * 3);
+        }
+        // Optional subtle dark slate rock fractures (for winter alpine mountain slopes!)
+        for (let i = 0; i < rockSpecks; i++) {
+            let rx = Math.random() * 512, ry = Math.random() * 512;
+            sx.strokeStyle = 'rgba(72,82,96,0.34)';
+            sx.lineWidth = 2 + Math.random() * 3;
+            sx.beginPath(); sx.moveTo(rx, ry);
+            for (let s = 0; s < 4; s++) {
+                rx += (Math.random() - 0.35) * 44;
+                ry += (Math.random() - 0.5) * 20;
+                sx.lineTo(rx, ry);
+            }
+            sx.stroke();
+        }
+        const t = new THREE.CanvasTexture(sc);
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(repX, repY);
+        t.encoding = THREE.sRGBEncoding;
+        t.anisotropy = 4;
+        return t;
+    };
+
+    const makeSnowFoliageTex = (srcTex, topSnowAlpha, speckCount) => {
+        const img = srcTex && srcTex.image;
+        const w = (img && img.width) || 512;
+        const h = (img && img.height) || 512;
+        const fc = document.createElement('canvas');
+        fc.width = w; fc.height = h;
+        const f = fc.getContext('2d');
+        if (img) f.drawImage(img, 0, 0, w, h);
+        // Clip strictly to existing opaque needles/leaves so alpha cutout silhouettes stay razor crisp!
+        f.globalCompositeOperation = 'source-atop';
+        // Rich dark shadowed evergreen underside for genuine 3D tree volume (NO flat pale washout!)
+        const underG = f.createLinearGradient(0, h * 0.42, 0, h);
+        underG.addColorStop(0.0, 'rgba(14,26,20,0.0)');
+        underG.addColorStop(1.0, 'rgba(12,24,20,0.42)');
+        f.fillStyle = underG;
+        f.fillRect(0, h * 0.42, w, h * 0.58);
+        // Bright sunlit fresh snow blanket resting specifically on UPPER boughs & crown
+        const sg = f.createLinearGradient(0, 0, 0, h * 0.64);
+        sg.addColorStop(0.0, `rgba(248,252,255,${topSnowAlpha})`);
+        sg.addColorStop(0.52, `rgba(232,242,252,${(topSnowAlpha * 0.68).toFixed(2)})`);
+        sg.addColorStop(1.0, 'rgba(218,232,246,0.0)');
+        f.fillStyle = sg;
+        f.fillRect(0, 0, w, h * 0.66);
+        // Sculpted white snow pillows clinging to upper-mid branches
+        for (let i = 0; i < speckCount; i++) {
+            const x = Math.random() * w;
+            const y = Math.random() * h * 0.68;
+            const r = 5 + Math.random() * (w * 0.036);
+            f.fillStyle = `rgba(246,250,255,${(0.52 + Math.random() * 0.38).toFixed(2)})`;
+            f.beginPath(); f.ellipse(x, y, r * 1.32, r * 0.64, (Math.random() - 0.5) * 0.45, 0, Math.PI * 2); f.fill();
+        }
+        f.globalCompositeOperation = 'source-over';
+        const t = new THREE.CanvasTexture(fc);
+        t.encoding = THREE.sRGBEncoding;
+        t.anisotropy = 4;
+        return t;
+    };
+
+    const makeSnowAwningTex = (srcTex) => {
+        const img = srcTex && srcTex.image;
+        const w = (img && img.width) || 256;
+        const h = (img && img.height) || 128;
+        const ac = document.createElement('canvas');
+        ac.width = w; ac.height = h;
+        const a = ac.getContext('2d');
+        if (img) a.drawImage(img, 0, 0, w, h);
+        // Thick fresh snow blanket covering top 82% of shop awning (stripes peek at scalloped front edge!)
+        const ag = a.createLinearGradient(0, 0, 0, h * 0.90);
+        ag.addColorStop(0.0, 'rgba(246,250,255,0.98)');
+        ag.addColorStop(0.72, 'rgba(238,245,252,0.95)');
+        ag.addColorStop(0.88, 'rgba(226,236,246,0.55)');
+        ag.addColorStop(1.0, 'rgba(226,236,246,0.0)');
+        a.fillStyle = ag;
+        a.fillRect(0, 0, w, h);
+        // Soft wavy snow overhang puffs along bottom edge of awning
+        for (let x = 0; x <= w; x += 18) {
+            const pr = 9 + Math.random() * 10;
+            a.fillStyle = 'rgba(242,248,254,0.92)';
+            a.beginPath(); a.arc(x, h * 0.78 + Math.random() * 8, pr, 0, Math.PI * 2); a.fill();
+        }
+        const t = new THREE.CanvasTexture(ac);
+        t.encoding = THREE.sRGBEncoding;
+        return t;
+    };
+
+    Tex.snowGround = makeSnowBlanketTex('#d0dce8', 'rgba(244,249,255,0.78)', 'rgba(134,158,184,0.52)', 26, 26, 0);
+    Tex.snowParkGrass = makeSnowBlanketTex('#d5e1ec', 'rgba(246,251,255,0.78)', 'rgba(146,168,194,0.48)', 4, 4, 0);
+    Tex.snowMountain = makeSnowBlanketTex('#cfdbe8', 'rgba(244,249,255,0.76)', 'rgba(128,150,176,0.52)', 22, 22, 115);
+    Tex.leafSnow = makeSnowFoliageTex(Tex.leafCluster, 0.92, 110);
+    Tex.pineSnow = makeSnowFoliageTex(Tex.pineBranch, 0.94, 130);
+    Tex.bushSnow = makeSnowFoliageTex(Tex.bushCluster, 0.90, 80);
+    Tex.grassTuftSnow = makeSnowFoliageTex(Tex.grassTuft, 0.86, 50);
+    Tex.awningsSnow = (Tex.awnings || []).map(makeSnowAwningTex);
+
+    // 15B. Deep Sculpted Wind-Carved Sastrugi Snow Bump & Glazed Ice-Crust Roughness Maps!
+    const sbC = document.createElement('canvas');
+    sbC.width = 512; sbC.height = 512;
+    const sb = sbC.getContext('2d');
+    sb.fillStyle = 'rgb(128,128,128)';
+    sb.fillRect(0, 0, 512, 512);
+    // Pronounced diagonal wind-sculpted snow drift ridges & shadowed hollows
+    for (let i = 0; i < 46; i++) {
+        const y0 = (i / 46) * 512;
+        const rg = sb.createLinearGradient(0, y0 - 22, 0, y0 + 22);
+        rg.addColorStop(0.0, 'rgba(128,128,128,0)');
+        rg.addColorStop(0.38, 'rgba(218,218,218,0.58)');
+        rg.addColorStop(0.66, 'rgba(54,54,54,0.50)');
+        rg.addColorStop(1.0, 'rgba(128,128,128,0)');
+        sb.fillStyle = rg;
+        sb.beginPath();
+        sb.moveTo(0, y0 - 22);
+        sb.bezierCurveTo(170, y0 - 38 + Math.sin(i * 1.3) * 18, 340, y0 + 18 + Math.cos(i * 0.9) * 18, 512, y0 - 22);
+        sb.lineTo(512, y0 + 22);
+        sb.lineTo(0, y0 + 22);
+        sb.closePath();
+        sb.fill();
+    }
+    for (let i = 0; i < 8500; i++) {
+        const v = 84 + Math.floor(Math.random() * 92);
+        sb.fillStyle = `rgba(${v},${v},${v},0.42)`;
+        sb.fillRect(Math.random() * 512, Math.random() * 512, 2 + Math.random() * 4, 2 + Math.random() * 4);
+    }
+    Tex.snowBump = new THREE.CanvasTexture(sbC);
+    Tex.snowBump.wrapS = Tex.snowBump.wrapT = THREE.RepeatWrapping;
+    Tex.snowBump.repeat.set(16, 16);
+    Tex.snowBump.anisotropy = 8;
+
+    // Wider frost-sheen roughness map (0.30 wind-glazed ice crust .. 0.92 deep powder snow)
+    const sfC = document.createElement('canvas');
+    sfC.width = 256; sfC.height = 256;
+    const sf = sfC.getContext('2d');
+    sf.fillStyle = 'rgb(212,212,212)';
+    sf.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 64; i++) {
+        const px = Math.random() * 256, py = Math.random() * 256, pr = 14 + Math.random() * 44;
+        const rv = i % 3 === 0 ? (78 + Math.floor(Math.random() * 34)) : (188 + Math.floor(Math.random() * 46));
+        const g = sf.createRadialGradient(px, py, 2, px, py, pr);
+        g.addColorStop(0, `rgba(${rv},${rv},${rv},0.72)`);
+        g.addColorStop(1, `rgba(${rv},${rv},${rv},0.0)`);
+        sf.fillStyle = g;
+        sf.beginPath(); sf.arc(px, py, pr, 0, Math.PI * 2); sf.fill();
+    }
+    for (let i = 0; i < 2400; i++) {
+        const rv = 90 + Math.floor(Math.random() * 145);
+        sf.fillStyle = `rgba(${rv},${rv},${rv},0.34)`;
+        sf.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+    Tex.snowRough = new THREE.CanvasTexture(sfC);
+    Tex.snowRough.wrapS = Tex.snowRough.wrapT = THREE.RepeatWrapping;
+    Tex.snowRough.repeat.set(16, 16);
+    Tex.snowRough.anisotropy = 8;
+
+    // 16. Dynamic Windshield Rain & Snow Accumulation Canvas (crystal-clear glass + subtle real droplets!)
     makeWindshieldWeatherCanvas();
 }
 

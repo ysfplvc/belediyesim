@@ -4,11 +4,175 @@
  *     Strict D/R gears, collapsible touch pedals (PC clean!)
  * ============================================================
  */
+let _camToastTimer = null;
+function showCameraToast(label) {
+    const el = document.getElementById('cam-toast');
+    if (!el) return;
+    el.textContent = label;
+    el.classList.add('show');
+    if (_camToastTimer) clearTimeout(_camToastTimer);
+    _camToastTimer = setTimeout(() => {
+        el.classList.remove('show');
+    }, 1900);
+}
+
 function cycleCamera() {
     if (state.isAnimating) return;
     state.cameraMode = (state.cameraMode + 1) % CAMERA_MODES.length;
     const lbl = document.getElementById('cam-label');
     if (lbl) lbl.textContent = CAMERA_MODES[state.cameraMode];
+    const toastTxt = (typeof CAMERA_TOAST_LABELS !== 'undefined' && CAMERA_TOAST_LABELS[state.cameraMode])
+        ? CAMERA_TOAST_LABELS[state.cameraMode]
+        : CAMERA_MODES[state.cameraMode];
+    showCameraToast(toastTxt);
+}
+
+function bindFreeCameraControls() {
+    if (typeof renderer === 'undefined' || !renderer || !renderer.domElement || typeof freeCam === 'undefined') return;
+    const canvas = renderer.domElement;
+
+    const isFreeCamActive = () => {
+        if (state.cameraMode !== 6 || state.isAnimating) return false;
+        const sm = document.getElementById('settings-modal');
+        if (sm && !sm.classList.contains('hidden')) return false;
+        return true;
+    };
+
+    const clampFreeCam = () => {
+        freeCam.targetPitch = Math.max(freeCam.minPitch, Math.min(freeCam.maxPitch, freeCam.targetPitch));
+        freeCam.targetDistance = Math.max(freeCam.minDistance, Math.min(freeCam.maxDistance, freeCam.targetDistance));
+    };
+
+    // 1. Desktop Mouse Orbit (left or right drag strictly on WebGL canvas) & Wheel Zoom
+    let mouseDragging = false;
+    let lastMouseX = 0, lastMouseY = 0;
+
+    canvas.addEventListener('mousedown', e => {
+        if (e.target !== canvas || !isFreeCamActive()) return;
+        if (e.button !== 0 && e.button !== 2) return;
+        mouseDragging = true;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+    });
+    window.addEventListener('mousemove', e => {
+        if (!mouseDragging) return;
+        if (!isFreeCamActive()) { mouseDragging = false; return; }
+        const dx = e.clientX - lastMouseX;
+        const dy = e.clientY - lastMouseY;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        freeCam.targetYaw -= dx * 0.0068;
+        freeCam.targetPitch += dy * 0.0055;
+        clampFreeCam();
+    });
+    window.addEventListener('mouseup', () => { mouseDragging = false; });
+    window.addEventListener('blur', () => { mouseDragging = false; freeCam.zoomHoldDir = 0; });
+
+    canvas.addEventListener('contextmenu', e => {
+        if (isFreeCamActive()) e.preventDefault();
+    });
+
+    canvas.addEventListener('wheel', e => {
+        if (e.target !== canvas || !isFreeCamActive()) return;
+        e.preventDefault();
+        const delta = Math.sign(e.deltaY) * Math.min(2.6, Math.max(0.8, Math.abs(e.deltaY) * 0.015));
+        freeCam.targetDistance += delta;
+        clampFreeCam();
+    }, { passive: false });
+
+    // 2. Mobile / Tablet Touch Orbit (1-finger on canvas) & Pinch-to-Zoom (2-finger on canvas)
+    // Tracks ONLY touches that started directly on renderer.domElement -> NEVER conflicts with GAZ/FREN/steering!
+    const canvasTouches = new Map();
+    let prevPinchDist = 0;
+
+    const getPinchDist = () => {
+        const pts = Array.from(canvasTouches.values());
+        if (pts.length < 2) return 0;
+        return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    };
+
+    canvas.addEventListener('touchstart', e => {
+        if (!isFreeCamActive()) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (t.target !== canvas) continue;
+            canvasTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+        }
+        if (canvasTouches.size === 2) {
+            prevPinchDist = getPinchDist();
+        }
+    }, { passive: true });
+
+    canvas.addEventListener('touchmove', e => {
+        if (!isFreeCamActive() || canvasTouches.size === 0) return;
+        let updated = false;
+        let singleDx = 0, singleDy = 0;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            const prev = canvasTouches.get(t.identifier);
+            if (!prev) continue;
+            if (canvasTouches.size === 1) {
+                singleDx = t.clientX - prev.x;
+                singleDy = t.clientY - prev.y;
+            }
+            prev.x = t.clientX;
+            prev.y = t.clientY;
+            updated = true;
+        }
+        if (!updated) return;
+        e.preventDefault();
+        if (canvasTouches.size === 1) {
+            freeCam.targetYaw -= singleDx * 0.0085;
+            freeCam.targetPitch += singleDy * 0.0068;
+            clampFreeCam();
+        } else if (canvasTouches.size >= 2) {
+            const curDist = getPinchDist();
+            if (prevPinchDist > 10 && curDist > 10) {
+                const diff = prevPinchDist - curDist;
+                freeCam.targetDistance += diff * 0.055;
+                clampFreeCam();
+            }
+            prevPinchDist = curDist;
+        }
+    }, { passive: false });
+
+    const onTouchEnd = e => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+            canvasTouches.delete(e.changedTouches[i].identifier);
+        }
+        prevPinchDist = canvasTouches.size === 2 ? getPinchDist() : 0;
+    };
+    canvas.addEventListener('touchend', onTouchEnd, { passive: true });
+    canvas.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    // 3. On-Screen + / - Zoom Buttons (both single tap AND press-and-hold continuous zoom!)
+    const bindZoomBtn = (id, dir) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const onDown = e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!isFreeCamActive()) return;
+            el.classList.add('pressed');
+            // Immediate tap step + continuous hold
+            freeCam.targetDistance += dir * 2.2;
+            clampFreeCam();
+            freeCam.zoomHoldDir = dir;
+        };
+        const onUp = e => {
+            if (e) e.stopPropagation();
+            el.classList.remove('pressed');
+            if (freeCam.zoomHoldDir === dir) freeCam.zoomHoldDir = 0;
+        };
+        el.addEventListener('mousedown', onDown);
+        el.addEventListener('mouseup', onUp);
+        el.addEventListener('mouseleave', onUp);
+        el.addEventListener('touchstart', onDown, { passive: false });
+        el.addEventListener('touchend', onUp, { passive: false });
+        el.addEventListener('touchcancel', onUp, { passive: false });
+    };
+    bindZoomBtn('btn-cam-zoom-in', -1);
+    bindZoomBtn('btn-cam-zoom-out', 1);
 }
 
 function updateDockUI() {
@@ -164,7 +328,11 @@ function saveSettings() {
 function loadSettings() {
     try {
         const raw = localStorage.getItem('kamyonsim_settings_v1');
-        if (!raw) return;
+        if (!raw) {
+            // Auto-select crisp 'high' on Desktop and smooth 'medium' on Mobile first run
+            state.graphicsQuality = isMobileTouchDevice() ? 'medium' : 'high';
+            return;
+        }
         const d = JSON.parse(raw);
         if (typeof d.maxSpeedKmh === 'number') state.maxSpeedKmh = Math.max(25, Math.min(75, d.maxSpeedKmh));
         if (typeof d.steerSensitivity === 'number') state.steerSensitivity = Math.max(0.6, Math.min(1.6, d.steerSensitivity));
@@ -173,37 +341,71 @@ function loadSettings() {
         if (typeof d.cameraHeightOffset === 'number') state.cameraHeightOffset = Math.max(-0.20, Math.min(0.45, d.cameraHeightOffset));
         if (typeof d.curbBumpEnabled === 'boolean') state.curbBumpEnabled = d.curbBumpEnabled;
         if (['low', 'medium', 'high', 'ultra'].indexOf(d.graphicsQuality) !== -1) state.graphicsQuality = d.graphicsQuality;
+        else state.graphicsQuality = isMobileTouchDevice() ? 'medium' : 'high';
         if (typeof d.showFps === 'boolean') state.showFps = d.showFps;
         if (typeof d.mirrorsEnabled === 'boolean') state.mirrorsEnabled = d.mirrorsEnabled;
         if (typeof d.desktopControlsVisible === 'boolean') state.desktopControlsVisible = d.desktopControlsVisible;
     } catch (e) {}
 }
 
+function applyTextureAnisotropy(targetAniso) {
+    if (!renderer || typeof Tex === 'undefined') return;
+    const cap = renderer.capabilities && renderer.capabilities.getMaxAnisotropy
+        ? renderer.capabilities.getMaxAnisotropy() : 4;
+    const aniso = Math.max(1, Math.min(targetAniso, cap));
+    const singleKeys = [
+        'road', 'roadBump', 'roadRough', 'interAsphalt', 'sidewalk', 'sidewalkBump', 'sidewalkRough',
+        'grass', 'grassBump', 'parkGrass', 'parkGrassBump', 'mountainRock', 'mountainBump',
+        'snowRoad', 'snowRoadBump', 'snowRoadRough', 'snowGround', 'snowParkGrass', 'snowMountain',
+        'snowBump', 'snowRough', 'tireTrack', 'facadeBump', 'facadeRough', 'dirt', 'bark'
+    ];
+    singleKeys.forEach(k => {
+        if (Tex[k]) {
+            Tex[k].anisotropy = aniso;
+            Tex[k].needsUpdate = true;
+        }
+    });
+    if (Array.isArray(Tex.facades)) {
+        Tex.facades.forEach(t => { if (t) { t.anisotropy = aniso; t.needsUpdate = true; } });
+    }
+}
+
 function applyGraphicsQuality() {
     if (!renderer || !camera) return;
-    const q = state.graphicsQuality || 'high';
+    const q = state.graphicsQuality || (isMobileTouchDevice() ? 'medium' : 'high');
     const dpr = window.devicePixelRatio || 1;
-    let targetDpr = 1.0, shadowOn = true, shadowSize = 2048, bloomOn = true, bloomStr = 0.16, farDist = 620;
+    let targetDpr = 1.5, shadowOn = true, shadowSize = 2048, shadowFrustum = 55, aniso = 8;
+    let bloomOn = true, bloomStr = 0.16, farDist = 620;
     if (q === 'low') {
-        targetDpr = 0.80; shadowOn = false; shadowSize = 512; bloomOn = false; bloomStr = 0; farDist = 300;
+        targetDpr = Math.min(dpr, 1.25); shadowOn = false; shadowSize = 512; shadowFrustum = 30; aniso = 1;
+        bloomOn = false; bloomStr = 0; farDist = 340;
     } else if (q === 'medium') {
-        targetDpr = 1.0; shadowOn = true; shadowSize = 1024; bloomOn = true; bloomStr = 0.10; farDist = 420;
+        targetDpr = Math.min(dpr, 1.5); shadowOn = true; shadowSize = 1024; shadowFrustum = 38; aniso = 4;
+        bloomOn = true; bloomStr = 0.12; farDist = 460;
     } else if (q === 'high') {
-        targetDpr = Math.min(dpr, 1.5); shadowOn = true; shadowSize = 2048; bloomOn = true; bloomStr = 0.16; farDist = 620;
+        targetDpr = Math.min(dpr, 2.0); shadowOn = true; shadowSize = 2048; shadowFrustum = 55; aniso = 8;
+        bloomOn = true; bloomStr = 0.16; farDist = 620;
     } else { // ultra
-        targetDpr = Math.min(dpr, 2.0); shadowOn = true; shadowSize = 4096; bloomOn = true; bloomStr = 0.24; farDist = 800;
+        targetDpr = Math.min(dpr, 2.0); shadowOn = true; shadowSize = 4096; shadowFrustum = 65; aniso = 8;
+        bloomOn = true; bloomStr = 0.22; farDist = 800;
     }
     renderer.setPixelRatio(targetDpr);
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = shadowOn;
     if (sunLight) {
         sunLight.castShadow = shadowOn;
+        sunLight.shadow.camera.left = -shadowFrustum;
+        sunLight.shadow.camera.right = shadowFrustum;
+        sunLight.shadow.camera.top = shadowFrustum;
+        sunLight.shadow.camera.bottom = -shadowFrustum;
+        sunLight.shadow.camera.updateProjectionMatrix();
         if (sunLight.shadow.mapSize.width !== shadowSize) {
             sunLight.shadow.mapSize.width = shadowSize;
             sunLight.shadow.mapSize.height = shadowSize;
             if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
         }
     }
+    applyTextureAnisotropy(aniso);
     if (bloomPass) {
         bloomPass.enabled = bloomOn;
         if (bloomOn) bloomPass.strength = bloomStr;
@@ -325,6 +527,47 @@ function resetShift() {
     vehicle.lateralSlip = 0;
     vehicle.velX = 0;
     vehicle.velZ = 0;
+    vehicle.gearIndex = 1;
+    vehicle.gearLabel = 'D1';
+    vehicle.rpm = 700;
+    vehicle.rpmNorm = 0;
+    vehicle.throttle = 0;
+    vehicle.brakePressure = 0;
+    vehicle.shiftDipTimer = 0;
+    vehicle.shiftCooldown = 0;
+    vehicle.reverseHoldTimer = 0;
+    vehicle.lastAccel = 0;
+    vehicle.physicsAccum = 0;
+    if (vehicle.prevPos) vehicle.prevPos.copy(vehicle.pos);
+    vehicle.prevHeading = vehicle.heading;
+    if (vehicle.renderPos) vehicle.renderPos.copy(vehicle.pos);
+    vehicle.renderHeading = vehicle.heading;
+    vehicle.prevHeave = 0;
+    vehicle.prevRoll = 0;
+    vehicle.prevPitch = 0;
+    vehicle.wheelspin = 0;
+    vehicle.dirtLevel = 0.0;
+    if (typeof winterShaderUniforms !== 'undefined' && winterShaderUniforms.uDirtLevel) {
+        winterShaderUniforms.uDirtLevel.value = 0.0;
+    }
+    vehicle.absPhase = 0;
+    vehicle.absActive = false;
+    vehicle.cabShakeY = 0;
+    vehicle.cabShakeRoll = 0;
+    vehicle.prevCabShakeY = 0;
+    vehicle.prevCabShakeRoll = 0;
+    vehicle.renderCabShakeY = 0;
+    vehicle.renderCabShakeRoll = 0;
+    if (vehicle.wheelOff) vehicle.wheelOff.fill(0);
+    if (vehicle.prevWheelOff) vehicle.prevWheelOff.fill(0);
+    if (typeof clearSnowSprayPool === 'function') clearSnowSprayPool();
+    if (vehicle.susp) {
+        vehicle.susp.comp.fill(0);
+        vehicle.susp.vel.fill(0);
+        vehicle.susp.groundY.fill(0.032);
+        vehicle.susp.prevGroundY.fill(0.032);
+        vehicle.susp.heave = 0;
+    }
     if (typeof clearTireTracks === 'function') clearTireTracks();
     setGear('D');
     state.collectedCount = 0;
@@ -449,6 +692,7 @@ function bindControls() {
 
     loadSettings();
     applySettings();
+    bindFreeCameraControls();
     bindClick('btn-sound', e => {
         audio.unlock();
         audio.setMuted(!audio.muted);

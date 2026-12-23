@@ -27,7 +27,7 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
-    <link rel="stylesheet" href="css/styles.css?v=1.8.0">
+    <link rel="stylesheet" href="css/styles.css?v=1.8.1">
 </head>
 <body class="text-slate-100">
     <!-- Live FPS Counter Badge (toggled from Settings -> FPS Sayacı) -->
@@ -45,11 +45,11 @@
         <div style="width:min(280px,78vw);height:6px;border-radius:999px;background:rgba(255,255,255,0.10);overflow:hidden;border:1px solid rgba(255,255,255,0.08);margin-bottom:14px;">
             <div id="loading-bar" style="width:10%;height:100%;border-radius:999px;background:linear-gradient(90deg,#16a34a,#22c55e,#fbbf24);transition:width 0.25s ease;"></div>
         </div>
-        <div id="loading-version" style="font-size:11px;font-family:ui-monospace,monospace;font-weight:700;color:#cbd5e1;background:rgba(15,23,42,0.85);border:1px solid rgba(255,255,255,0.14);padding:4px 12px;border-radius:999px;letter-spacing:0.05em;">Sürüm v1.8.0</div>
+        <div id="loading-version" style="font-size:11px;font-family:ui-monospace,monospace;font-weight:700;color:#cbd5e1;background:rgba(15,23,42,0.85);border:1px solid rgba(255,255,255,0.14);padding:4px 12px;border-radius:999px;letter-spacing:0.05em;">Sürüm v1.8.2</div>
         <style>@keyframes bsSpin { to { transform: rotate(360deg); } }</style>
     </div>
     <script>
-        window.APP_VERSION = 'v1.8.0';
+        window.APP_VERSION = 'v1.8.2';
         (function () {
             const loaded = { truck: false, sweeper: false, worker: false };
             let hidden = false;
@@ -106,6 +106,12 @@
         </div>
     </div>
 
+    <!-- Free Camera On-Screen Zoom Controls (VISIBLE ONLY in Serbest mode, zero HUD overlap!) -->
+    <div id="free-cam-zoom" class="hidden fixed right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-2 pointer-events-auto">
+        <button id="btn-cam-zoom-in" class="cam-zoom-btn hud-icon-btn rounded-xl text-white font-black text-xl flex items-center justify-center shadow-xl" title="Yakınlaştır (+)" aria-label="Yakınlaştır">+</button>
+        <button id="btn-cam-zoom-out" class="cam-zoom-btn hud-icon-btn rounded-xl text-white font-black text-xl flex items-center justify-center shadow-xl" title="Uzaklaştır (−)" aria-label="Uzaklaştır">−</button>
+    </div>
+
     <!-- Tablet / Touch Ergonomic Controls Overlay (HIDDEN in PC Mode; bottom corners in Tablet Mode!) -->
     <div id="touch-controls" class="hidden fixed inset-x-0 bottom-3.5 z-20 pointer-events-none flex items-end justify-between px-4 sm:px-6">
         <div class="pointer-events-auto flex items-center gap-3">
@@ -156,12 +162,13 @@
                 </button>
             </div>
 
-            <!-- TOP-CENTER: Sleek Scrolling Compass Tape -->
+            <!-- TOP-CENTER: Sleek Scrolling Compass Tape + Auto-Fading Camera Toast -->
             <div id="compass-outer" class="flex flex-col items-center justify-start pt-0.5">
                 <div class="compass-wrap">
                     <div id="compass-strip" class="compass-strip flex items-center text-[11px] font-bold tracking-widest text-slate-100/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]"></div>
                 </div>
                 <div class="w-0 h-0 border-l-[5px] border-r-[5px] border-b-[6px] border-l-transparent border-r-transparent border-b-amber-400 -mt-0.5 drop-shadow"></div>
+                <div id="cam-toast" class="cam-toast" aria-live="polite"></div>
             </div>
 
             <!-- TOP-RIGHT: Minimal Single-Row Icon Toolbar (Vehicle, Camera, Time, Sound, Tablet, Settings, Reset) -->
@@ -405,7 +412,7 @@
             </div>
 
             <div class="mt-3.5 pt-2 border-t border-white/10 text-center text-[10px] mono text-slate-400">
-                BelediyeSim • <span class="text-slate-300 font-semibold">v1.8.0</span>
+                BelediyeSim • <span class="text-slate-300 font-semibold">v1.8.2</span>
             </div>
         </div>
     </div>
@@ -427,20 +434,21 @@
         </div>
     </div>
 
-    <script src="js/utils.js?v=1.8.0"></script>
-    <script src="js/audio.js?v=1.8.0"></script>
-    <script src="js/textures.js?v=1.8.0"></script>
-    <script src="js/state.js?v=1.8.0"></script>
-    <script src="js/sky.js?v=1.8.0"></script>
-    <script src="js/living-city.js?v=1.8.0"></script>
-    <script src="js/world.js?v=1.8.0"></script>
-    <script src="js/truck.js?v=1.8.0"></script>
-    <script src="js/blender-vehicles.js?v=1.8.0"></script>
-    <script src="js/workers.js?v=1.8.0"></script>
-    <script src="js/physics.js?v=1.8.0"></script>
-    <script src="js/gameplay.js?v=1.8.0"></script>
-    <script src="js/camera-ui.js?v=1.8.0"></script>
-    <script src="js/controls.js?v=1.8.0"></script>
-    <script src="js/main.js?v=1.8.0"></script>
+    <script src="js/utils.js?v=1.8.1"></script>
+    <script src="js/audio.js?v=1.8.1"></script>
+    <script src="js/textures.js?v=1.8.1"></script>
+    <script src="js/state.js?v=1.8.1"></script>
+    <script src="js/snow-field.js?v=1.8.2"></script>
+    <script src="js/sky.js?v=1.8.1"></script>
+    <script src="js/living-city.js?v=1.8.1"></script>
+    <script src="js/world.js?v=1.8.1"></script>
+    <script src="js/truck.js?v=1.8.1"></script>
+    <script src="js/blender-vehicles.js?v=1.8.1"></script>
+    <script src="js/workers.js?v=1.8.1"></script>
+    <script src="js/physics.js?v=1.8.1"></script>
+    <script src="js/gameplay.js?v=1.8.1"></script>
+    <script src="js/camera-ui.js?v=1.8.1"></script>
+    <script src="js/controls.js?v=1.8.1"></script>
+    <script src="js/main.js?v=1.8.1"></script>
 </body>
 </html>

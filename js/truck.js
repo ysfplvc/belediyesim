@@ -6,27 +6,43 @@
  * ============================================================
  */
 function setupTruckMaterials() {
-    truckMats.bodyGreen = new THREE.MeshPhysicalMaterial({
-        color: 0x2CA83A, metalness: 0.06, roughness: 0.34, clearcoat: 0.32, clearcoatRoughness: 0.28
-    });
-    truckMats.bodyGreenDark = new THREE.MeshPhysicalMaterial({
-        color: 0x238B30, metalness: 0.06, roughness: 0.38, clearcoat: 0.25, clearcoatRoughness: 0.32
-    });
-    truckMats.cabWhite = new THREE.MeshPhysicalMaterial({
-        color: 0xE8ECEF, metalness: 0.05, roughness: 0.30, clearcoat: 0.35, clearcoatRoughness: 0.22
-    });
-    truckMats.chassisDark = new THREE.MeshStandardMaterial({
-        color: 0x22262B, metalness: 0.35, roughness: 0.65
-    });
-    truckMats.rubber = new THREE.MeshStandardMaterial({
-        color: 0x1B1D20, metalness: 0.05, roughness: 0.86
-    });
-    truckMats.tireTread = new THREE.MeshStandardMaterial({
-        map: Tex.tireTread, metalness: 0.05, roughness: 0.88
-    });
-    truckMats.alu = new THREE.MeshStandardMaterial({
-        color: 0xC2C6CB, metalness: 0.85, roughness: 0.36
-    });
+    truckMats.bodyGreen = attachWinterWeatheringShader(new THREE.MeshPhysicalMaterial({
+        color: 0x258f36, metalness: 0.12, roughness: 0.56,
+        roughnessMap: Tex.truckPaintRough || null,
+        bumpMap: Tex.truckPaintBump || null, bumpScale: 0.009,
+        clearcoat: 0.32, clearcoatRoughness: 0.30, envMapIntensity: 1.25
+    }), { vehicleKey: 'garbage', splashMaxY: 1.56, splashStrength: 0.90, snowTopStrength: 0.88, tag: 'truck_up' });
+    truckMats.bodyGreenDark = attachWinterWeatheringShader(new THREE.MeshPhysicalMaterial({
+        color: 0x1f782d, metalness: 0.12, roughness: 0.80,
+        roughnessMap: Tex.truckLowerRough || Tex.truckPaintRough || null,
+        bumpMap: Tex.truckPaintBump || null, bumpScale: 0.014,
+        clearcoat: 0.20, clearcoatRoughness: 0.40, envMapIntensity: 0.95
+    }), { vehicleKey: 'garbage', splashMaxY: 1.72, splashStrength: 0.95, snowTopStrength: 0.76, tag: 'truck_low' });
+    truckMats.cabWhite = attachWinterWeatheringShader(new THREE.MeshPhysicalMaterial({
+        color: 0xE2E6EA, metalness: 0.09, roughness: 0.54,
+        roughnessMap: Tex.truckPaintRough || null,
+        bumpMap: Tex.truckPaintBump || null, bumpScale: 0.008,
+        clearcoat: 0.34, clearcoatRoughness: 0.26, envMapIntensity: 1.25
+    }), { vehicleKey: 'garbage', splashMaxY: 1.56, splashStrength: 0.90, snowTopStrength: 0.88, tag: 'truck_up' });
+    truckMats.chassisDark = attachWinterWeatheringShader(new THREE.MeshStandardMaterial({
+        color: 0x22262B, metalness: 0.40, roughness: 0.86,
+        roughnessMap: Tex.truckLowerRough || null,
+        bumpMap: Tex.truckPaintBump || null, bumpScale: 0.015
+    }), { vehicleKey: 'garbage', splashMaxY: 1.45, splashStrength: 0.90, snowTopStrength: 0.30, tag: 'truck_chassis' });
+    truckMats.rubber = attachWinterWeatheringShader(new THREE.MeshStandardMaterial({
+        color: 0x282b30, metalness: 0.04, roughness: 0.86,
+        roughnessMap: null,
+        bumpMap: null
+    }), { splashMaxY: 0.95, splashStrength: 0.78, snowTopStrength: 0.14, isTire: true, tireAxleY: true, tag: 'truck_tire' });
+    truckMats.tireTread = attachWinterWeatheringShader(new THREE.MeshStandardMaterial({
+        map: Tex.tireTread, color: 0x282b30, metalness: 0.04, roughness: 0.86,
+        roughnessMap: null,
+        bumpMap: null
+    }), { splashMaxY: 0.95, splashStrength: 0.78, snowTopStrength: 0.14, isTire: true, tireAxleY: true, tag: 'truck_tire' });
+    truckMats.alu = attachWinterWeatheringShader(
+        new THREE.MeshStandardMaterial({ color: 0x9ca5b0, metalness: 0.80, roughness: 0.34 }),
+        { isRim: true, tireAxleY: true, splashStrength: 0.72, tag: 'truck_rim' }
+    );
     truckMats.grateAlu = new THREE.MeshStandardMaterial({
         map: Tex.stepGrate, metalness: 0.78, roughness: 0.40
     });
@@ -48,9 +64,9 @@ function setupTruckMaterials() {
     truckMats.redWhiteStrip = new THREE.MeshStandardMaterial({
         map: Tex.redWhiteStrip, roughness: 0.4
     });
-    truckMats.decalBlank = new THREE.MeshStandardMaterial({
-        map: Tex.decalRecycle, roughness: 0.38, metalness: 0.04
-    });
+    truckMats.decalBlank = attachWinterWeatheringShader(new THREE.MeshStandardMaterial({
+        map: Tex.decalRecycle, roughness: 0.54, metalness: 0.04
+    }), { vehicleKey: 'garbage', splashMaxY: 1.58, splashStrength: 0.82, snowTopStrength: 0.14, tag: 'truck_decal' });
     truckMats.lightAmber = new THREE.MeshStandardMaterial({
         color: 0xFF8F00, emissive: 0xFF8F00, emissiveIntensity: 0.85, roughness: 0.25
     });
@@ -227,6 +243,14 @@ function buildWheels() {
     wheelRR.position.set(-0.98, R, -1.25);
     wheelRR.rotation.y = Math.PI;
     rollingWheels.push(wheelRR);
+
+    steerPivotFL.userData.baseY = steerPivotFL.position.y;
+    steerPivotFR.userData.baseY = steerPivotFR.position.y;
+    wheelRL.userData.baseY = wheelRL.position.y;
+    wheelRR.userData.baseY = wheelRR.position.y;
+    if (typeof suspWheelNodes !== 'undefined') {
+        suspWheelNodes = [steerPivotFL, steerPivotFR, wheelRL, wheelRR];
+    }
 
     return { steerPivotFL, steerPivotFR, wheelRL, wheelRR };
 }
