@@ -13,6 +13,9 @@ let actionCamLook = null;
 let _lastCameraMode = -1;
 let _wasAnimating = false;
 let _smoothCamScale = 1.0;
+let _freeCamColScale = 1.0;
+const _freeCamPivot = new THREE.Vector3();
+const _freeCamRaw = new THREE.Vector3();
 let _wpVec = new THREE.Vector3();
 let _speedoTicksBuilt = false;
 let _compassBuilt = false;
@@ -37,6 +40,32 @@ function _sampleCameraMinY(cx, cz) {
         groundH = Math.max(groundH, typeof sampleVisualSnowSurfaceY === 'function' ? sampleVisualSnowSurfaceY(cx, cz) : groundH + 0.07);
     }
     return groundH + 0.60;
+}
+
+function _sampleCameraObstacleScale(origin, rawTarget, includePolesAndTrees) {
+    let minT = 1.0;
+    const hasCyl = includePolesAndTrees && typeof raySegmentHitsCylinder === 'function';
+    for (let i = 0; i < worldColliders.length; i++) {
+        const c = worldColliders[i];
+        if (!c.active) continue;
+        if (c.type === 'aabb' && c.tall) {
+            const tHit = raySegmentHitsAABB(origin, rawTarget, c);
+            if (tHit !== null && tHit < minT) minT = tHit;
+        } else if (hasCyl && c.type === 'circle') {
+            const isLamp = c.kind === 'lamp' || Math.abs((c.h || 0) - 6.5) < 0.2;
+            const isTree = c.kind === 'tree' || Math.abs((c.h || 0) - 5.0) < 0.2;
+            if (isLamp) {
+                const tLamp = raySegmentHitsCylinder(origin, rawTarget, c.cx, c.cz, 0.72, 0.0, 7.1);
+                if (tLamp !== null && tLamp < minT) minT = tLamp;
+            } else if (isTree) {
+                const tTrunk = raySegmentHitsCylinder(origin, rawTarget, c.cx, c.cz, (c.r || 0.55) + 0.35, 0.0, 3.2);
+                if (tTrunk !== null && tTrunk < minT) minT = tTrunk;
+                const tCanopy = raySegmentHitsCylinder(origin, rawTarget, c.cx, c.cz, 2.05, 2.8, 6.6);
+                if (tCanopy !== null && tCanopy < minT) minT = tCanopy;
+            }
+        }
+    }
+    return minT;
 }
 
 function _syncFreeCamZoomUI(show) {
@@ -461,7 +490,10 @@ function updateCamera(dt, elapsed = 0) {
         const userFov = state.baseFov || 62;
         const baseFov = isShortMobile ? Math.max(66, userFov + 5) : Math.max(62, userFov + 4);
         const seatH = (typeof state.cameraHeightOffset === 'number') ? state.cameraHeightOffset : 0.18;
-        setCockpitVisibility(true, baseFov + speedFrac * 1.5);
+        const freeLook = typeof cockpitGLB !== 'undefined' && cockpitGLB.loaded;
+        if (freeLook && modeChanged) resetCockpitLook(true);
+        const lookZoom = freeLook ? cockpitLook.zoom : 1;
+        setCockpitVisibility(true, (baseFov + speedFrac * 1.5) * lookZoom);
         if (modeChanged) {
             camera.fov = baseFov;
             camera.near = 0.10;
@@ -471,6 +503,8 @@ function updateCamera(dt, elapsed = 0) {
         const cabShakeRoll = vehicle.renderCabShakeRoll || 0;
         _cockpitEye.set(0.28, (isShortMobile ? 2.38 : 2.42) + seatH + cabShakeY, isShortMobile ? 1.40 : 1.42);
         _cockpitLook.set(0.22, (isShortMobile ? 1.00 - seatH * 0.85 : 1.06 - seatH * 0.90) + cabShakeY * 0.5, 14.0);
+        // Blender kokpiti: ETS2 tarzi serbest bakis (js/cockpit.js)
+        if (freeLook) computeCockpitView(dt, _cockpitEye, _cockpitLook, cabShakeY);
         const activeSusp = (state.activeVehicle === 'sweeper' && sweeperWorldSusp) ? sweeperWorldSusp : truckSuspensionGroup;
         const activeRoot = (state.activeVehicle === 'sweeper' && sweeperWorldRoot) ? sweeperWorldRoot : truckRoot;
         if (activeRoot && activeSusp) {
@@ -488,11 +522,13 @@ function updateCamera(dt, elapsed = 0) {
             _camTransLook.copy(camTransition.fromLook).lerp(_cockpitLook, ease);
             camera.lookAt(_camTransLook);
             if (p >= 1) camTransition.active = false;
+            if (freeLook) updateBlenderCockpit();
             return;
         }
         camera.position.copy(_cockpitEye);
         camera.up.set(Math.sin(cabShakeRoll), Math.cos(cabShakeRoll), 0);
         camera.lookAt(_cockpitLook);
+        if (freeLook) updateBlenderCockpit();
         return;
     }
 
@@ -510,6 +546,7 @@ function updateCamera(dt, elapsed = 0) {
             freeCam.targetDistance = Math.max(freeCam.minDistance, Math.min(freeCam.maxDistance, freeCam.targetDistance || 12.5));
             freeCam.currentDistance = freeCam.targetDistance;
             freeCam.zoomHoldDir = 0;
+            _freeCamColScale = 1.0;
         }
         // Continuous press-and-hold +/- zoom support
         if (freeCam.zoomHoldDir !== 0) {
@@ -533,10 +570,22 @@ function updateCamera(dt, elapsed = 0) {
         const cosP = Math.cos(freeCam.currentPitch);
         const sinP = Math.sin(freeCam.currentPitch);
         const dist = freeCam.currentDistance;
-        const cx = pivotX + Math.sin(freeCam.currentYaw) * cosP * dist;
-        const cz = pivotZ + Math.cos(freeCam.currentYaw) * cosP * dist;
-        const minY = _sampleCameraMinY(cx, cz);
-        const cy = Math.max(minY, pivotY + sinP * dist);
+        const rawCx = pivotX + Math.sin(freeCam.currentYaw) * cosP * dist;
+        const rawCz = pivotZ + Math.cos(freeCam.currentYaw) * cosP * dist;
+        const rawCy = Math.max(_sampleCameraMinY(rawCx, rawCz), pivotY + sinP * dist);
+
+        // Smooth wall, tree-branch & street-lamp collision pull-in for Free Camera!
+        _freeCamPivot.set(pivotX, pivotY, pivotZ);
+        _freeCamRaw.set(rawCx, rawCy, rawCz);
+        const hitT = _sampleCameraObstacleScale(_freeCamPivot, _freeCamRaw, true);
+        const minFrac = Math.min(1.0, 2.8 / Math.max(2.8, dist));
+        const wantScale = hitT < 0.999 ? Math.max(minFrac, hitT * 0.88) : 1.0;
+        const colRate = wantScale < _freeCamColScale ? 14.0 : 4.2;
+        _freeCamColScale += (wantScale - _freeCamColScale) * Math.min(1, dt * colRate);
+
+        const cx = pivotX + (rawCx - pivotX) * _freeCamColScale;
+        const cz = pivotZ + (rawCz - pivotZ) * _freeCamColScale;
+        const cy = Math.max(_sampleCameraMinY(cx, cz), pivotY + (rawCy - pivotY) * _freeCamColScale);
 
         targetPos.set(cx, cy, cz);
         lookAtPos.set(pivotX, pivotY, pivotZ);
@@ -595,20 +644,17 @@ function updateCamera(dt, elapsed = 0) {
         .addScaledVector(_camLeft, -lookSide);
     lookAtPos.y += lookY;
 
-    // Smooth Ray-Clipping Protection (scales offset proportionally -> NEVER snaps straight overhead!)
+    // Smooth Ray-Clipping Protection (buildings + street lamps + tree trunks/branches on Side/Rear/Ext cams!)
     let targetScale = 1.0;
     if (state.cameraMode !== 2) {
         _camOriginCheck.copy(camVehPos);
         _camOriginCheck.y += 2.2;
-        for (let i = 0; i < worldColliders.length; i++) {
-            const c = worldColliders[i];
-            if (!c.active || !c.tall || c.type !== 'aabb') continue;
-            const tHit = raySegmentHitsAABB(_camOriginCheck, _camRawTarget, c);
-            if (tHit !== null && tHit < targetScale) targetScale = tHit;
-        }
-        targetScale = Math.max(0.48, targetScale * 0.90);
+        const checkPoles = (state.cameraMode === 4 || state.cameraMode === 5 || state.cameraMode === 0);
+        const hitT = _sampleCameraObstacleScale(_camOriginCheck, _camRawTarget, checkPoles);
+        const minScale = state.cameraMode === 4 ? 0.40 : 0.48;
+        targetScale = hitT < 0.999 ? Math.max(minScale, hitT * 0.88) : 1.0;
     }
-    _smoothCamScale += (targetScale - _smoothCamScale) * Math.min(1, dt * (targetScale < _smoothCamScale ? 9.0 : 3.5));
+    _smoothCamScale += (targetScale - _smoothCamScale) * Math.min(1, dt * (targetScale < _smoothCamScale ? 11.0 : 3.8));
 
     targetPos.copy(camVehPos)
         .addScaledVector(forward, -backDist * _smoothCamScale)

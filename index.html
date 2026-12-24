@@ -27,7 +27,7 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
-    <link rel="stylesheet" href="css/styles.css?v=1.8.1">
+    <link rel="stylesheet" href="css/styles.css?v=1.9.0">
 </head>
 <body class="text-slate-100">
     <!-- Live FPS Counter Badge (toggled from Settings -> FPS Sayacı) -->
@@ -45,11 +45,11 @@
         <div style="width:min(280px,78vw);height:6px;border-radius:999px;background:rgba(255,255,255,0.10);overflow:hidden;border:1px solid rgba(255,255,255,0.08);margin-bottom:14px;">
             <div id="loading-bar" style="width:10%;height:100%;border-radius:999px;background:linear-gradient(90deg,#16a34a,#22c55e,#fbbf24);transition:width 0.25s ease;"></div>
         </div>
-        <div id="loading-version" style="font-size:11px;font-family:ui-monospace,monospace;font-weight:700;color:#cbd5e1;background:rgba(15,23,42,0.85);border:1px solid rgba(255,255,255,0.14);padding:4px 12px;border-radius:999px;letter-spacing:0.05em;">Sürüm v1.8.2</div>
+        <div id="loading-version" style="font-size:11px;font-family:ui-monospace,monospace;font-weight:700;color:#cbd5e1;background:rgba(15,23,42,0.85);border:1px solid rgba(255,255,255,0.14);padding:4px 12px;border-radius:999px;letter-spacing:0.05em;">Sürüm v1.9.0</div>
         <style>@keyframes bsSpin { to { transform: rotate(360deg); } }</style>
     </div>
     <script>
-        window.APP_VERSION = 'v1.8.2';
+        window.APP_VERSION = 'v1.9.0';
         (function () {
             const loaded = { truck: false, sweeper: false, worker: false };
             let hidden = false;
@@ -353,9 +353,12 @@
                 </div>
                 <div class="grid grid-cols-2 gap-2 pt-1">
                     <button id="set-traffic-btn" class="py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🚗 Trafik: Açık</button>
-                    <button id="set-curb-btn" class="py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🛞 Kaldırım: Açık</button>
+                    <button id="set-peds-btn" class="py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🚶 Yayalar: Açık</button>
                 </div>
-                <button id="set-goto-depot" class="w-full py-2 rounded-xl bg-blue-600/25 border border-blue-400/50 text-blue-200 font-semibold">🅿️ Park Alanına Git</button>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="set-curb-btn" class="py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🛞 Kaldırım: Açık</button>
+                    <button id="set-goto-depot" class="py-2 rounded-xl bg-blue-600/25 border border-blue-400/50 text-blue-200 font-semibold">🅿️ Park Alanı</button>
+                </div>
             </div>
 
             <!-- TAB 2: GÖRÜNTÜ (Aynalar, Grafik, FOV, Yükseklik, Hava, FPS) -->
@@ -367,6 +370,18 @@
                         <button id="set-gfx-medium" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">Orta</button>
                         <button id="set-gfx-high" class="py-1.5 rounded-lg bg-emerald-600/30 border border-emerald-400/70 text-emerald-200 font-bold">Yüksek</button>
                         <button id="set-gfx-ultra" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">Ultra</button>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between mb-1 font-semibold">
+                        <span>FPS Sınırı (Pil & Isı)</span>
+                        <span id="set-fps-limit-val" class="mono text-emerald-300">40 FPS</span>
+                    </div>
+                    <div class="grid grid-cols-4 gap-1.5 text-[11px]">
+                        <button id="set-fpslim-30" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">30</button>
+                        <button id="set-fpslim-40" class="py-1.5 rounded-lg bg-emerald-600/30 border border-emerald-400/70 text-emerald-200 font-bold">40</button>
+                        <button id="set-fpslim-45" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">45</button>
+                        <button id="set-fpslim-60" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">60</button>
                     </div>
                 </div>
                 <div>
@@ -390,7 +405,10 @@
                     <button id="set-mirrors-btn" class="py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">🪞 Aynalar: Kapalı</button>
                     <button id="set-weather-btn" class="py-2 rounded-xl bg-sky-600/25 border border-sky-400/50 text-sky-200 font-semibold">🌤️ Hava: Güneşli</button>
                 </div>
-                <button id="set-fps-btn" class="w-full py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">📊 FPS Sayacı: Kapalı</button>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="set-bloom-btn" class="py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">✨ Bloom: Kapalı</button>
+                    <button id="set-fps-btn" class="py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">📊 FPS: Kapalı</button>
+                </div>
             </div>
 
             <!-- TAB 3: KONTROL & SES -->
@@ -412,7 +430,7 @@
             </div>
 
             <div class="mt-3.5 pt-2 border-t border-white/10 text-center text-[10px] mono text-slate-400">
-                BelediyeSim • <span class="text-slate-300 font-semibold">v1.8.2</span>
+                BelediyeSim • <span class="text-slate-300 font-semibold">v1.9.0</span>
             </div>
         </div>
     </div>
@@ -434,21 +452,22 @@
         </div>
     </div>
 
-    <script src="js/utils.js?v=1.8.1"></script>
-    <script src="js/audio.js?v=1.8.1"></script>
-    <script src="js/textures.js?v=1.8.1"></script>
-    <script src="js/state.js?v=1.8.1"></script>
-    <script src="js/snow-field.js?v=1.8.2"></script>
-    <script src="js/sky.js?v=1.8.1"></script>
-    <script src="js/living-city.js?v=1.8.1"></script>
-    <script src="js/world.js?v=1.8.1"></script>
-    <script src="js/truck.js?v=1.8.1"></script>
-    <script src="js/blender-vehicles.js?v=1.8.1"></script>
-    <script src="js/workers.js?v=1.8.1"></script>
-    <script src="js/physics.js?v=1.8.1"></script>
-    <script src="js/gameplay.js?v=1.8.1"></script>
-    <script src="js/camera-ui.js?v=1.8.1"></script>
-    <script src="js/controls.js?v=1.8.1"></script>
-    <script src="js/main.js?v=1.8.1"></script>
+    <script src="js/utils.js?v=1.9.0"></script>
+    <script src="js/audio.js?v=1.9.0"></script>
+    <script src="js/textures.js?v=1.9.0"></script>
+    <script src="js/state.js?v=1.9.0"></script>
+    <script src="js/snow-field.js?v=1.9.0"></script>
+    <script src="js/sky.js?v=1.9.0"></script>
+    <script src="js/living-city.js?v=1.9.0"></script>
+    <script src="js/world.js?v=1.9.0"></script>
+    <script src="js/truck.js?v=1.9.0"></script>
+    <script src="js/blender-vehicles.js?v=1.9.0"></script>
+    <script src="js/cockpit.js?v=1.9.0"></script>
+    <script src="js/workers.js?v=1.9.0"></script>
+    <script src="js/physics.js?v=1.9.0"></script>
+    <script src="js/gameplay.js?v=1.9.0"></script>
+    <script src="js/camera-ui.js?v=1.9.0"></script>
+    <script src="js/controls.js?v=1.9.0"></script>
+    <script src="js/main.js?v=1.9.0"></script>
 </body>
 </html>

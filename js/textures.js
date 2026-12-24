@@ -2209,8 +2209,10 @@ function _drawSnowFlake(ctx, x, y, r) {
 }
 
 // Convert cockpit windshield local point (wx, wy) to 1024x512 canvas pixels (matches glass y=1.99..3.17)
-function _wsToCanvasX(wx) { return (0.5 - wx / 2.40) * WS_W; }
-function _wsToCanvasY(wy) { return (1.0 - (wy - 1.99) / 1.18) * WS_H; }
+// (Blender kokpiti yuklenince js/cockpit.js bu olculeri yeni cama gore gunceller)
+const _wsGlass = { w: 2.40, y0: 1.99, h: 1.18 };
+function _wsToCanvasX(wx) { return (0.5 - wx / _wsGlass.w) * WS_W; }
+function _wsToCanvasY(wy) { return (1.0 - (wy - _wsGlass.y0) / _wsGlass.h) * WS_H; }
 
 function updateWindshieldWeather(dt, weatherMode, wipers) {
     if (!Tex.wsWeatherCtx || !Tex.wsWeatherTex) return;

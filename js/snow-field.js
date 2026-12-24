@@ -28,8 +28,8 @@ const SnowField = (function () {
 
     // Near high-res grid snapped to exact world cell steps (ZERO vertex swimming!)
     const NEAR_SIZE = 44.0;
-    const NEAR_SEGS = 128;
-    const NEAR_STEP = NEAR_SIZE / NEAR_SEGS; // 0.34375m
+    let nearSegs = 128;
+    let nearStep = NEAR_SIZE / nearSegs;
     const PATCH_DIM = 64;
 
     let ready = false;
@@ -416,13 +416,13 @@ const SnowField = (function () {
             roughness: 0.92,
             metalness: 0.0,
             envMapIntensity: 0.58,
-            transparent: true,
+            transparent: false,
             depthWrite: true,
             polygonOffset: true,
             polygonOffsetFactor: isNear ? -2 : -1,
             polygonOffsetUnits: isNear ? -2 : -1
         });
-        mat.customProgramCacheKey = () => isNear ? 'snowfield_near_v2' : 'snowfield_far_v2';
+        mat.customProgramCacheKey = () => isNear ? 'snowfield_near_v4' : 'snowfield_far_v4';
         mat.onBeforeCompile = shader => {
             shader.uniforms.uSnowMap = sharedUniforms.uSnowMap;
             shader.uniforms.uSnowBounds = sharedUniforms.uSnowBounds;
@@ -431,6 +431,7 @@ const SnowField = (function () {
             shader.uniforms.uMaxSnowH = sharedUniforms.uMaxSnowH;
             shader.uniforms.uDayNightMix = sharedUniforms.uDayNightMix;
             shader.uniforms.uIsNear = { value: isNear ? 1.0 : 0.0 };
+            shader.uniforms.uFastFar = sharedUniforms.uFastFar;
 
             shader.vertexShader = shader.vertexShader
                 .replace(
@@ -452,7 +453,6 @@ const SnowField = (function () {
                     vec4 _sfD = texture2D(uSnowMap, _sfUV);
                     float _sfBaseY = ${BASE_Y_MIN.toFixed(4)} + _sfD.b * ${BASE_Y_RANGE.toFixed(4)};
                     float _sfDepth = _sfD.r * uMaxSnowH;
-                    // Smooth taper ONLY at the outer world perimeter (outside playable bounds -> merges into hills!)
                     float _sfEX = min(_sfW.x - ${MIN_X.toFixed(1)}, ${MAX_X.toFixed(1)} - _sfW.x);
                     float _sfEZ = min(_sfW.z - ${MIN_Z.toFixed(1)}, ${MAX_Z.toFixed(1)} - _sfW.z);
                     float _sfBorder = smoothstep(0.0, 4.0, min(_sfEX, _sfEZ));
@@ -471,6 +471,7 @@ const SnowField = (function () {
                     uniform float uMaxSnowH;
                     uniform float uDayNightMix;
                     uniform float uIsNear;
+                    uniform float uFastFar;
                     varying vec2 vSfUV;
                     varying vec2 vSfWorldXZ;`
                 )
@@ -487,55 +488,73 @@ const SnowField = (function () {
                     float _sfDepth = _sfC.r * uMaxSnowH;
                     float _sfCompact = _sfC.g;
                     float _sfIsRoad = _sfC.a;
-                    if (_sfDepth < 0.004) discard;
+                    if (_sfDepth < 0.010) discard;
 
                     float _sfEX = min(vSfWorldXZ.x - ${MIN_X.toFixed(1)}, ${MAX_X.toFixed(1)} - vSfWorldXZ.x);
                     float _sfEZ = min(vSfWorldXZ.y - ${MIN_Z.toFixed(1)}, ${MAX_Z.toFixed(1)} - vSfWorldXZ.y);
                     float _sfBorder = smoothstep(0.0, 4.0, min(_sfEX, _sfEZ));
-                    float _sfAlpha = smoothstep(0.004, 0.028, _sfDepth) * _sfBorder;
-                    if (_sfAlpha < 0.015) discard;
+                    if (_sfBorder < 0.025) discard;
 
-                    // Per-pixel live 3D rut, footprint & berm slope sampling
-                    float _sfHL = texture2D(uSnowMap, vSfUV - vec2(uSnowTexel.x, 0.0)).r * uMaxSnowH;
-                    float _sfHR = texture2D(uSnowMap, vSfUV + vec2(uSnowTexel.x, 0.0)).r * uMaxSnowH;
-                    float _sfHD = texture2D(uSnowMap, vSfUV - vec2(0.0, uSnowTexel.y)).r * uMaxSnowH;
-                    float _sfHU = texture2D(uSnowMap, vSfUV + vec2(0.0, uSnowTexel.y)).r * uMaxSnowH;
+                    float _sfHL = _sfDepth, _sfHR = _sfDepth, _sfHD = _sfDepth, _sfHU = _sfDepth;
+                    vec3 _sfSlushCol = (_sfIsRoad > 0.5) ? vec3(0.13, 0.17, 0.22) : vec3(0.28, 0.36, 0.46);
+                    float _sfThinRim = smoothstep(0.010, 0.036, _sfDepth);
+                    vec3 _sfRgb;
 
-                    float _sfLap = ((_sfHL + _sfHR + _sfHD + _sfHU) * 0.25) - _sfDepth;
-                    float _sfGrooveAO = clamp(_sfLap * 24.0, 0.0, 0.72);
-                    float _sfBermLift = clamp(-_sfLap * 18.0, 0.0, 0.35);
+                    if (uIsNear < 0.5 && uFastFar > 0.5) {
+                        // Mobile Far Snow (>21m): 1 texture tap, zero trig, brightness-matched to Near seam
+                        _sfRgb = vec3(0.730, 0.796, 0.866);
+                        float _sfCompMix = clamp(_sfCompact * (0.45 + 0.55 * (1.0 - smoothstep(0.02, 0.14, _sfDepth))), 0.0, 0.88);
+                        _sfRgb = mix(_sfRgb, _sfSlushCol, _sfCompMix);
+                    } else {
+                        // Full-detail 3D rut, footprint & berm slope sampling
+                        _sfHL = texture2D(uSnowMap, vSfUV - vec2(uSnowTexel.x, 0.0)).r * uMaxSnowH;
+                        _sfHR = texture2D(uSnowMap, vSfUV + vec2(uSnowTexel.x, 0.0)).r * uMaxSnowH;
+                        _sfHD = texture2D(uSnowMap, vSfUV - vec2(0.0, uSnowTexel.y)).r * uMaxSnowH;
+                        _sfHU = texture2D(uSnowMap, vSfUV + vec2(0.0, uSnowTexel.y)).r * uMaxSnowH;
 
-                    // Fine procedural crystalline grain & wind-ripple texture (zero tiling seams!)
-                    float _sfG1 = sin(vSfWorldXZ.x * 3.7 + vSfWorldXZ.y * 2.9) * cos(vSfWorldXZ.y * 4.3 - vSfWorldXZ.x * 2.1);
-                    float _sfG2 = sin(vSfWorldXZ.x * 19.3 - vSfWorldXZ.y * 17.1) * cos(vSfWorldXZ.x * 13.7 + vSfWorldXZ.y * 23.4);
-                    float _sfGrain = 0.5 + 0.30 * _sfG1 + 0.20 * _sfG2;
+                        float _sfLap = ((_sfHL + _sfHR + _sfHD + _sfHU) * 0.25) - _sfDepth;
+                        float _sfNightRelief = mix(1.18, 1.0, uDayNightMix);
+                        float _sfGrooveAO = clamp(_sfLap * 29.0 * _sfNightRelief, 0.0, 0.80);
+                        float _sfBermLift = clamp(-_sfLap * 22.0, 0.0, 0.46);
 
-                    vec3 _sfFreshCol = mix(vec3(0.56, 0.65, 0.75), vec3(0.78, 0.84, 0.90), 0.55 + _sfGrain * 0.30 + _sfBermLift * 0.45);
-                    vec3 _sfGrooveShadow = vec3(0.24, 0.33, 0.44);
-                    vec3 _sfSlushCol = (_sfIsRoad > 0.5) ? vec3(0.14, 0.18, 0.23) : vec3(0.30, 0.38, 0.48);
+                        float _sfG1 = sin(vSfWorldXZ.x * 3.7 + vSfWorldXZ.y * 2.9) * cos(vSfWorldXZ.y * 4.3 - vSfWorldXZ.x * 2.1);
+                        float _sfG2 = sin(vSfWorldXZ.x * 19.3 - vSfWorldXZ.y * 17.1) * cos(vSfWorldXZ.x * 13.7 + vSfWorldXZ.y * 23.4);
+                        float _sfGrain = 0.5 + 0.30 * _sfG1 + 0.20 * _sfG2;
 
-                    vec3 _sfRgb = mix(_sfFreshCol, _sfGrooveShadow, _sfGrooveAO * 0.78);
-                    float _sfCompMix = clamp(_sfCompact * (0.45 + 0.55 * (1.0 - smoothstep(0.02, 0.14, _sfDepth))), 0.0, 0.88);
-                    _sfRgb = mix(_sfRgb, _sfSlushCol, _sfCompMix);
+                        vec3 _sfFreshCol = mix(vec3(0.55, 0.65, 0.76), vec3(0.84, 0.89, 0.94), clamp(0.52 + _sfGrain * 0.28 + _sfBermLift * 0.52, 0.0, 1.0));
+                        vec3 _sfGrooveShadow = vec3(0.19, 0.28, 0.40);
 
-                    float _sfSpark = smoothstep(0.92, 0.99, sin(vSfWorldXZ.x * 47.0 + vSfWorldXZ.y * 31.0) * sin(vSfWorldXZ.x * 29.0 - vSfWorldXZ.y * 53.0));
-                    _sfRgb += vec3(0.18, 0.20, 0.24) * _sfSpark * (1.0 - _sfCompact) * uDayNightMix;
+                        _sfRgb = mix(_sfFreshCol, _sfGrooveShadow, _sfGrooveAO * 0.80);
+                        float _sfCompMix = clamp(_sfCompact * (0.46 + 0.54 * (1.0 - smoothstep(0.02, 0.14, _sfDepth))), 0.0, 0.88);
+                        _sfRgb = mix(_sfRgb, _sfSlushCol, _sfCompMix);
 
-                    diffuseColor.rgb = _sfRgb;
-                    diffuseColor.a *= _sfAlpha;`
+                        // View-dependent crystalline snow sparkle (twinkles subtly as truck/camera moves!)
+                        vec3 _sfVDir = normalize(vViewPosition);
+                        float _sfSpA = sin(vSfWorldXZ.x * 47.0 + vSfWorldXZ.y * 31.0 + _sfVDir.x * 11.5);
+                        float _sfSpB = sin(vSfWorldXZ.x * 29.0 - vSfWorldXZ.y * 53.0 + _sfVDir.z * 11.5);
+                        float _sfSpark = smoothstep(0.91, 0.992, _sfSpA * _sfSpB);
+                        _sfRgb += vec3(0.22, 0.25, 0.30) * _sfSpark * (1.0 - _sfCompact) * (0.22 + 0.78 * uDayNightMix);
+                    }
+
+                    // Natural damp slush transition at very thin melted/plowed snow rims
+                    _sfRgb = mix(_sfSlushCol, _sfRgb, _sfThinRim);
+                    diffuseColor.rgb = _sfRgb;`
                 )
                 .replace(
                     '#include <roughnessmap_fragment>',
                     `#include <roughnessmap_fragment>
-                    roughnessFactor = mix(0.94, 0.42, clamp(_sfCompact * 0.92, 0.0, 0.92));`
+                    roughnessFactor = mix(0.94, 0.40, clamp(_sfCompact * 0.92, 0.0, 0.92));`
                 )
                 .replace(
                     '#include <normal_fragment_maps>',
                     `#include <normal_fragment_maps>
-                    float _sfMicroX = cos(vSfWorldXZ.x * 7.5 + vSfWorldXZ.y * 5.2) * 0.075 * (1.0 - _sfCompact * 0.5);
-                    float _sfMicroZ = sin(vSfWorldXZ.y * 8.1 - vSfWorldXZ.x * 4.8) * 0.075 * (1.0 - _sfCompact * 0.5);
-                    vec3 _sfWorldN = normalize(vec3((_sfHL - _sfHR) * 6.8 + _sfMicroX, 1.0, (_sfHD - _sfHU) * 4.8 + _sfMicroZ));
-                    normal = normalize((viewMatrix * vec4(_sfWorldN, 0.0)).xyz);`
+                    if (uIsNear > 0.5 || uFastFar < 0.5) {
+                        float _sfMicroX = cos(vSfWorldXZ.x * 7.5 + vSfWorldXZ.y * 5.2) * 0.08 * (1.0 - _sfCompact * 0.5);
+                        float _sfMicroZ = sin(vSfWorldXZ.y * 8.1 - vSfWorldXZ.x * 4.8) * 0.08 * (1.0 - _sfCompact * 0.5);
+                        float _sfSlopeGain = mix(1.15, 1.0, uDayNightMix);
+                        vec3 _sfWorldN = normalize(vec3((_sfHL - _sfHR) * 7.6 * _sfSlopeGain + _sfMicroX, 1.0, (_sfHD - _sfHU) * 5.4 * _sfSlopeGain + _sfMicroZ));
+                        normal = normalize((viewMatrix * vec4(_sfWorldN, 0.0)).xyz);
+                    }`
                 );
         };
         mat.needsUpdate = true;
@@ -568,11 +587,12 @@ const SnowField = (function () {
             uSnowTexel: { value: new THREE.Vector2(1.0 / TEX_W, 1.0 / TEX_H) },
             uNearCenter: { value: new THREE.Vector3(3.1, 28.0, 0.0) },
             uMaxSnowH: { value: MAX_SNOW_H },
-            uDayNightMix: { value: 1.0 }
+            uDayNightMix: { value: 1.0 },
+            uFastFar: { value: 0.0 }
         };
 
         // 1. High-resolution truck-centered deformable 3D mesh (snapped to world cell steps)
-        const nearGeo = new THREE.PlaneGeometry(NEAR_SIZE, NEAR_SIZE, NEAR_SEGS, NEAR_SEGS);
+        const nearGeo = new THREE.PlaneGeometry(NEAR_SIZE, NEAR_SIZE, nearSegs, nearSegs);
         nearGeo.rotateX(-Math.PI / 2);
         nearMat = _createSnowFieldMaterial(true);
         nearMesh = new THREE.Mesh(nearGeo, nearMat);
@@ -580,6 +600,7 @@ const SnowField = (function () {
         nearMesh.receiveShadow = true;
         nearMesh.castShadow = false;
         nearMesh.frustumCulled = false;
+        nearMesh.renderOrder = -5;
 
         // 2. Single merged full-world far blanket (roads + sidewalks + parks + fuel + depot + landfill + meadows!)
         const farGeo = _buildFarWorldGeometry(roadCoords, blockCenters);
@@ -589,6 +610,7 @@ const SnowField = (function () {
         farWorldMesh.receiveShadow = true;
         farWorldMesh.castShadow = false;
         farWorldMesh.frustumCulled = false;
+        farWorldMesh.renderOrder = -4;
 
         const targetParent = parentGroup || snowWorldGroup || scene;
         targetParent.add(nearMesh);
@@ -607,6 +629,21 @@ const SnowField = (function () {
     function syncLighting(timeOfDay) {
         if (!sharedUniforms) return;
         sharedUniforms.uDayNightMix.value = (timeOfDay === 2) ? 0.15 : (timeOfDay === 1 ? 0.55 : 1.0);
+    }
+
+    function setQuality(level) {
+        const targetSegs = level === 'low' ? 64 : (level === 'medium' ? 80 : (level === 'high' ? 104 : 128));
+        if (sharedUniforms && sharedUniforms.uFastFar) {
+            sharedUniforms.uFastFar.value = (level === 'low' || level === 'medium') ? 1.0 : 0.0;
+        }
+        if (ready && nearMesh && targetSegs !== nearSegs) {
+            nearSegs = targetSegs;
+            nearStep = NEAR_SIZE / nearSegs;
+            const newGeo = new THREE.PlaneGeometry(NEAR_SIZE, NEAR_SIZE, nearSegs, nearSegs);
+            newGeo.rotateX(-Math.PI / 2);
+            if (nearMesh.geometry) nearMesh.geometry.dispose();
+            nearMesh.geometry = newGeo;
+        }
     }
 
     function resetWheelAnchors() {
@@ -759,6 +796,48 @@ const SnowField = (function () {
         }
         if (insideHits > 0) _markDirty(tx0, tz0, tx1, tz1);
         return 0;
+    }
+
+    // Lightweight single-pass passenger-car wheel track for AI traffic (ZERO allocations, ultra-low CPU cost!)
+    function carveLightWheel(wx, wz, fwdX, fwdZ, leftX, leftZ, halfW, floorD) {
+        if (!ready || !data) return;
+        const maxR = halfW + 0.14;
+        const tx0 = _worldToTX(wx - maxR);
+        const tx1 = _worldToTX(wx + maxR);
+        const tz0 = _worldToTZ(wz - maxR);
+        const tz1 = _worldToTZ(wz + maxR);
+        let touched = false;
+
+        for (let tz = tz0; tz <= tz1; tz++) {
+            const pz = MIN_Z + (tz / (TEX_H - 1)) * WORLD_D;
+            const dz = pz - wz;
+            for (let tx = tx0; tx <= tx1; tx++) {
+                const px = MIN_X + (tx / (TEX_W - 1)) * WORLD_W;
+                const dx = px - wx;
+                const lon = Math.abs(dx * fwdX + dz * fwdZ);
+                if (lon > 0.26) continue;
+                const lat = Math.abs(dx * leftX + dz * leftZ);
+                if (lat > halfW) continue;
+
+                const idx = (tz * TEX_W + tx) * 4;
+                const curD = (data[idx] / 255.0) * MAX_SNOW_H;
+                if (curD <= floorD) continue;
+                const u = lat / halfW;
+                const prof = 1.0 - u * u * 0.7;
+                const nextD = Math.max(floorD, curD - (curD - floorD) * 0.42 * prof);
+                const nextR = Math.round((nextD / MAX_SNOW_H) * 255);
+                if (nextR < data[idx]) {
+                    data[idx] = nextR;
+                    touched = true;
+                }
+                const targetG = Math.round((0.46 + 0.18 * prof) * 255);
+                if (targetG > data[idx + 1]) {
+                    data[idx + 1] = targetG;
+                    touched = true;
+                }
+            }
+        }
+        if (touched) _markDirty(tx0, tz0, tx1, tz1);
     }
 
     // Stamp a single realistic worker / attendant bootprint into the snow (with subtle raised heel/toe rim!)
@@ -955,8 +1034,8 @@ const SnowField = (function () {
         // 1. Snap high-res near mesh to exact world cell grid centered on truck (ZERO vertex crawling!)
         const rx = veh.renderPos ? veh.renderPos.x : veh.pos.x;
         const rz = veh.renderPos ? veh.renderPos.z : veh.pos.z;
-        const snapX = Math.round(rx / NEAR_STEP) * NEAR_STEP;
-        const snapZ = Math.round(rz / NEAR_STEP) * NEAR_STEP;
+        const snapX = Math.round(rx / nearStep) * nearStep;
+        const snapZ = Math.round(rz / nearStep) * nearStep;
         if (nearMesh) {
             nearMesh.position.x = snapX;
             nearMesh.position.z = snapZ;
@@ -1051,9 +1130,11 @@ const SnowField = (function () {
         resetBinAnchor,
         setVisible,
         syncLighting,
+        setQuality,
         sampleAt,
         getVisualHeightAt,
         carveWheel,
+        carveLightWheel,
         carveFootprint,
         carveBinStep,
         plowBlade,

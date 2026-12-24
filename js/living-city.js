@@ -99,6 +99,7 @@ function buildLivingCity(roadCoords, blockCenters) {
         bGeo.rotateY(-Math.PI / 2);
         const body = new THREE.Mesh(bGeo, bodyMat);
         body.castShadow = true;
+        if (typeof detailShadowMeshes !== 'undefined') detailShadowMeshes.push(body);
         body.receiveShadow = true;
         g.add(body);
 
@@ -188,83 +189,110 @@ function buildLivingCity(roadCoords, blockCenters) {
             baseSpeed: 5.8 + (idx % 4) * 0.95,
             speed: 5.0,
             brakeMat,
-            hornPanicTimer: 0
+            hornPanicTimer: 0,
+            halfTrack: width * 0.5 + 0.02,
+            rearZ: -len * 0.30,
+            snowAnchors: [
+                { x: 9999, z: 9999, valid: false },
+                { x: 9999, z: 9999, valid: false }
+            ]
         });
     });
 
-    // 24 Articulated Walking Pedestrians on City Sidewalks (proper hips, legs, arms, shoes, hair!)
+    // 24 Articulated Walking Pedestrians (merged vertex-colored limbs: 14 -> 6 meshes/ped, 1 shared material!)
+    function _mergePedColored(parts) {
+        let totalV = 0, totalI = 0;
+        for (let k = 0; k < parts.length; k++) {
+            const g = parts[k].geo;
+            totalV += g.attributes.position.count;
+            totalI += g.index ? g.index.count : g.attributes.position.count;
+        }
+        const pos = new Float32Array(totalV * 3);
+        const norm = new Float32Array(totalV * 3);
+        const col = new Float32Array(totalV * 3);
+        const idx = new Uint32Array(totalI);
+        const tc = new THREE.Color();
+        let vOff = 0, iOff = 0;
+        for (let k = 0; k < parts.length; k++) {
+            const g = parts[k].geo;
+            tc.setHex(parts[k].hex);
+            const vc = g.attributes.position.count;
+            pos.set(g.attributes.position.array, vOff * 3);
+            norm.set(g.attributes.normal.array, vOff * 3);
+            for (let v = 0; v < vc; v++) {
+                const ci = (vOff + v) * 3;
+                col[ci] = tc.r; col[ci + 1] = tc.g; col[ci + 2] = tc.b;
+            }
+            if (g.index) {
+                const ia = g.index.array;
+                for (let m = 0; m < ia.length; m++) idx[iOff + m] = ia[m] + vOff;
+                iOff += ia.length;
+            } else {
+                for (let m = 0; m < vc; m++) idx[iOff + m] = vOff + m;
+                iOff += vc;
+            }
+            vOff += vc;
+            g.dispose();
+        }
+        const out = new THREE.BufferGeometry();
+        out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+        out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        out.setIndex(new THREE.BufferAttribute(idx, 1));
+        return out;
+    }
+
     const shirtColors = [0x991b1b, 0x1e40af, 0x166534, 0xb45309, 0x4c1d95, 0x334155, 0x0f766e, 0x7c2d12];
     const pantColors = [0x1e293b, 0x27272a, 0x312e81, 0x3f3f46];
     const hairColors = [0x1f1916, 0x3b2a1e, 0x523c28, 0x262626];
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xdca57d, roughness: 0.68 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x18191c, roughness: 0.90 });
+    const pedSharedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 });
 
     for (let i = 0; i < 24; i++) {
         const bx = blockCenters[i % blockCenters.length];
         const bz = blockCenters[Math.floor(i / blockCenters.length) % blockCenters.length];
         const edge = i % 4;
         const pg = new THREE.Group();
-        const sMat = new THREE.MeshStandardMaterial({ color: shirtColors[i % shirtColors.length], roughness: 0.78 });
-        const pMat = new THREE.MeshStandardMaterial({ color: pantColors[i % pantColors.length], roughness: 0.88 });
-        const hMat = new THREE.MeshStandardMaterial({ color: hairColors[i % hairColors.length], roughness: 0.90 });
+        const sHex = shirtColors[i % shirtColors.length];
+        const pHex = pantColors[i % pantColors.length];
+        const hHex = hairColors[i % hairColors.length];
 
-        // Pelvis & sculpted torso (grounded properly so shoes touch y = 0 in local space!)
-        const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.15, 0.16, 10), pMat);
-        pelvis.position.y = 0.86;
-        pelvis.scale.set(1.05, 1, 0.72);
-        pg.add(pelvis);
+        // 1. Single merged upper body (pelvis + torso + neck + head + hair = 1 draw call)
+        const gPelvis = new THREE.CylinderGeometry(0.145, 0.15, 0.16, 8);
+        gPelvis.scale(1.05, 1, 0.72); gPelvis.translate(0, 0.86, 0);
+        const gTorso = new THREE.CylinderGeometry(0.18, 0.15, 0.50, 10);
+        gTorso.scale(1.05, 1, 0.70); gTorso.translate(0, 1.18, 0);
+        const gNeck = new THREE.CylinderGeometry(0.052, 0.058, 0.09, 6);
+        gNeck.translate(0, 1.47, 0);
+        const gHead = new THREE.SphereGeometry(0.108, 10, 8);
+        gHead.scale(0.92, 1.08, 0.95); gHead.translate(0, 1.60, 0);
+        const gHair = new THREE.SphereGeometry(0.112, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
+        gHair.translate(0, 1.62, -0.01);
+        const bodyMesh = new THREE.Mesh(_mergePedColored([
+            { geo: gPelvis, hex: pHex },
+            { geo: gTorso, hex: sHex },
+            { geo: gNeck, hex: 0xdca57d },
+            { geo: gHead, hex: 0xdca57d },
+            { geo: gHair, hex: hHex }
+        ]), pedSharedMat);
+        pg.add(bodyMesh);
 
-        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, 0.50, 12), sMat);
-        torso.position.y = 1.18;
-        torso.scale.set(1.05, 1, 0.70);
-        torso.castShadow = true;
-        pg.add(torso);
+        // 2. Merged legs (leg + shoe = 1 draw call per leg, pivoted at hip y=0.82)
+        const gLeg = new THREE.CylinderGeometry(0.062, 0.048, 0.74, 8); gLeg.translate(0, -0.37, 0);
+        const gShoe = new THREE.BoxGeometry(0.085, 0.08, 0.19); gShoe.translate(0, -0.78, 0.035);
+        const legGeo = _mergePedColored([{ geo: gLeg, hex: pHex }, { geo: gShoe, hex: 0x18191c }]);
+        const legL = new THREE.Mesh(legGeo, pedSharedMat);
+        legL.position.set(-0.088, 0.82, 0); pg.add(legL);
+        const legR = new THREE.Mesh(legGeo, pedSharedMat);
+        legR.position.set(0.088, 0.82, 0); pg.add(legR);
 
-        // Neck, head & hair cap
-        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.09, 8), skinMat);
-        neck.position.y = 1.47;
-        pg.add(neck);
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.108, 12, 10), skinMat);
-        head.position.y = 1.60;
-        head.scale.set(0.92, 1.08, 0.95);
-        head.castShadow = true;
-        pg.add(head);
-        const hair = new THREE.Mesh(new THREE.SphereGeometry(0.112, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), hMat);
-        hair.position.set(0, 1.62, -0.01);
-        pg.add(hair);
-
-        // Properly hinged Legs pivoting from Hip Joint (y = 0.82) -> NEVER detach from torso!
-        function makePedLeg(sx) {
-            const hip = new THREE.Group();
-            hip.position.set(sx * 0.088, 0.82, 0);
-            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.048, 0.74, 8), pMat);
-            leg.position.y = -0.37;
-            leg.castShadow = true;
-            hip.add(leg);
-            const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.08, 0.19), shoeMat);
-            shoe.position.set(0, -0.78, 0.035);
-            hip.add(shoe);
-            pg.add(hip);
-            return hip;
-        }
-        const legL = makePedLeg(-1);
-        const legR = makePedLeg(1);
-
-        // Properly hinged Arms pivoting from Shoulder Joint (y = 1.38)
-        function makePedArm(sx) {
-            const sh = new THREE.Group();
-            sh.position.set(sx * 0.215, 1.38, 0);
-            const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.038, 0.44, 8), sMat);
-            sleeve.position.y = -0.22;
-            sh.add(sleeve);
-            const hand = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), skinMat);
-            hand.position.y = -0.46;
-            sh.add(hand);
-            pg.add(sh);
-            return sh;
-        }
-        const armL = makePedArm(-1);
-        const armR = makePedArm(1);
+        // 3. Merged arms (sleeve + hand = 1 draw call per arm, pivoted at shoulder y=1.38)
+        const gSlv = new THREE.CylinderGeometry(0.046, 0.038, 0.44, 6); gSlv.translate(0, -0.22, 0);
+        const gHnd = new THREE.SphereGeometry(0.04, 6, 6); gHnd.translate(0, -0.46, 0);
+        const armGeo = _mergePedColored([{ geo: gSlv, hex: sHex }, { geo: gHnd, hex: 0xdca57d }]);
+        const armL = new THREE.Mesh(armGeo, pedSharedMat);
+        armL.position.set(-0.215, 1.38, 0); pg.add(armL);
+        const armR = new THREE.Mesh(armGeo, pedSharedMat);
+        armR.position.set(0.215, 1.38, 0); pg.add(armR);
 
         const pShadow = new THREE.Mesh(pedShadowGeo, pedShadowMat);
         pShadow.position.y = 0.015;
@@ -304,11 +332,33 @@ function setTrafficEnabled(enabled) {
         tv.group.visible = state.trafficEnabled;
         tv.collider.active = state.trafficEnabled;
     });
+    if (!state.trafficEnabled) resetTrafficSnowAnchors();
     if (typeof updateDockUI === 'function') updateDockUI();
 }
 
 function toggleTraffic() {
     setTrafficEnabled(!state.trafficEnabled);
+}
+
+function resetTrafficSnowAnchors() {
+    for (let i = 0; i < trafficVehicles.length; i++) {
+        const sa = trafficVehicles[i].snowAnchors;
+        if (!sa) continue;
+        sa[0].valid = false; sa[0].x = 9999; sa[0].z = 9999;
+        sa[1].valid = false; sa[1].x = 9999; sa[1].z = 9999;
+    }
+}
+
+function setPedestriansEnabled(enabled) {
+    state.pedestriansEnabled = !!enabled;
+    pedestrians.forEach(p => {
+        if (p && p.group) p.group.visible = state.pedestriansEnabled;
+    });
+    if (typeof syncSettingsUI === 'function') syncSettingsUI();
+}
+
+function togglePedestrians() {
+    setPedestriansEnabled(!state.pedestriansEnabled);
 }
 
 function updateLivingCity(dt) {
@@ -368,31 +418,83 @@ function updateLivingCity(dt) {
         pos.z += mvZ;
         tv.collider.cx = pos.x;
         tv.collider.cz = pos.z;
+
+        // Subtle twin passenger-car snow tracks within 85m of player (zero per-frame alloc!)
+        if (state.weather === 2 && tv.speed > 0.4 && tv.snowAnchors && typeof SnowField !== 'undefined' && SnowField.ready && typeof SnowField.carveLightWheel === 'function') {
+            const pdx = pos.x - vehicle.pos.x;
+            const pdz = pos.z - vehicle.pos.z;
+            if (pdx * pdx + pdz * pdz < 7225) {
+                const lftX = Math.cos(tv.group.rotation.y);
+                const lftZ = -Math.sin(tv.group.rotation.y);
+                const rZ = tv.rearZ || -1.30;
+                const hT = tv.halfTrack || 0.88;
+                for (let wi = 0; wi < 2; wi++) {
+                    const side = wi === 0 ? 1 : -1;
+                    const wx = pos.x + lftX * (side * hT) + fwdX * rZ;
+                    const wz = pos.z + lftZ * (side * hT) + fwdZ * rZ;
+                    const anc = tv.snowAnchors[wi];
+                    if (!anc.valid) {
+                        anc.x = wx; anc.z = wz; anc.valid = true;
+                        continue;
+                    }
+                    const adx = wx - anc.x;
+                    const adz = wz - anc.z;
+                    const adist = Math.hypot(adx, adz);
+                    if (adist > 2.5) {
+                        anc.x = wx; anc.z = wz;
+                        continue;
+                    }
+                    if (adist >= 0.34) {
+                        const steps = Math.min(3, Math.max(1, Math.ceil(adist / 0.24)));
+                        const dirX = adx / adist, dirZ = adz / adist;
+                        const wLftX = -dirZ, wLftZ = dirX;
+                        for (let s = 1; s <= steps; s++) {
+                            const t = s / steps;
+                            SnowField.carveLightWheel(anc.x + adx * t, anc.z + adz * t, dirX, dirZ, wLftX, wLftZ, 0.16, 0.085);
+                        }
+                        anc.x = wx; anc.z = wz;
+                    }
+                }
+            }
+        }
     });
+    if (state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready) {
+        SnowField.flushDirty();
+    }
     }
 
-    // Update Walking Pedestrians
-    pedestrians.forEach(p => {
-        const move = p.speed * dt;
-        p.phase += move * 4.2;
-        if (p.axis === 'x') {
-            p.group.position.x += p.dir * move;
-            if (p.group.position.x > p.max) p.dir = -1;
-            if (p.group.position.x < p.min) p.dir = 1;
-            p.group.rotation.y = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-        } else {
-            p.group.position.z += p.dir * move;
-            if (p.group.position.z > p.max) p.dir = -1;
-            if (p.group.position.z < p.min) p.dir = 1;
-            p.group.rotation.y = p.dir > 0 ? 0 : Math.PI;
+    // Update Walking Pedestrians (only when enabled; auto distance-culled beyond 95m)
+    if (state.pedestriansEnabled) {
+        const vx = vehicle.pos.x, vz = vehicle.pos.z;
+        for (let i = 0; i < pedestrians.length; i++) {
+            const p = pedestrians[i];
+            const move = p.speed * dt;
+            p.phase += move * 4.2;
+            if (p.axis === 'x') {
+                p.group.position.x += p.dir * move;
+                if (p.group.position.x > p.max) p.dir = -1;
+                if (p.group.position.x < p.min) p.dir = 1;
+                p.group.rotation.y = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+            } else {
+                p.group.position.z += p.dir * move;
+                if (p.group.position.z > p.max) p.dir = -1;
+                if (p.group.position.z < p.min) p.dir = 1;
+                p.group.rotation.y = p.dir > 0 ? 0 : Math.PI;
+            }
+            const dx = p.group.position.x - vx;
+            const dz = p.group.position.z - vz;
+            const inRange = (dx * dx + dz * dz) < 4225; // 65m radius
+            p.group.visible = inRange;
+            if (!inRange) continue;
+
+            const s = Math.sin(p.phase);
+            p.legL.rotation.x = s * 0.52;
+            p.legR.rotation.x = -s * 0.52;
+            if (p.armL) p.armL.rotation.x = -s * 0.42;
+            if (p.armR) p.armR.rotation.x = s * 0.42;
+            const bob = Math.abs(Math.cos(p.phase)) * 0.025;
+            p.group.position.y = 0.24 + bob;
+            if (p.shadow) p.shadow.position.y = (state.weather === 2 ? 0.078 : 0.015) - bob;
         }
-        const s = Math.sin(p.phase);
-        p.legL.rotation.x = s * 0.52;
-        p.legR.rotation.x = -s * 0.52;
-        if (p.armL) p.armL.rotation.x = -s * 0.42;
-        if (p.armR) p.armR.rotation.x = s * 0.42;
-        const bob = Math.abs(Math.cos(p.phase)) * 0.025;
-        p.group.position.y = 0.24 + bob;
-        if (p.shadow) p.shadow.position.y = (state.weather === 2 ? 0.078 : 0.015) - bob;
-    });
+    }
 }

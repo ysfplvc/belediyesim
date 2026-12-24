@@ -121,7 +121,7 @@ function updateEnvironmentMap(mode, isSnow) {
         const nextRT = pmremGenerator.fromScene(envScene, 0.03);
         if (currentEnvRT) currentEnvRT.dispose();
         currentEnvRT = nextRT;
-        scene.environment = currentEnvRT.texture;
+        scene.environment = (state.graphicsQuality === 'low') ? null : currentEnvRT.texture;
         envTex.dispose();
         envSphere.geometry.dispose();
         envSphere.material.dispose();
@@ -281,9 +281,22 @@ const WEATHER_MODES = [
     { label: 'Karlı', icon: '❄️', fogMult: 1.55, skyTint: 0x9fb3c6, roadRough: 0.78 }
 ];
 let _rainData = null, _snowData = null;
+let _activeRainCount = 1400, _activeSnowCount = 1200;
+
+function setWeatherParticleQuality(level) {
+    const ratio = level === 'low' ? 0.45 : (level === 'medium' ? 0.65 : (level === 'high' ? 0.85 : 1.0));
+    if (_rainData && rainSystem && rainSystem.geometry) {
+        _activeRainCount = Math.max(120, Math.round(_rainData.length * ratio));
+        rainSystem.geometry.setDrawRange(0, _activeRainCount * 2);
+    }
+    if (_snowData && snowSystem && snowSystem.geometry) {
+        _activeSnowCount = Math.max(120, Math.round(_snowData.length * ratio));
+        snowSystem.geometry.setDrawRange(0, _activeSnowCount);
+    }
+}
 
 function buildWeatherSystems() {
-    // 1. Rain Streaks (tight camera-centered cylinder, 1400 crisp fine slanted streaks!)
+    // 1. Rain Streaks (tight camera-centered cylinder)
     const rainCount = 1400;
     const rPos = new Float32Array(rainCount * 6);
     _rainData = [];
@@ -304,7 +317,7 @@ function buildWeatherSystems() {
     rainSystem.visible = false;
     scene.add(rainSystem);
 
-    // 2. Fine Crisp Drifting Snowflakes (tight camera-centered volume, 1200 delicate flakes!)
+    // 2. Fine Crisp Drifting Snowflakes (tight camera-centered volume)
     const snowCount = 1200;
     const sPos = new Float32Array(snowCount * 3);
     _snowData = [];
@@ -415,6 +428,10 @@ function setWeather(modeIdx) {
     if (typeof snowWorldGroup !== 'undefined' && snowWorldGroup) {
         snowWorldGroup.visible = (state.weather === 2);
     }
+    const showRoadLitter = (state.weather !== 2);
+    if (typeof roadLitterLeafIM !== 'undefined' && roadLitterLeafIM) roadLitterLeafIM.visible = showRoadLitter;
+    if (typeof roadLitterTrashIM !== 'undefined' && roadLitterTrashIM) roadLitterTrashIM.visible = showRoadLitter;
+    if (typeof resetTrafficSnowAnchors === 'function') resetTrafficSnowAnchors();
     if (typeof windshieldWeatherMesh !== 'undefined' && windshieldWeatherMesh) {
         windshieldWeatherMesh.visible = (state.weather > 0);
     }
@@ -509,7 +526,7 @@ function updateWeather(dt, elapsed) {
     if (state.weather === 1 && rainSystem && _rainData) {
         const attr = rainSystem.geometry.attributes.position;
         const arr = attr.array;
-        for (let i = 0; i < _rainData.length; i++) {
+        for (let i = 0; i < _activeRainCount; i++) {
             const p = _rainData[i];
             p.ry -= p.spd * dt;
             if (p.ry < -4) p.ry = 20;
@@ -526,7 +543,7 @@ function updateWeather(dt, elapsed) {
     } else if (state.weather === 2 && snowSystem && _snowData) {
         const attr = snowSystem.geometry.attributes.position;
         const arr = attr.array;
-        for (let i = 0; i < _snowData.length; i++) {
+        for (let i = 0; i < _activeSnowCount; i++) {
             const p = _snowData[i];
             p.ry -= p.spd * dt;
             p.rx += Math.sin(elapsed * 0.9 + p.phase) * 0.65 * dt;
@@ -537,6 +554,43 @@ function updateWeather(dt, elapsed) {
             arr[j + 2] = cz + p.rz;
         }
         attr.needsUpdate = true;
+    }
+}
+
+function syncLightingBrightness() {
+    const m = TIME_MODES[state.timeOfDay] || TIME_MODES[0];
+    const noEnv = !scene || !scene.environment; // Düşük modda PMREM kapalıysa ortam + güneş ışığını telafi et
+    const isSnow = (state.weather === 2);
+    const isRain = (state.weather === 1);
+
+    if (renderer) {
+        renderer.toneMappingExposure = isRain
+            ? m.exposure * 0.96
+            : (isSnow && state.timeOfDay === 0 ? 1.04 : (state.timeOfDay === 0 ? 1.06 : m.exposure));
+    }
+
+    if (sunLight) {
+        const sunBoost = noEnv ? (state.timeOfDay === 2 ? 1.15 : 1.24) : 1.0;
+        if (isSnow && state.timeOfDay === 0) {
+            sunLight.color.setHex(0xfff1dc);
+            sunLight.intensity = m.sunInt * 1.10 * sunBoost;
+        } else {
+            sunLight.color.setHex(m.sunColor);
+            sunLight.intensity = m.sunInt * sunBoost;
+        }
+    }
+
+    if (hemiLightRef) {
+        const envFill = noEnv ? (state.timeOfDay === 2 ? 0.24 : 0.46) : 0.0;
+        if (isSnow && state.timeOfDay !== 2) {
+            hemiLightRef.color.setHex(0x7ba8db);
+            hemiLightRef.groundColor.setHex(0x465970);
+            hemiLightRef.intensity = (state.timeOfDay === 0 ? 0.54 : 0.52) + envFill;
+        } else {
+            hemiLightRef.color.setHex(m.hemiSky);
+            hemiLightRef.groundColor.setHex(m.hemiGround);
+            hemiLightRef.intensity = m.hemiInt + envFill;
+        }
     }
 }
 
@@ -554,9 +608,6 @@ function setTimeOfDay(modeIdx) {
     scene.background.copy(bgCol);
     scene.fog.color.copy(fogCol);
     scene.fog.density = m.fogDens * wm.fogMult;
-    renderer.toneMappingExposure = state.weather === 1
-        ? m.exposure * 0.92
-        : (state.weather === 2 && state.timeOfDay === 0 ? 0.90 : m.exposure);
 
     if (skyDomeMesh) {
         if (skyDomeMesh.material.map) skyDomeMesh.material.map.dispose();
@@ -605,29 +656,6 @@ function setTimeOfDay(modeIdx) {
         }
     }
 
-    if (sunLight) {
-        if (state.weather === 2 && state.timeOfDay === 0) {
-            // Warm winter sun (#ffeed6) sculpting long shadows across 3D snow drifts & ruts!
-            sunLight.color.setHex(0xffeed6);
-            sunLight.intensity = m.sunInt * 1.06;
-        } else {
-            sunLight.color.setHex(m.sunColor);
-            sunLight.intensity = m.sunInt;
-        }
-    }
-    if (hemiLightRef) {
-        if (state.weather === 2 && state.timeOfDay !== 2) {
-            // Deeper cool winter blue shadow fill -> breaks flat white paper look instantly!
-            hemiLightRef.color.setHex(0x6b9ad0);
-            hemiLightRef.groundColor.setHex(0x36475c);
-            hemiLightRef.intensity = state.timeOfDay === 0 ? 0.36 : 0.44;
-        } else {
-            hemiLightRef.color.setHex(m.hemiSky);
-            hemiLightRef.groundColor.setHex(m.hemiGround);
-            hemiLightRef.intensity = m.hemiInt;
-        }
-    }
-
     if (bloomPass) {
         bloomPass.threshold = state.weather === 2 && state.timeOfDay === 0 ? 0.98 : m.bloomThreshold;
         bloomPass.strength = state.weather === 2 && state.timeOfDay === 0 ? 0.08 : m.bloomStrength;
@@ -636,6 +664,7 @@ function setTimeOfDay(modeIdx) {
 
     // Bake fresh sky reflection map into scene.environment!
     updateEnvironmentMap(m, state.weather === 2);
+    syncLightingBrightness();
 
     // Toggle street lamps & glowing windows (respecting per-material nightScale!)
     nightWindowMats.forEach(mat => {
@@ -646,6 +675,7 @@ function setTimeOfDay(modeIdx) {
         mat.color.setHex(m.lampsOn ? 0xfff3c4 : 0x64748b);
     });
     streetLampLights.forEach(pl => { pl.intensity = m.lampsOn ? (state.timeOfDay === 2 ? 2.1 : 0.90) : 0; });
+    if (typeof updateNearestLampLights === 'function') updateNearestLampLights();
 
     // Weather-aware asphalt contrast (darker slushy charcoal-grey in Snow vs. wet sheen in Rain vs. saved original in Dry!)
     const asphaltMats = [

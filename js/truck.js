@@ -972,9 +972,7 @@ function buildCockpitInterior() {
     );
 
     // Kept for API compatibility with camera-ui.js (intensity stays harmless when interior uses matcaps!)
-    dashBounceLight = new THREE.PointLight(0xdceeff, 0.0, 2.8, 2);
-    dashBounceLight.position.set(0.18, 2.58, 2.48);
-    cockpitInteriorGroup.add(dashBounceLight);
+    dashBounceLight = null;
 
     // =========================================================================
     // 1. FULLY SEALED, THICK CAB SHELL (ZERO asphalt/road line bleed anywhere!)

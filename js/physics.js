@@ -148,6 +148,45 @@ function raySegmentHitsAABB(p0, p1, col) {
     return tmin > 0.02 ? tmin : null;
 }
 
+// Segment vs Vertical Cylinder test for camera anti-clipping against street lamps & tree trunks/canopies
+function raySegmentHitsCylinder(p0, p1, cx, cz, r, minY, maxY) {
+    const dx = p1.x - p0.x, dy = p1.y - p0.y, dz = p1.z - p0.z;
+    const fx = p0.x - cx, fz = p0.z - cz;
+    const a = dx * dx + dz * dz;
+    const r2 = r * r;
+
+    if (a < 1e-6) {
+        if (fx * fx + fz * fz > r2) return null;
+        if (p0.y >= minY && p0.y <= maxY) return 0.05;
+        if (Math.abs(dy) < 1e-6) return null;
+        const tY = p0.y < minY ? (minY - p0.y) / dy : (maxY - p0.y) / dy;
+        return (tY > 0.02 && tY <= 1.0) ? tY : null;
+    }
+
+    const b = 2.0 * (fx * dx + fz * dz);
+    const c = fx * fx + fz * fz - r2;
+    const disc = b * b - 4.0 * a * c;
+    if (disc < 0) return null;
+
+    const sq = Math.sqrt(disc);
+    const inv2a = 0.5 / a;
+    const t0 = (-b - sq) * inv2a;
+    const t1 = (-b + sq) * inv2a;
+    if (t1 < 0.02 || t0 > 1.0) return null;
+
+    const tEnter = Math.max(0.02, t0);
+    const tExit = Math.min(1.0, t1);
+    const y0 = p0.y + dy * tEnter;
+    const y1 = p0.y + dy * tExit;
+    if (Math.max(y0, y1) < minY || Math.min(y0, y1) > maxY) return null;
+
+    if (y0 >= minY && y0 <= maxY) return tEnter;
+    if (Math.abs(dy) < 1e-6) return null;
+    const tCap = y0 < minY ? (minY - p0.y) / dy : (maxY - p0.y) / dy;
+    if (tCap >= tEnter && tCap <= tExit) return tCap;
+    return null;
+}
+
 function updateLandfillGate(dt, elapsed) {
     const dist = vehicle.pos.distanceTo(LANDFILL_GATE_POS);
     if (!gateObj.isOpen && dist < 22) {
@@ -1963,6 +2002,19 @@ function updateFuelAttendant(dt, elapsed) {
         setWalk(spd);
         return false;
     };
+
+    // Hide idle attendant & 16-segment fuel hose beyond 55m (saves 35-60 DC citywide!)
+    if (fa.phase === 'idle') {
+        const dFx = vehicle.pos.x - fa.homePos.x;
+        const dFz = vehicle.pos.z - fa.homePos.z;
+        const nearStation = (dFx * dFx + dFz * dFz) < 3025; // 55m
+        fa.group.visible = nearStation;
+        if (fa.hoseGroup) fa.hoseGroup.visible = nearStation;
+        if (fa.parkedNozzle) fa.parkedNozzle.visible = nearStation;
+        if (!nearStation) return;
+    } else {
+        fa.group.visible = true;
+    }
 
     // Hose stays 100% visible in EVERY phase (holstered when idle/waving, attached to nozzle/tank while fueling!)
     if (fa.hoseGroup) fa.hoseGroup.visible = true;

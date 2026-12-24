@@ -10,6 +10,7 @@ const blenderHazardState = {
     sweeperMeshes: [],
     garbageLight: null,
     sweeperLight: null,
+    sharedLight: null,
     rearLightPos: new THREE.Vector3(0, 1.35, -4.1),
     matOff: new THREE.MeshStandardMaterial({ color: 0x5c2f06, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.35 }),
     matOn: new THREE.MeshStandardMaterial({ color: 0xff8800, emissive: 0xff6a00, emissiveIntensity: 1.55, roughness: 0.25 }),
@@ -61,11 +62,6 @@ function _attachHazardBlinkers(bodyGrp, isSweeper) {
         meshes.push(m);
     });
 
-    // Subtle soft amber blinker pointLight behind the vehicle (always visible=true, intensity toggled!)
-    const hLight = new THREE.PointLight(0xff8c00, 0.0, 15, 2);
-    hLight.position.set(0, 1.9, isSweeper ? -3.4 : -4.1);
-    bodyGrp.add(hLight);
-
     // Subtle headlight emissive overlay on Blender vehicles so FAR toggle is visually crisp
     const hlZ = isSweeper ? 3.68 : 3.68;
     const hlY = isSweeper ? 0.68 : 0.72;
@@ -77,7 +73,7 @@ function _attachHazardBlinkers(bodyGrp, isSweeper) {
         bodyGrp.add(lens);
         headlights.push(lens);
     });
-    return { meshes, light: hLight };
+    return { meshes, light: null };
 }
 
 function syncBlenderHeadlightGlow() {
@@ -95,11 +91,8 @@ function updateHazardBlinkers(leftOn, rightOn) {
     blenderHazardState.garbageMeshes.forEach(applySide);
     blenderHazardState.sweeperMeshes.forEach(applySide);
     const anyOn = lOn || rOn;
-    if (blenderHazardState.garbageLight) {
-        blenderHazardState.garbageLight.intensity = (anyOn && state.activeVehicle === 'garbage') ? 1.25 : 0.0;
-    }
-    if (blenderHazardState.sweeperLight) {
-        blenderHazardState.sweeperLight.intensity = (anyOn && state.activeVehicle === 'sweeper') ? 1.25 : 0.0;
+    if (blenderHazardState.sharedLight) {
+        blenderHazardState.sharedLight.intensity = anyOn ? 1.25 : 0.0;
     }
 }
 
@@ -245,10 +238,12 @@ function _applyTruckWeathering(root, vehicleKey) {
     });
 }
 
+const _noShadowNameRe = /(decal|beacon|light|taillight|warning|chevron|control_box|spray|hose_reel|eye|belt|reflective|hazard)/i;
 function _prepGLBMeshes(root) {
     root.traverse(obj => {
         if (obj.isMesh) {
-            obj.castShadow = true;
+            const on = obj.name || '';
+            obj.castShadow = !_noShadowNameRe.test(on);
             obj.receiveShadow = true;
             const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
             mats.forEach(m => {
@@ -338,6 +333,7 @@ function _measureVehicleKinematics(wheelsGrp, spFL, spFR, wFL, wFR, wRL, wRR) {
 }
 
 function loadBlenderVehicles() {
+    if (typeof loadBlenderCockpit === 'function') loadBlenderCockpit();
     if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader === 'undefined') {
         console.warn('THREE.GLTFLoader bulunamadı; prosedürel kamyon kullanılıyor.');
         return;
@@ -474,6 +470,11 @@ function loadBlenderVehicles() {
                 brakePointLight.position.set(0, 1.35, -4.1);
                 keepLightsGrp.add(brakePointLight);
             }
+            if (!blenderHazardState.sharedLight) {
+                blenderHazardState.sharedLight = new THREE.PointLight(0xff8c00, 0.0, 15, 2);
+                blenderHazardState.sharedLight.position.set(0, 1.9, -4.0);
+                keepLightsGrp.add(blenderHazardState.sharedLight);
+            }
             truckSuspensionGroup.add(keepLightsGrp);
 
             // Attach dedicated visible hazard blinkers & rear amber PointLight onto Blender garbage body!
@@ -596,26 +597,24 @@ function loadBlenderVehicles() {
             const templateRoot = gltf.scene;
             _prepGLBMeshes(templateRoot);
 
+            const sharedWMatCache = new Map();
             workers.forEach((w, idx) => {
                 const clone = templateRoot.clone(true);
                 const workerRoot = clone.getObjectByName('Worker_Root') || clone;
 
-                // Apply subtle winter frost integration on Blender sanitation workers (clean revert in dry mode!)
-                const wMatCache = new Map();
                 workerRoot.traverse(obj => {
                     if (!obj.isMesh || !obj.material) return;
                     const patchW = m => {
                         if (!m) return m;
                         const mn = (m.name || '').toLowerCase();
-                        const cacheK = m.uuid + ':' + idx;
-                        if (wMatCache.has(cacheK)) return wMatCache.get(cacheK);
+                        const isUniqueCap = (idx === 1 && mn.indexOf('mat_worker_cap') === 0);
+                        const cacheK = m.uuid + (isUniqueCap ? ':cap1' : ':shared');
+                        if (sharedWMatCache.has(cacheK)) return sharedWMatCache.get(cacheK);
                         const wm = m.clone();
-                        if (idx === 1 && mn.indexOf('mat_worker_cap') === 0) {
-                            wm.color.setHex(0xeab308);
-                        }
+                        if (isUniqueCap) wm.color.setHex(0xeab308);
                         if (mn.includes('vest')) {
                             registerSnowMaterial(wm, {
-                                label: `workerVest[${idx}] (Kış Işığı Uyumu)`,
+                                label: 'workerVest (Kış Işığı Uyumu)',
                                 snowColor: 0x9fb08a, snowBlend: 0.24, snowRoughness: 0.72
                             });
                         }
@@ -624,7 +623,7 @@ function loadBlenderVehicles() {
                                 splashMaxY: 0.42, splashStrength: 0.28, snowTopStrength: 0.06, isWorker: true, tag: 'worker_win'
                             });
                         }
-                        wMatCache.set(cacheK, wm);
+                        sharedWMatCache.set(cacheK, wm);
                         return wm;
                     };
                     obj.material = Array.isArray(obj.material)
@@ -895,6 +894,8 @@ function toggleSweeperDump() {
     if (typeof updateDockUI === 'function') updateDockUI();
 }
 
+const _sweeperMistPos = new THREE.Vector3();
+const _sweeperUpAxis = new THREE.Vector3(0, 1, 0);
 function updateBlenderVehicles(dt, elapsed) {
     // 1. Pulse amber beacon emissive on Blender models (controlled independently by state.beaconOn!)
     const pulse = state.beaconOn ? (0.85 + 1.85 * Math.max(0, Math.sin(elapsed * 9.0))) : 0.0;
@@ -943,10 +944,10 @@ function updateBlenderVehicles(dt, elapsed) {
             const nowMs = performance.now();
             if (nowMs - blenderSweeper.lastMistMs > 220) {
                 blenderSweeper.lastMistMs = nowMs;
-                const mistPos = new THREE.Vector3(0, 0.22, -0.75)
-                    .applyAxisAngle(new THREE.Vector3(0, 1, 0), vehicle.heading)
+                _sweeperMistPos.set(0, 0.22, -0.75)
+                    .applyAxisAngle(_sweeperUpAxis, vehicle.heading)
                     .add(vehicle.pos);
-                spawnDustPuff(mistPos);
+                spawnDustPuff(_sweeperMistPos);
             }
             const pct = Math.round(state.sweeperCargo);
             const cb = document.getElementById('cargo-bar');

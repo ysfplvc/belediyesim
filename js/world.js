@@ -5,6 +5,24 @@
  * ============================================================
  */
 function buildCity() {
+    detailShadowMeshes = [];
+    foliageShadowMeshes = [];
+    lampLightDefs.length = 0;
+    lampLightPool.length = 0;
+    const regDetailShadow = m => {
+        if (m) {
+            m.castShadow = true;
+            detailShadowMeshes.push(m);
+        }
+        return m;
+    };
+    const regFoliageShadow = m => {
+        if (m) {
+            m.castShadow = true;
+            foliageShadowMeshes.push(m);
+        }
+        return m;
+    };
     // 1. Sculpted 3D Outer Terrain & Meadows (120x120 subdivided, synced 1:1 with sampleTerrainRelief!)
     const groundGeo = new THREE.PlaneGeometry(520, 520, 120, 120);
     groundGeo.rotateX(-Math.PI / 2);
@@ -94,62 +112,83 @@ function buildCity() {
     ewRoadGeo.rotateX(-Math.PI / 2);
     ewRoadGeo.rotateY(Math.PI / 2); // Length runs cleanly along X-axis (East-West)!
 
-    // Main double-lane roads (N-S at y=0.032, E-W at y=0.036 — flush with intersections & ground!)
+    // Main double-lane roads merged into 1 single draw call (10 -> 1 DC, identical UVs & heights!)
+    const roadParts = [];
     roadCoords.forEach(c => {
-        const nsRoad = new THREE.Mesh(nsRoadGeo, roadMat);
-        nsRoad.position.set(c, 0.032, 0);
-        nsRoad.receiveShadow = true;
-        scene.add(nsRoad);
-
-        const ewRoad = new THREE.Mesh(ewRoadGeo, roadMat);
-        ewRoad.position.set(0, 0.036, c);
-        ewRoad.receiveShadow = true;
-        scene.add(ewRoad);
+        const gNS = nsRoadGeo.clone();
+        gNS.translate(c, 0.032, 0);
+        roadParts.push(gNS);
+        const gEW = ewRoadGeo.clone();
+        gEW.translate(0, 0.036, c);
+        roadParts.push(gEW);
     });
+    nsRoadGeo.dispose();
+    ewRoadGeo.dispose();
+    const mergedRoads = new THREE.Mesh(_mergeLocalGeos(roadParts), roadMat);
+    mergedRoads.receiveShadow = true;
+    scene.add(mergedRoads);
 
-    // Intersections (y=0.042) & Zebra Crosswalks (y=0.052) — matching sRGB asphalt, zero blue patch!
+    // Intersections (y=0.042) & Instanced Zebra Crosswalks (y=0.052) — 1 draw call for all 400 stripes!
     const interGeo = new THREE.PlaneGeometry(roadW + 0.12, roadW + 0.12);
     interGeo.rotateX(-Math.PI / 2);
-    const zebraGeoNS = new THREE.PlaneGeometry(2.4, 0.72);
-    zebraGeoNS.rotateX(-Math.PI / 2);
-    const zebraGeoEW = new THREE.PlaneGeometry(2.4, 0.72);
-    zebraGeoEW.rotateX(-Math.PI / 2);
-    zebraGeoEW.rotateY(Math.PI / 2);
+    const zebraGeo = new THREE.PlaneGeometry(2.4, 0.72);
+    zebraGeo.rotateX(-Math.PI / 2);
     const zebraMat = new THREE.MeshBasicMaterial({
         color: 0xd8dcd8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
     });
+    const zebraTransforms = [];
+    const interTransforms = [];
+    const _zDummy = new THREE.Object3D();
     roadCoords.forEach(x => {
         roadCoords.forEach(z => {
-            const inter = new THREE.Mesh(interGeo, interMat);
-            inter.position.set(x, 0.042, z);
-            inter.receiveShadow = true;
-            scene.add(inter);
+            interTransforms.push({ x, z });
 
             for (let s = -4.2; s <= 4.2; s += 2.1) {
-                if (z > -96) { const zb1 = new THREE.Mesh(zebraGeoNS, zebraMat); zb1.position.set(x + s, 0.052, z - 6.8); scene.add(zb1); }
-                if (z <  96) { const zb2 = new THREE.Mesh(zebraGeoNS, zebraMat); zb2.position.set(x + s, 0.052, z + 6.8); scene.add(zb2); }
-                if (x > -96) { const zb3 = new THREE.Mesh(zebraGeoEW, zebraMat); zb3.position.set(x - 6.8, 0.052, z + s); scene.add(zb3); }
-                if (x <  96) { const zb4 = new THREE.Mesh(zebraGeoEW, zebraMat); zb4.position.set(x + 6.8, 0.052, z + s); scene.add(zb4); }
+                if (z > -96) zebraTransforms.push({ x: x + s, z: z - 6.8, ry: 0 });
+                if (z <  96) zebraTransforms.push({ x: x + s, z: z + 6.8, ry: 0 });
+                if (x > -96) zebraTransforms.push({ x: x - 6.8, z: z + s, ry: Math.PI / 2 });
+                if (x <  96) zebraTransforms.push({ x: x + 6.8, z: z + s, ry: Math.PI / 2 });
             }
         });
     });
+    if (zebraTransforms.length > 0) {
+        const zebraIM = new THREE.InstancedMesh(zebraGeo, zebraMat, zebraTransforms.length);
+        zebraTransforms.forEach((zt, i) => {
+            _zDummy.position.set(zt.x, 0.052, zt.z);
+            _zDummy.rotation.set(0, zt.ry, 0);
+            _zDummy.scale.set(1, 1, 1);
+            _zDummy.updateMatrix();
+            zebraIM.setMatrixAt(i, _zDummy.matrix);
+        });
+        zebraIM.instanceMatrix.needsUpdate = true;
+        scene.add(zebraIM);
+    }
+    if (interTransforms.length > 0) {
+        const interIM = new THREE.InstancedMesh(interGeo, interMat, interTransforms.length);
+        interIM.receiveShadow = true;
+        interTransforms.forEach((it, i) => {
+            _zDummy.position.set(it.x, 0.042, it.z);
+            _zDummy.rotation.set(0, 0, 0);
+            _zDummy.scale.set(1, 1, 1);
+            _zDummy.updateMatrix();
+            interIM.setMatrixAt(i, _zDummy.matrix);
+        });
+        interIM.instanceMatrix.needsUpdate = true;
+        scene.add(interIM);
+    }
 
-    // Outer perimeter concrete curb walls framing the ring road outer edge (now physically solid for 4-corner suspension!)
-    const outerCurbNS = new THREE.BoxGeometry(0.45, 0.28, 204.6);
-    const outerCurbEW = new THREE.BoxGeometry(204.6, 0.28, 0.45);
-    [
-        { geo: outerCurbNS, x: -102.2, z: 0 },
-        { geo: outerCurbEW, x: 0, z: -102.2 },
-        { geo: outerCurbEW, x: 0, z: 102.2 }
-    ].forEach(c => {
-        const cm = new THREE.Mesh(c.geo, curbStoneMat);
-        cm.position.set(c.x, 0.14, c.z); cm.castShadow = true; cm.receiveShadow = true; scene.add(cm);
-    });
-    // East outer curb split cleanly around the Landfill access road at Z = -48
-    const eCurb1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 48.0), curbStoneMat);
-    eCurb1.position.set(102.2, 0.14, -78.2); eCurb1.castShadow = true; eCurb1.receiveShadow = true; scene.add(eCurb1);
-    const eCurb2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 144.0), curbStoneMat);
-    eCurb2.position.set(102.2, 0.14, 30.2); eCurb2.castShadow = true; eCurb2.receiveShadow = true; scene.add(eCurb2);
+    // Outer perimeter concrete curb walls merged into 1 draw call (5 -> 1 DC)
+    const outerCurbParts = [
+        (() => { const g = new THREE.BoxGeometry(0.45, 0.28, 204.6); g.translate(-102.2, 0.14, 0); return g; })(),
+        (() => { const g = new THREE.BoxGeometry(204.6, 0.28, 0.45); g.translate(0, 0.14, -102.2); return g; })(),
+        (() => { const g = new THREE.BoxGeometry(204.6, 0.28, 0.45); g.translate(0, 0.14,  102.2); return g; })(),
+        (() => { const g = new THREE.BoxGeometry(0.45, 0.28,  48.0); g.translate(102.2, 0.14, -78.2); return g; })(),
+        (() => { const g = new THREE.BoxGeometry(0.45, 0.28, 144.0); g.translate(102.2, 0.14,  30.2); return g; })()
+    ];
+    const outerCurbMesh = new THREE.Mesh(_mergeLocalGeos(outerCurbParts), curbStoneMat);
+    outerCurbMesh.castShadow = true;
+    outerCurbMesh.receiveShadow = true;
+    scene.add(outerCurbMesh);
 
     // East Access Boulevard leading straight into Landfill Gate at (112, 0, -48)
     const lfRoadGeo = new THREE.PlaneGeometry(roadW, 20);
@@ -266,6 +305,18 @@ function buildCity() {
     const lintelTransforms = [];
     const bldgFootprints = [];
     const shopSnowLips = [];
+    const slabTransforms = [];
+    const curbEdgeTransforms = [];
+    const roofDeckTransforms = [];
+    const parapetTransforms = [];
+    const wTankTransforms = [];
+    const acBoxTransforms = [];
+    const solarTransforms = [];
+    const pipeTransforms = [];
+    const storeGlassTransforms = [];
+    const balconySlabTransforms = [];
+    const railingBoxTransforms = [];
+    const facadeBuckets = facadeMats.map(() => []);
     snowContactLiftRefs = [];
 
     const curbEdgeGeoNS = new THREE.BoxGeometry(0.28, 0.26, 36.2);
@@ -274,17 +325,13 @@ function buildCity() {
     let shopIdx = 0;
     blockCenters.forEach((bx, bi) => {
         blockCenters.forEach((bz, bj) => {
-            // Curbed sidewalk slab
-            const slab = new THREE.Mesh(new THREE.BoxGeometry(36, 0.24, 36), sidewalkMat);
-            slab.position.set(bx, 0.12, bz);
-            slab.receiveShadow = true;
-            scene.add(slab);
-
-            // Raised stone curb bevels along all 4 block rims
-            const cN = new THREE.Mesh(curbEdgeGeoEW, curbStoneMat); cN.position.set(bx, 0.13, bz - 18.02); cN.receiveShadow = true; scene.add(cN);
-            const cS = new THREE.Mesh(curbEdgeGeoEW, curbStoneMat); cS.position.set(bx, 0.13, bz + 18.02); cS.receiveShadow = true; scene.add(cS);
-            const cW = new THREE.Mesh(curbEdgeGeoNS, curbStoneMat); cW.position.set(bx - 18.02, 0.13, bz); cW.receiveShadow = true; scene.add(cW);
-            const cE = new THREE.Mesh(curbEdgeGeoNS, curbStoneMat); cE.position.set(bx + 18.02, 0.13, bz); cE.receiveShadow = true; scene.add(cE);
+            slabTransforms.push({ x: bx, z: bz });
+            curbEdgeTransforms.push(
+                { x: bx, z: bz - 18.02, ry: 0 },
+                { x: bx, z: bz + 18.02, ry: 0 },
+                { x: bx - 18.02, z: bz, ry: Math.PI / 2 },
+                { x: bx + 18.02, z: bz, ry: Math.PI / 2 }
+            );
 
             // Municipal storm drain grates along road gutters beside each block
             drainPositions.push(
@@ -363,7 +410,7 @@ function buildCity() {
                 [[-10, -10], [10, -10], [-10, 10], [10, 10], [-10, 0], [10, 0]].forEach(([ox, oz], ti) => {
                     if (ti % 2 === 0) treePositions.push({ x: bx + ox, z: bz + oz, s: 0.95 + Math.random() * 0.35 });
                     else pinePositions.push({ x: bx + ox, z: bz + oz, s: 0.95 + Math.random() * 0.3 });
-                    addCircleCollider(bx + ox, bz + oz, 0.65, 5, false, true);
+                    const tc = addCircleCollider(bx + ox, bz + oz, 0.65, 5, false, true); tc.kind = 'tree';
                 });
             } else {
                 // Realistic Turkish apartments with ground shops, balconies & rooftop props
@@ -376,85 +423,69 @@ function buildCity() {
                 spots.forEach((sp, si) => {
                     const fx = bx + sp.ox;
                     const fz = bz + sp.oz;
-                    const fMat = facadeMats[(bi * 3 + bj + si) % facadeMats.length];
-                    const bMesh = new THREE.Mesh(new THREE.BoxGeometry(sp.w, sp.h, sp.d), fMat);
-                    bMesh.position.set(fx, sp.h / 2 + 0.24, fz);
-                    bMesh.castShadow = true;
-                    bMesh.receiveShadow = true;
-                    scene.add(bMesh);
+                    const fIdx = (bi * 3 + bj + si) % facadeMats.length;
+                    facadeBuckets[fIdx].push({ x: fx, y: sp.h / 2 + 0.24, z: fz, w: sp.w, h: sp.h, d: sp.d });
 
-                    // Recessed gravel roof inside projecting parapet walls + solar/AC/water tank props
-                    const roofDeck = new THREE.Mesh(new THREE.BoxGeometry(sp.w - 0.1, 0.20, sp.d - 0.1), roofMat);
-                    roofDeck.position.set(fx, sp.h + 0.30, fz);
-                    scene.add(roofDeck);
-                    const pThick = 0.36, pH = 0.68;
-                    const pN = new THREE.Mesh(new THREE.BoxGeometry(sp.w + 0.35, pH, pThick), parapetMat);
-                    pN.position.set(fx, sp.h + 0.56, fz - sp.d / 2); pN.castShadow = true; pN.receiveShadow = true; scene.add(pN);
-                    const pS = new THREE.Mesh(new THREE.BoxGeometry(sp.w + 0.35, pH, pThick), parapetMat);
-                    pS.position.set(fx, sp.h + 0.56, fz + sp.d / 2); pS.castShadow = true; pS.receiveShadow = true; scene.add(pS);
-                    const pW = new THREE.Mesh(new THREE.BoxGeometry(pThick, pH, sp.d + 0.35), parapetMat);
-                    pW.position.set(fx - sp.w / 2, sp.h + 0.56, fz); pW.castShadow = true; pW.receiveShadow = true; scene.add(pW);
-                    const pE = new THREE.Mesh(new THREE.BoxGeometry(pThick, pH, sp.d + 0.35), parapetMat);
-                    pE.position.set(fx + sp.w / 2, sp.h + 0.56, fz); pE.castShadow = true; pE.receiveShadow = true; scene.add(pE);
+                    // Instanced roof deck, parapet walls, rooftop props & rain downspout
+                    roofDeckTransforms.push({ x: fx, y: sp.h + 0.30, z: fz, sx: sp.w - 0.1, sz: sp.d - 0.1 });
+                    const pThick = 0.36;
+                    parapetTransforms.push(
+                        { x: fx, y: sp.h + 0.56, z: fz - sp.d / 2, sx: sp.w + 0.35, sz: pThick },
+                        { x: fx, y: sp.h + 0.56, z: fz + sp.d / 2, sx: sp.w + 0.35, sz: pThick },
+                        { x: fx - sp.w / 2, y: sp.h + 0.56, z: fz, sx: pThick, sz: sp.d + 0.35 },
+                        { x: fx + sp.w / 2, y: sp.h + 0.56, z: fz, sx: pThick, sz: sp.d + 0.35 }
+                    );
                     bldgFootprints.push({ x: fx, z: fz, w: sp.w, d: sp.d });
-                    const wTank = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.7, 10), roofPropMat);
-                    wTank.position.set(fx - sp.w * 0.24, sp.h + 1.25, fz - sp.d * 0.2); scene.add(wTank);
-                    const acBox = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.95, 1.1), roofPropMat);
-                    acBox.position.set(fx + sp.w * 0.24, sp.h + 0.92, fz + sp.d * 0.2); scene.add(acBox);
+                    wTankTransforms.push({ x: fx - sp.w * 0.24, y: sp.h + 1.25, z: fz - sp.d * 0.2 });
+                    acBoxTransforms.push({ x: fx + sp.w * 0.24, y: sp.h + 0.92, z: fz + sp.d * 0.2 });
                     if ((si + bj) % 2 === 0) {
-                        const solar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 1.5), solarMat);
-                        solar.position.set(fx + sp.w * 0.14, sp.h + 1.05, fz - sp.d * 0.22);
-                        solar.rotation.x = 0.42;
-                        scene.add(solar);
+                        solarTransforms.push({ x: fx + sp.w * 0.14, y: sp.h + 1.05, z: fz - sp.d * 0.22 });
                     }
+                    pipeTransforms.push({
+                        x: fx + (sp.ox > 0 ? sp.w / 2 - 0.12 : -sp.w / 2 + 0.12),
+                        y: sp.h / 2 + 0.24,
+                        z: fz + (sp.oz > 0 ? sp.d / 2 + 0.06 : -sp.d / 2 - 0.06),
+                        sy: sp.h
+                    });
 
-                    // Corner vertical rain downspout pipe
-                    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, sp.h, 6), downspoutMat);
-                    pipe.position.set(fx + (sp.ox > 0 ? sp.w / 2 - 0.12 : -sp.w / 2 + 0.12), sp.h / 2 + 0.24, fz + (sp.oz > 0 ? sp.d / 2 + 0.06 : -sp.d / 2 - 0.06));
-                    scene.add(pipe);
-
-                    // Ground-floor shop: framed glass storefront + striped sloped awning + crisp illuminated sign
+                    // Ground-floor shop: instanced fascia/frame/glass + unique sign & striped awning
                     if ((si + bi) % 2 === 0) {
                         const sMat = shopSignMats[shopIdx % shopSignMats.length];
                         const awMat = awningMats[shopIdx % awningMats.length];
                         shopIdx++;
                         const dirZ = sp.oz > 0 ? 1 : -1;
                         const faceZ = fz + dirZ * (sp.d / 2 + 0.08);
-                        const signFascia = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.68, 1.14, 0.24), railingMat);
-                        signFascia.position.set(fx, 3.85, faceZ - dirZ * 0.02); signFascia.castShadow = true; scene.add(signFascia);
+                        railingBoxTransforms.push({ x: fx, y: 3.85, z: faceZ - dirZ * 0.02, sx: sp.w * 0.68, sy: 1.14, sz: 0.24 });
                         const sign = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.64, 1.0, 0.20), sMat);
-                        sign.position.set(fx, 3.85, faceZ + dirZ * 0.03); sign.castShadow = true; scene.add(sign);
+                        sign.position.set(fx, 3.85, faceZ + dirZ * 0.03);
+                        regDetailShadow(sign);
+                        scene.add(sign);
                         shopSnowLips.push({ x: fx, y: 4.46, z: faceZ + dirZ * 0.02, w: sp.w * 0.68, d: 0.30 });
-                        const storeFrame = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.78, 2.75, 0.16), railingMat);
-                        storeFrame.position.set(fx, 1.62, faceZ - dirZ * 0.02); scene.add(storeFrame);
-                        const storeGlass = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.72, 2.45, 0.08), shopGlassMat);
-                        storeGlass.position.set(fx, 1.62, faceZ + dirZ * 0.04); scene.add(storeGlass);
+                        railingBoxTransforms.push({ x: fx, y: 1.62, z: faceZ - dirZ * 0.02, sx: sp.w * 0.78, sy: 2.75, sz: 0.16 });
+                        storeGlassTransforms.push({ x: fx, y: 1.62, z: faceZ + dirZ * 0.04, sx: sp.w * 0.72 });
                         const awning = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.78, 0.10, 1.55), awMat);
                         awning.position.set(fx, 3.12, faceZ + dirZ * 0.70);
                         awning.rotation.x = dirZ * 0.34;
-                        awning.castShadow = true;
+                        regDetailShadow(awning);
                         awning.receiveShadow = true;
                         scene.add(awning);
                     }
 
-                    // Realistic Open-Railing Apartment Balconies (slab + posts + top rail + balusters!)
+                    // Instanced Open-Railing Apartment Balconies (slab + posts + rails + balusters)
                     for (let by = 5.4; by < sp.h - 2.2; by += 3.6) {
                         const dirZ = sp.oz > 0 ? 1 : -1;
                         const balZ = fz + dirZ * (sp.d / 2 + 0.56);
-                        const bSlab = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.16, 1.12), balconyMat);
-                        bSlab.position.set(fx, by - 0.36, balZ); bSlab.castShadow = true; scene.add(bSlab);
+                        balconySlabTransforms.push({ x: fx, y: by - 0.36, z: balZ });
                         const railZ = balZ + dirZ * 0.52;
-                        const topRail = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.06, 0.06), railingMat);
-                        topRail.position.set(fx, by + 0.52, railZ); scene.add(topRail);
+                        railingBoxTransforms.push({ x: fx, y: by + 0.52, z: railZ, sx: 4.2, sy: 0.06, sz: 0.06 });
                         [-2.04, 2.04].forEach(rx => {
-                            const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.06), railingMat);
-                            sideRail.position.set(fx + rx, by + 0.52, balZ); scene.add(sideRail);
-                            const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.88, 0.06), railingMat);
-                            post.position.set(fx + rx, by + 0.08, railZ); scene.add(post);
+                            railingBoxTransforms.push(
+                                { x: fx + rx, y: by + 0.52, z: balZ, sx: 0.06, sy: 0.06, sz: 1.06 },
+                                { x: fx + rx, y: by + 0.08, z: railZ, sx: 0.06, sy: 0.88, sz: 0.06 }
+                            );
                         });
                         for (let bxOff = -1.4; bxOff <= 1.41; bxOff += 0.7) {
-                            const baluster = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.84, 0.035), railingMat);
-                            baluster.position.set(fx + bxOff, by + 0.08, railZ); scene.add(baluster);
+                            railingBoxTransforms.push({ x: fx + bxOff, y: by + 0.08, z: railZ, sx: 0.035, sy: 0.84, sz: 0.035 });
                         }
                     }
 
@@ -498,11 +529,11 @@ function buildCity() {
             // Street corner trees, lamps, bollards, trash baskets & pedestrian crosswalk signs
             [[-16.2, -16.2], [16.2, 16.2]].forEach(([ox, oz]) => {
                 lampPositions.push({ x: bx + ox, z: bz + oz, rotY: ox < 0 ? 0 : Math.PI });
-                addCircleCollider(bx + ox, bz + oz, 0.30, 6.5, false, true);
+                const lc = addCircleCollider(bx + ox, bz + oz, 0.30, 6.5, false, true); lc.kind = 'lamp';
             });
             if (!isFuel && !isDepot) {
                 treePositions.push({ x: bx - 16.2, z: bz + 15.8, s: 0.9 });
-                addCircleCollider(bx - 16.2, bz + 15.8, 0.55, 5, false, true);
+                const tc = addCircleCollider(bx - 16.2, bz + 15.8, 0.55, 5, false, true); tc.kind = 'tree';
                 [[-17.4, -15.4], [-15.4, -17.4], [17.4, 15.4], [15.4, 17.4]].forEach(([ox, oz]) => {
                     bollardPositions.push({ x: bx + ox, z: bz + oz });
                 });
@@ -556,10 +587,116 @@ function buildCity() {
 
     const dummy = new THREE.Object3D();
 
+    const _bDummy = new THREE.Object3D();
+    facadeBuckets.forEach((bucket, fIdx) => {
+        if (!bucket.length) return;
+        const geos = bucket.map(b => {
+            const g = new THREE.BoxGeometry(b.w, b.h, b.d);
+            g.translate(b.x, b.y, b.z);
+            return g;
+        });
+        const mergedBldg = new THREE.Mesh(_mergeLocalGeos(geos), facadeMats[fIdx]);
+        mergedBldg.castShadow = true;
+        mergedBldg.receiveShadow = true;
+        scene.add(mergedBldg);
+    });
+    if (slabTransforms.length > 0) {
+        const slabIM = new THREE.InstancedMesh(new THREE.BoxGeometry(36, 0.24, 36), sidewalkMat, slabTransforms.length);
+        slabIM.receiveShadow = true;
+        slabTransforms.forEach((st, i) => {
+            _bDummy.position.set(st.x, 0.12, st.z); _bDummy.rotation.set(0, 0, 0); _bDummy.scale.set(1, 1, 1);
+            _bDummy.updateMatrix(); slabIM.setMatrixAt(i, _bDummy.matrix);
+        });
+        slabIM.instanceMatrix.needsUpdate = true; scene.add(slabIM);
+    }
+    if (curbEdgeTransforms.length > 0) {
+        const curbEdgeIM = new THREE.InstancedMesh(new THREE.BoxGeometry(36.2, 0.26, 0.28), curbStoneMat, curbEdgeTransforms.length);
+        curbEdgeIM.receiveShadow = true;
+        curbEdgeTransforms.forEach((ct, i) => {
+            _bDummy.position.set(ct.x, 0.13, ct.z); _bDummy.rotation.set(0, ct.ry, 0); _bDummy.scale.set(1, 1, 1);
+            _bDummy.updateMatrix(); curbEdgeIM.setMatrixAt(i, _bDummy.matrix);
+        });
+        curbEdgeIM.instanceMatrix.needsUpdate = true; scene.add(curbEdgeIM);
+    }
+    if (roofDeckTransforms.length > 0) {
+        const roofDeckIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.20, 1), roofMat, roofDeckTransforms.length);
+        roofDeckTransforms.forEach((rt, i) => {
+            _bDummy.position.set(rt.x, rt.y, rt.z); _bDummy.rotation.set(0, 0, 0); _bDummy.scale.set(rt.sx, 1, rt.sz);
+            _bDummy.updateMatrix(); roofDeckIM.setMatrixAt(i, _bDummy.matrix);
+        });
+        roofDeckIM.instanceMatrix.needsUpdate = true; scene.add(roofDeckIM);
+    }
+    if (parapetTransforms.length > 0) {
+        const parapetIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.68, 1), parapetMat, parapetTransforms.length);
+        regDetailShadow(parapetIM); parapetIM.receiveShadow = true;
+        parapetTransforms.forEach((pt, i) => {
+            _bDummy.position.set(pt.x, pt.y, pt.z); _bDummy.rotation.set(0, 0, 0); _bDummy.scale.set(pt.sx, 1, pt.sz);
+            _bDummy.updateMatrix(); parapetIM.setMatrixAt(i, _bDummy.matrix);
+        });
+        parapetIM.instanceMatrix.needsUpdate = true; scene.add(parapetIM);
+    }
+    if (wTankTransforms.length > 0) {
+        const wTankIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.85, 0.85, 1.7, 10), roofPropMat, wTankTransforms.length);
+        wTankTransforms.forEach((wt, i) => {
+            _bDummy.position.set(wt.x, wt.y, wt.z); _bDummy.rotation.set(0, 0, 0); _bDummy.scale.set(1, 1, 1);
+            _bDummy.updateMatrix(); wTankIM.setMatrixAt(i, _bDummy.matrix);
+        });
+        wTankIM.instanceMatrix.needsUpdate = true; scene.add(wTankIM);
+    }
+    if (acBoxTransforms.length > 0) {
+        const acBoxIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 0.95, 1.1), roofPropMat, acBoxTransforms.length);
+        acBoxTransforms.forEach((at, i) => {
+            _bDummy.position.set(at.x, at.y, at.z); _bDummy.rotation.set(0, 0, 0); _bDummy.scale.set(1, 1, 1);
+            _bDummy.updateMatrix(); acBoxIM.setMatrixAt(i, _bDummy.matrix);
+        });
+        acBoxIM.instanceMatrix.needsUpdate = true; scene.add(acBoxIM);
+    }
+    if (solarTransforms.length > 0) {
+        const solarIM = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.08, 1.5), solarMat, solarTransforms.length);
+        solarTransforms.forEach((st, i) => {
+            _bDummy.position.set(st.x, st.y, st.z); _bDummy.rotation.set(0.42, 0, 0); _bDummy.scale.set(1, 1, 1);
+            _bDummy.updateMatrix(); solarIM.setMatrixAt(i, _bDummy.matrix);
+        });
+        solarIM.instanceMatrix.needsUpdate = true; scene.add(solarIM);
+    }
+    if (pipeTransforms.length > 0) {
+        const pipeIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.06, 1.0, 6), downspoutMat, pipeTransforms.length);
+        pipeTransforms.forEach((pt, i) => {
+            _bDummy.position.set(pt.x, pt.y, pt.z); _bDummy.rotation.set(0, 0, 0); _bDummy.scale.set(1, pt.sy, 1);
+            _bDummy.updateMatrix(); pipeIM.setMatrixAt(i, _bDummy.matrix);
+        });
+        pipeIM.instanceMatrix.needsUpdate = true; scene.add(pipeIM);
+    }
+    if (storeGlassTransforms.length > 0) {
+        const storeGlassIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 2.45, 0.08), shopGlassMat, storeGlassTransforms.length);
+        storeGlassTransforms.forEach((gt, i) => {
+            _bDummy.position.set(gt.x, gt.y, gt.z); _bDummy.rotation.set(0, 0, 0); _bDummy.scale.set(gt.sx, 1, 1);
+            _bDummy.updateMatrix(); storeGlassIM.setMatrixAt(i, _bDummy.matrix);
+        });
+        storeGlassIM.instanceMatrix.needsUpdate = true; scene.add(storeGlassIM);
+    }
+    if (balconySlabTransforms.length > 0) {
+        const balconySlabIM = new THREE.InstancedMesh(new THREE.BoxGeometry(4.2, 0.16, 1.12), balconyMat, balconySlabTransforms.length);
+        regDetailShadow(balconySlabIM);
+        balconySlabTransforms.forEach((bt, i) => {
+            _bDummy.position.set(bt.x, bt.y, bt.z); _bDummy.rotation.set(0, 0, 0); _bDummy.scale.set(1, 1, 1);
+            _bDummy.updateMatrix(); balconySlabIM.setMatrixAt(i, _bDummy.matrix);
+        });
+        balconySlabIM.instanceMatrix.needsUpdate = true; scene.add(balconySlabIM);
+    }
+    if (railingBoxTransforms.length > 0) {
+        const railingBoxIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), railingMat, railingBoxTransforms.length);
+        railingBoxTransforms.forEach((rt, i) => {
+            _bDummy.position.set(rt.x, rt.y, rt.z); _bDummy.rotation.set(0, 0, 0); _bDummy.scale.set(rt.sx, rt.sy, rt.sz);
+            _bDummy.updateMatrix(); railingBoxIM.setMatrixAt(i, _bDummy.matrix);
+        });
+        railingBoxIM.instanceMatrix.needsUpdate = true; scene.add(railingBoxIM);
+    }
+
     // 3A. Instanced 3D Building Facade Depth Trim (ONLY 3 draw calls for the ENTIRE 4x4 city!)
     if (corniceTransforms.length > 0) {
         const bldgCorniceIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.22, 1), parapetMat, corniceTransforms.length);
-        bldgCorniceIM.castShadow = true; bldgCorniceIM.receiveShadow = true;
+        regDetailShadow(bldgCorniceIM); bldgCorniceIM.receiveShadow = true;
         corniceTransforms.forEach((ct, i) => {
             dummy.position.set(ct.x, ct.y, ct.z);
             dummy.rotation.set(0, 0, 0);
@@ -572,7 +709,7 @@ function buildCity() {
     }
     if (sillTransforms.length > 0) {
         const bldgSillIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.16, 0.24), balconyMat, sillTransforms.length);
-        bldgSillIM.castShadow = true; bldgSillIM.receiveShadow = true;
+        regDetailShadow(bldgSillIM); bldgSillIM.receiveShadow = true;
         sillTransforms.forEach((st, i) => {
             dummy.position.set(st.x, st.y, st.z);
             dummy.rotation.set(0, st.ry, 0);
@@ -585,7 +722,7 @@ function buildCity() {
     }
     if (lintelTransforms.length > 0) {
         const bldgLintelIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.14, 0.18), parapetMat, lintelTransforms.length);
-        bldgLintelIM.castShadow = true; bldgLintelIM.receiveShadow = true;
+        regDetailShadow(bldgLintelIM); bldgLintelIM.receiveShadow = true;
         lintelTransforms.forEach((lt, i) => {
             dummy.position.set(lt.x, lt.y, lt.z);
             dummy.rotation.set(0, lt.ry, 0);
@@ -668,8 +805,8 @@ function buildCity() {
         const limbIM = new THREE.InstancedMesh(limbGeo, barkMat, treePositions.length * limbsPerTree);
         const leafIM = new THREE.InstancedMesh(leafGeo, leafMat, treePositions.length * cardsPerTree);
         trunkIM.castShadow = true; trunkIM.receiveShadow = true;
-        limbIM.castShadow = true;
-        leafIM.castShadow = true; leafIM.receiveShadow = true;
+        regDetailShadow(limbIM);
+        regFoliageShadow(leafIM); leafIM.receiveShadow = true;
         leafIM.customDepthMaterial = leafDepthMat;
 
         const leafOffsets = [
@@ -761,7 +898,7 @@ function buildCity() {
         const pTrunkIM = new THREE.InstancedMesh(pTrunkGeo, barkMat, pinePositions.length);
         const pBoughIM = new THREE.InstancedMesh(pCardGeo, pineMat, pinePositions.length * boughsPerPine);
         pTrunkIM.castShadow = true; pTrunkIM.receiveShadow = true;
-        pBoughIM.castShadow = true; pBoughIM.receiveShadow = true;
+        regFoliageShadow(pBoughIM); pBoughIM.receiveShadow = true;
         pBoughIM.customDepthMaterial = pineDepthMat;
 
         let idxCursor = 0;
@@ -807,7 +944,7 @@ function buildCity() {
             snowMap: Tex.bushSnow, snowColor: 0xf2f7fc, snowBlend: 0.65, snowRoughness: 0.94
         });
         const bushIM = new THREE.InstancedMesh(bushPlaneGeo, bushMat, bushPositions.length * 2);
-        bushIM.castShadow = true; bushIM.receiveShadow = true;
+        regFoliageShadow(bushIM); bushIM.receiveShadow = true;
         bushPositions.forEach((p, i) => {
             const gy = typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(p.x, p.z, false) : 0;
             const yaw = (i * 1.37) % Math.PI;
@@ -875,7 +1012,7 @@ function buildCity() {
             snowColor: 0xdde7f0, snowBlend: 0.62, snowRoughness: 0.94
         });
         const rockIM = new THREE.InstancedMesh(rGeo, rMat, rockPositions.length);
-        rockIM.castShadow = true; rockIM.receiveShadow = true;
+        regDetailShadow(rockIM); rockIM.receiveShadow = true;
         rockPositions.forEach((p, i) => {
             const gy = typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(p.x, p.z, false) : 0;
             dummy.position.set(p.x, p.y + gy + 0.16 * p.s, p.z);
@@ -896,7 +1033,7 @@ function buildCity() {
         const seatIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 0.08, 0.50), woodMat, benchPositions.length);
         const backIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 0.42, 0.07), woodMat, benchPositions.length);
         const legIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.10, 0.44, 0.46), ironMat, benchPositions.length * 2);
-        seatIM.castShadow = true; backIM.castShadow = true;
+        regDetailShadow(seatIM); regDetailShadow(backIM);
         benchPositions.forEach((p, i) => {
             dummy.scale.set(1, 1, 1); dummy.rotation.set(0, p.rotY, 0);
             dummy.position.set(p.x, 0.68, p.z); dummy.updateMatrix(); seatIM.setMatrixAt(i, dummy.matrix);
@@ -914,7 +1051,7 @@ function buildCity() {
         const bCapMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 });
         const bPostIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.065, 0.075, 0.78, 8), bMat, bollardPositions.length);
         const bBandIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.072, 0.072, 0.08, 8), bCapMat, bollardPositions.length);
-        bPostIM.castShadow = true;
+        regDetailShadow(bPostIM);
         bollardPositions.forEach((p, i) => {
             dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
             dummy.position.set(p.x, 0.63, p.z); dummy.updateMatrix(); bPostIM.setMatrixAt(i, dummy.matrix);
@@ -925,7 +1062,7 @@ function buildCity() {
     if (trashBasketPositions.length > 0) {
         const tbMat = new THREE.MeshStandardMaterial({ color: 0x166534, metalness: 0.35, roughness: 0.55 });
         const tbIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.20, 0.16, 0.72, 10), tbMat, trashBasketPositions.length);
-        tbIM.castShadow = true;
+        regDetailShadow(tbIM);
         trashBasketPositions.forEach((p, i) => {
             dummy.position.set(p.x, 0.60, p.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
             dummy.updateMatrix(); tbIM.setMatrixAt(i, dummy.matrix);
@@ -983,8 +1120,8 @@ function buildCity() {
     const poleIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.16, 6.8, 7), poleMat, lampPositions.length);
     const armIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 0.14, 0.16), poleMat, lampPositions.length);
     const bulbIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.68, 0.14, 0.34), bulbMat, lampPositions.length);
-    poleIM.castShadow = true;
-    armIM.castShadow = true;
+    regDetailShadow(poleIM);
+    regDetailShadow(armIM);
     lampPositions.forEach((p, i) => {
         const dir = p.rotY === 0 ? 1 : -1;
         dummy.position.set(p.x, 3.4, p.z); dummy.scale.set(1, 1, 1); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
@@ -995,11 +1132,12 @@ function buildCity() {
         bulbIM.setMatrixAt(i, dummy.matrix);
 
         // Add selective real PointLights on major avenue lamps for gorgeous night performance!
-        if (i % 4 === 0 && streetLampLights.length < 10) {
-            const pl = new THREE.PointLight(0xffd28e, 0, 26, 1.8);
-            pl.position.set(p.x + dir * 1.12, 6.2, p.z);
-            scene.add(pl);
-            streetLampLights.push(pl);
+        if (i % 4 === 0) {
+            lampLightDefs.push({
+                x: p.x + dir * 1.12, y: 6.2, z: p.z,
+                color: 0xffd28e, dayInt: 0, duskInt: 0.90, nightInt: 2.1,
+                distance: 26, decay: 1.8
+            });
         }
     });
     scene.add(poleIM, armIM, bulbIM);
@@ -1026,6 +1164,14 @@ function buildCity() {
 
     // 5B. Sweepable Road Litter & Dry Fallen Leaves along City Curbs (for Road Sweeper!)
     buildRoadLitter(roadCoords);
+
+    // 3-light dynamic nearest pool replaces 16 permanent PointLights (massive PBR heat reduction!)
+    for (let li = 0; li < 3; li++) {
+        const pl = new THREE.PointLight(0xffd28e, 0, 28, 1.7);
+        pl.position.set(0, -50, 0);
+        scene.add(pl);
+        lampLightPool.push(pl);
+    }
 
     // 6. Initialize Living City (16 AI Traffic Vehicles + 24 Pedestrians)
     if (typeof buildLivingCity === 'function') buildLivingCity(roadCoords, blockCenters);
@@ -1439,9 +1585,11 @@ function buildFuelStation(bx, bz) {
     addAABBCollider(bx + 14.5, bz - 11.5, 0.8, 0.8, 7.2, false, true);
 
     // Soft warm canopy PointLight
-    const fLight = new THREE.PointLight(0xffe8b8, 0.85, 28, 1.7);
-    fLight.position.set(bx, canopyY - 1.1, bz - 2.0);
-    scene.add(fLight);
+    lampLightDefs.push({
+        x: bx, y: canopyY - 1.1, z: bz - 2.0,
+        color: 0xffe8b8, dayInt: 0.85, duskInt: 0.95, nightInt: 1.25,
+        distance: 28, decay: 1.7
+    });
 
     // Animated Fuel Station Attendant (Akaryakıt Görevlisi) with nozzle & flexible black hose!
     buildFuelAttendant(bx, bz);
@@ -1543,7 +1691,7 @@ function buildFuelAttendant(bx, bz) {
     const hoseSegments = [];
     for (let i = 0; i < segCount; i++) {
         const seg = new THREE.Mesh(segGeo, hoseMat);
-        seg.castShadow = true;
+        seg.castShadow = false;
         seg.frustumCulled = false;
         hoseGroup.add(seg);
         hoseSegments.push(seg);
@@ -1617,7 +1765,7 @@ function buildSnowWorld(roadCoords, blockCenters, shopSnowLips) {
         SnowField.init(roadCoords, blockCenters, snowWorldGroup);
     }
 
-    // 2. Snow Caps over Building Roofs, Shopfront Sign Snow Lips & Facility Roofs (Fuel, Depot, Landfill Booth)
+    // 2. Instanced Snow Caps over Building Roofs, Facility Roofs & Shopfront Sign Snow Lips (2 draw calls total!)
     const roofCapMat = new THREE.MeshStandardMaterial({
         map: Tex.snowParkGrass || null,
         bumpMap: Tex.snowBump || null,
@@ -1628,19 +1776,13 @@ function buildSnowWorld(roadCoords, blockCenters, shopSnowLips) {
         envMapIntensity: 0.55
     });
     const dObj = new THREE.Object3D();
-    // Facility roofs (Fuel Station Canopy & Kiosk, Municipal Depot Shed & Office, Landfill Security Booth)
-    [
-        { x: -24, y: 6.46, z:  70.0, w: 19.1, h: 0.18, d: 13.1 }, // Fuel canopy
-        { x: -24, y: 4.53, z:  83.5, w: 16.6, h: 0.16, d:  6.8 }, // Fuel kiosk
-        { x:  24, y: 5.76, z: -74.0, w: 24.1, h: 0.18, d: 11.3 }, // Depot carport
-        { x:  24, y: 4.14, z: -85.0, w: 15.6, h: 0.16, d:  5.8 }, // Depot office
-        { x: 122, y: 3.28, z: -40.5, w:  4.5, h: 0.16, d:  3.7 }  // Landfill weighbridge booth
-    ].forEach(fr => {
-        const fCap = new THREE.Mesh(new THREE.BoxGeometry(fr.w, fr.h, fr.d), roofCapMat);
-        fCap.position.set(fr.x, fr.y, fr.z);
-        fCap.receiveShadow = true;
-        snowWorldGroup.add(fCap);
-    });
+    const roofCaps = [
+        { x: -24, y: 6.46, z:  70.0, w: 19.1, h: 0.18, d: 13.1 },
+        { x: -24, y: 4.53, z:  83.5, w: 16.6, h: 0.16, d:  6.8 },
+        { x:  24, y: 5.76, z: -74.0, w: 24.1, h: 0.18, d: 11.3 },
+        { x:  24, y: 4.14, z: -85.0, w: 15.6, h: 0.16, d:  5.8 },
+        { x: 122, y: 3.28, z: -40.5, w:  4.5, h: 0.16, d:  3.7 }
+    ];
     blockCenters.forEach((bx, bi) => {
         blockCenters.forEach((bz, bj) => {
             if ((bi === 1 && bj === 2) || (bi === 2 && bj === 1) || (bi === 1 && bj === 3) || (bi === 2 && bj === 0)) return;
@@ -1650,16 +1792,26 @@ function buildSnowWorld(roadCoords, blockCenters, shopSnowLips) {
                 { ox: -7.5, oz: 7.5, w: 11.95, d: 11.75, h: 9.5 + ((bi + bj * 2) % 3) * 3.4 },
                 { ox: 7.5, oz: 7.5, w: 12.15, d: 11.95, h: 13 + ((bi + bj) % 2) * 4.5 }
             ].forEach(sp => {
-                const cap = new THREE.Mesh(new THREE.BoxGeometry(sp.w, 0.25, sp.d), roofCapMat);
-                cap.position.set(bx + sp.ox, sp.h + 0.455, bz + sp.oz);
-                cap.receiveShadow = true;
-                snowWorldGroup.add(cap);
+                roofCaps.push({ x: bx + sp.ox, y: sp.h + 0.455, z: bz + sp.oz, w: sp.w, h: 0.25, d: sp.d });
             });
         });
     });
+    const roofCapIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), roofCapMat, roofCaps.length);
+    roofCapIM.receiveShadow = true;
+    roofCaps.forEach((rc, i) => {
+        dObj.position.set(rc.x, rc.y, rc.z);
+        dObj.rotation.set(0, 0, 0);
+        dObj.scale.set(rc.w, rc.h, rc.d);
+        dObj.updateMatrix();
+        roofCapIM.setMatrixAt(i, dObj.matrix);
+    });
+    roofCapIM.instanceMatrix.needsUpdate = true;
+    snowWorldGroup.add(roofCapIM);
+
     if (Array.isArray(shopSnowLips) && shopSnowLips.length > 0) {
         const lipIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.11, 1), roofCapMat, shopSnowLips.length);
         lipIM.castShadow = true; lipIM.receiveShadow = true;
+        if (typeof detailShadowMeshes !== 'undefined') detailShadowMeshes.push(lipIM);
         shopSnowLips.forEach((sl, i) => {
             dObj.position.set(sl.x, sl.y, sl.z);
             dObj.rotation.set(0, 0, 0);
@@ -1728,9 +1880,11 @@ function buildMunicipalDepot(bx, bz) {
     addAABBCollider(bx, bz - 13.0, 15.4, 5.6, 4.0, true, true);
 
     // Subtle cool-white depot floodlight
-    const dLight = new THREE.PointLight(0xd8ecff, 0.75, 28, 1.7);
-    dLight.position.set(bx, 4.8, bz + 1.5);
-    scene.add(dLight);
+    lampLightDefs.push({
+        x: bx, y: 4.8, z: bz + 1.5,
+        color: 0xd8ecff, dayInt: 0.75, duskInt: 0.90, nightInt: 1.20,
+        distance: 28, decay: 1.7
+    });
 }
 
 function buildLargeLandfill(fencePostPositions, bulbMat) {
@@ -1895,14 +2049,94 @@ function buildLargeLandfill(fencePostPositions, bulbMat) {
         tower.position.set(fx, 5.75, fz); scene.add(tower);
         const head = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.75, 0.65), bulbMat);
         head.position.set(fx, 11.5, fz); scene.add(head);
-        const pl = new THREE.PointLight(0xfff0d1, 0, 48, 1.5);
-        pl.position.set(fx, 11.0, fz); scene.add(pl);
-        streetLampLights.push(pl);
+        lampLightDefs.push({
+            x: fx, y: 11.0, z: fz,
+            color: 0xfff0d1, dayInt: 0, duskInt: 0.95, nightInt: 2.2,
+            distance: 48, decay: 1.5
+        });
     });
 }
 
+function _mergeLocalGeos(geos) {
+    let totalVerts = 0, totalIdx = 0;
+    for (let i = 0; i < geos.length; i++) {
+        const g = geos[i];
+        totalVerts += g.attributes.position.count;
+        totalIdx += g.index ? g.index.count : g.attributes.position.count;
+    }
+    const pos = new Float32Array(totalVerts * 3);
+    const norm = new Float32Array(totalVerts * 3);
+    const uv = new Float32Array(totalVerts * 2);
+    const idx = new Uint32Array(totalIdx);
+    let vOff = 0, iOff = 0;
+    for (let i = 0; i < geos.length; i++) {
+        const g = geos[i];
+        const vc = g.attributes.position.count;
+        pos.set(g.attributes.position.array, vOff * 3);
+        norm.set(g.attributes.normal.array, vOff * 3);
+        if (g.attributes.uv) uv.set(g.attributes.uv.array, vOff * 2);
+        if (g.index) {
+            const ia = g.index.array;
+            for (let k = 0; k < ia.length; k++) idx[iOff + k] = ia[k] + vOff;
+            iOff += ia.length;
+        } else {
+            for (let k = 0; k < vc; k++) idx[iOff + k] = vOff + k;
+            iOff += vc;
+        }
+        vOff += vc;
+        g.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    out.setIndex(new THREE.BufferAttribute(idx, 1));
+    return out;
+}
+
+function _mergeColoredGeos(parts) {
+    let totalV = 0, totalI = 0;
+    for (let i = 0; i < parts.length; i++) {
+        const g = parts[i].geo;
+        totalV += g.attributes.position.count;
+        totalI += g.index ? g.index.count : g.attributes.position.count;
+    }
+    const pos = new Float32Array(totalV * 3);
+    const norm = new Float32Array(totalV * 3);
+    const col = new Float32Array(totalV * 3);
+    const idx = new Uint32Array(totalI);
+    const tc = new THREE.Color();
+    let vOff = 0, iOff = 0;
+    for (let i = 0; i < parts.length; i++) {
+        const g = parts[i].geo;
+        tc.setHex(parts[i].hex);
+        const vc = g.attributes.position.count;
+        pos.set(g.attributes.position.array, vOff * 3);
+        norm.set(g.attributes.normal.array, vOff * 3);
+        for (let v = 0; v < vc; v++) {
+            const ci = (vOff + v) * 3;
+            col[ci] = tc.r; col[ci + 1] = tc.g; col[ci + 2] = tc.b;
+        }
+        if (g.index) {
+            const ia = g.index.array;
+            for (let k = 0; k < ia.length; k++) idx[iOff + k] = ia[k] + vOff;
+            iOff += ia.length;
+        } else {
+            for (let k = 0; k < vc; k++) idx[iOff + k] = vOff + k;
+            iOff += vc;
+        }
+        vOff += vc;
+        g.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    out.setIndex(new THREE.BufferAttribute(idx, 1));
+    return out;
+}
+
 function buildFullDumpsters() {
-    // 15 carefully placed curbside dumpster spots across the 4x city
     const spots = [
         { x: 7.4, z: 18, rotY: Math.PI / 2 },
         { x: -7.4, z: -22, rotY: -Math.PI / 2 },
@@ -1922,132 +2156,151 @@ function buildFullDumpsters() {
     ];
     state.totalBins = spots.length;
 
-    // Realistic European/Turkish EN-840 1100L Wheeled Municipal Dumpsters!
-    const binMat = new THREE.MeshStandardMaterial({ color: 0x20553a, roughness: 0.46, metalness: 0.36 });
-    const binRibMat = new THREE.MeshStandardMaterial({ color: 0x18422c, roughness: 0.52, metalness: 0.40 });
-    const lidMat = new THREE.MeshStandardMaterial({ color: 0x1b2026, roughness: 0.62, metalness: 0.14 });
+    const binMergedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.34 });
+    const lidMergedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.22 });
+    const trashMergedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, metalness: 0.85, roughness: 0.28 });
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.88 });
-    const refMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-    const bagBlackMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.58 });
-    const bagBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.55 });
-    const boxMat = new THREE.MeshStandardMaterial({ color: 0xa17c52, roughness: 0.90 });
+    const markerMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.86 });
+
+    // Instanced curb slots & ground contact shadows (30 -> 2 draw calls)
+    const slotGeo = new THREE.PlaneGeometry(2.1, 1.9);
+    slotGeo.rotateX(-Math.PI / 2);
+    const slotIM = new THREE.InstancedMesh(slotGeo, new THREE.MeshBasicMaterial({ map: Tex.binZone, transparent: true }), spots.length);
 
     const binShadowGeo = new THREE.PlaneGeometry(1.9, 1.55);
     binShadowGeo.rotateX(-Math.PI / 2);
-    const binShadowMat = new THREE.MeshBasicMaterial({
+    const binShadowIM = new THREE.InstancedMesh(binShadowGeo, new THREE.MeshBasicMaterial({
         map: Tex.contactShadow, transparent: true, opacity: 0.85, depthWrite: false
+    }), spots.length);
+    binShadowIM.position.y = 0.26;
+    binShadowIM.renderOrder = 6;
+
+    const sDummy = new THREE.Object3D();
+    spots.forEach((sp, i) => {
+        sDummy.position.set(sp.x, 0.255, sp.z);
+        sDummy.rotation.set(0, 0, 0);
+        sDummy.scale.set(1, 1, 1);
+        sDummy.updateMatrix();
+        slotIM.setMatrixAt(i, sDummy.matrix);
+
+        sDummy.position.set(sp.x, 0, sp.z);
+        sDummy.rotation.set(0, sp.rotY, 0);
+        sDummy.updateMatrix();
+        binShadowIM.setMatrixAt(i, sDummy.matrix);
     });
+    slotIM.instanceMatrix.needsUpdate = true;
+    binShadowIM.instanceMatrix.needsUpdate = true;
+    scene.add(slotIM, binShadowIM);
+    snowContactLiftRefs.push({ obj: binShadowIM, dryY: 0.26, snowY: 0.342 });
+
+    // 1. Merged vertex-colored body + inner cavity + ribs + reflective strips (4 -> 1 mesh per bin!)
+    const bodyParts = [];
+    const bMain = new THREE.BoxGeometry(1.24, 0.86, 0.94); bMain.translate(0, 0.64, 0);
+    bodyParts.push({ geo: bMain, hex: 0x20553a });
+    const bInner = new THREE.BoxGeometry(1.14, 0.14, 0.84); bInner.translate(0, 1.04, 0);
+    bodyParts.push({ geo: bInner, hex: 0x1b2026 });
+    [0.42, 0.68, 0.94].forEach(ry => {
+        const g = new THREE.BoxGeometry(1.28, 0.045, 0.98); g.translate(0, ry, 0);
+        bodyParts.push({ geo: g, hex: 0x18422c });
+    });
+    const topRimG = new THREE.BoxGeometry(1.34, 0.07, 1.04); topRimG.translate(0, 1.07, 0);
+    bodyParts.push({ geo: topRimG, hex: 0x18422c });
+    [-0.645, 0.645].forEach(rx => {
+        const g = new THREE.BoxGeometry(0.02, 0.10, 0.18); g.translate(rx, 0.72, 0.34);
+        bodyParts.push({ geo: g, hex: 0xfbbf24 });
+    });
+    [-0.48, 0.48].forEach(sx => {
+        const g = new THREE.BoxGeometry(0.16, 0.10, 0.02); g.translate(sx, 0.72, 0.495);
+        bodyParts.push({ geo: g, hex: 0xfbbf24 });
+    });
+    const binBodyMergedGeo = _mergeColoredGeos(bodyParts);
+
+    // 2. Shared galvanized steel pins, grab bar & caster forks (1 mesh per bin)
+    const steelParts = [];
+    [-0.66, 0.66].forEach(tx => {
+        const g = new THREE.CylinderGeometry(0.036, 0.036, 0.14, 10);
+        g.rotateZ(Math.PI / 2); g.translate(tx, 0.84, 0);
+        steelParts.push(g);
+    });
+    const hG = new THREE.CylinderGeometry(0.022, 0.022, 1.18, 8);
+    hG.rotateZ(Math.PI / 2); hG.translate(0, 0.92, 0.56);
+    steelParts.push(hG);
+    [-0.56, 0.56].forEach(hx => {
+        const g = new THREE.BoxGeometry(0.04, 0.04, 0.12); g.translate(hx, 0.92, 0.50);
+        steelParts.push(g);
+    });
+    const wheelCoords = [[-0.48, -0.36], [0.48, -0.36], [-0.48, 0.36], [0.48, 0.36]];
+    wheelCoords.forEach(([wx, wz]) => {
+        const fk = new THREE.BoxGeometry(0.11, 0.15, 0.09); fk.translate(wx, 0.18, wz);
+        steelParts.push(fk);
+        const hb = new THREE.CylinderGeometry(0.04, 0.04, 0.074, 8);
+        hb.rotateZ(Math.PI / 2); hb.translate(wx, 0.105, wz);
+        steelParts.push(hb);
+    });
+    const steelGeo = _mergeLocalGeos(steelParts);
+
+    // 3. Merged hinged lid (base + dome + 3 ribs + steel handle = 1 mesh per bin!)
+    const lidParts = [];
+    const lidB = new THREE.BoxGeometry(1.32, 0.06, 1.02); lidB.translate(0, 0.03, 0.47);
+    lidParts.push({ geo: lidB, hex: 0x1b2026 });
+    const lidD = new THREE.BoxGeometry(1.24, 0.11, 0.86); lidD.translate(0, 0.095, 0.47);
+    lidParts.push({ geo: lidD, hex: 0x1b2026 });
+    [-0.36, 0, 0.36].forEach(rx => {
+        const g = new THREE.BoxGeometry(0.06, 0.13, 0.88); g.translate(rx, 0.10, 0.47);
+        lidParts.push({ geo: g, hex: 0x262d36 });
+    });
+    const lidH = new THREE.CylinderGeometry(0.018, 0.018, 0.38, 8);
+    lidH.rotateZ(Math.PI / 2); lidH.translate(0, 0.07, 0.99);
+    lidParts.push({ geo: lidH, hex: 0x9aa3ad });
+    const lidMergedGeo = _mergeColoredGeos(lidParts);
+
+    // 4. Merged overflowing trash (2 bags + tilted cardboard box = 1 mesh per bin!)
+    const bag1G = new THREE.DodecahedronGeometry(0.24, 1); bag1G.translate(-0.28, 1.11, 0.08);
+    const bag2G = new THREE.DodecahedronGeometry(0.22, 1); bag2G.translate(0.24, 1.09, -0.04);
+    const boxG = new THREE.BoxGeometry(0.32, 0.22, 0.26);
+    boxG.rotateX(0.25); boxG.rotateY(0.4); boxG.rotateZ(0.18); boxG.translate(0.0, 1.15, 0.14);
+    const trashMergedGeo = _mergeColoredGeos([
+        { geo: bag1G, hex: 0x111827 },
+        { geo: bag2G, hex: 0x1d4ed8 },
+        { geo: boxG,  hex: 0xa17c52 }
+    ]);
+
+    const casterGeo = new THREE.CylinderGeometry(0.105, 0.105, 0.068, 10); casterGeo.rotateZ(Math.PI / 2);
+    const markerGeo = new THREE.ConeGeometry(0.38, 0.72, 6); markerGeo.rotateX(Math.PI);
 
     spots.forEach((sp, idx) => {
-        // Sidewalk top surface is at y = 0.24 -> sit yellow slot & bin wheels cleanly ON TOP!
-        const slot = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.9), new THREE.MeshBasicMaterial({ map: Tex.binZone, transparent: true }));
-        slot.rotation.x = -Math.PI / 2;
-        slot.position.set(sp.x, 0.255, sp.z);
-        scene.add(slot);
-
-        const cShadow = new THREE.Mesh(binShadowGeo, binShadowMat);
-        cShadow.position.set(sp.x, 0.26, sp.z);
-        cShadow.rotation.y = sp.rotY;
-        cShadow.renderOrder = 6;
-        scene.add(cShadow);
-        snowContactLiftRefs.push({ obj: cShadow, dryY: 0.26, snowY: 0.342 });
-
         const binGroup = new THREE.Group();
         binGroup.position.set(sp.x, 0.24, sp.z);
         binGroup.rotation.y = sp.rotY;
 
-        // Tapered heavy ribbed steel body with dark interior cavity
-        const body = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.86, 0.94), binMat);
-        body.position.y = 0.64; body.castShadow = true; body.receiveShadow = true;
+        const body = new THREE.Mesh(binBodyMergedGeo, binMergedMat);
+        body.castShadow = true; body.receiveShadow = true;
         binGroup.add(body);
-        const innerDark = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.14, 0.84), lidMat);
-        innerDark.position.y = 1.04; binGroup.add(innerDark);
+        binGroup.add(new THREE.Mesh(steelGeo, steelMat));
 
-        // Reinforced horizontal structural ribs & top comb flange rim!
-        [0.42, 0.68, 0.94].forEach(ry => {
-            const rib = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.045, 0.98), binRibMat);
-            rib.position.y = ry; binGroup.add(rib);
-        });
-        const topRim = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.07, 1.04), binRibMat);
-        topRim.position.y = 1.07; topRim.castShadow = true; binGroup.add(topRim);
-
-        // Side lifting trunnion pins (for truck hydraulic lifter forks/claws!)
-        [-0.66, 0.66].forEach(tx => {
-            const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.14, 10), steelMat);
-            pin.rotation.z = Math.PI / 2;
-            pin.position.set(tx, 0.84, 0.0);
-            binGroup.add(pin);
-            // Yellow reflective safety sticker strips on front/back corners
-            const st = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.10, 0.18), refMat);
-            st.position.set(tx > 0 ? 0.645 : -0.645, 0.72, 0.34);
-            binGroup.add(st);
-        });
-        [-0.48, 0.48].forEach(sx => {
-            const stF = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.10, 0.02), refMat);
-            stF.position.set(sx, 0.72, 0.495);
-            binGroup.add(stF);
-        });
-
-        // Curved domed hinged charcoal polymer lid with stiffening ribs (ajar on full bins!)
         const lidPivot = new THREE.Group();
         lidPivot.position.set(0, 1.11, -0.47);
-        const lidBase = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.06, 1.02), lidMat);
-        lidBase.position.set(0, 0.03, 0.47); lidBase.castShadow = true; lidPivot.add(lidBase);
-        const lidDome = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.11, 0.86), lidMat);
-        lidDome.position.set(0, 0.095, 0.47); lidDome.castShadow = true; lidPivot.add(lidDome);
-        [-0.36, 0, 0.36].forEach(rx => {
-            const lr = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.13, 0.88), new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.6 }));
-            lr.position.set(rx, 0.10, 0.47); lidPivot.add(lr);
-        });
-        const lidHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.38, 8), steelMat);
-        lidHandle.rotation.z = Math.PI / 2;
-        lidHandle.position.set(0, 0.07, 0.99); lidPivot.add(lidHandle);
-        lidPivot.rotation.x = -0.34; // ajar because overflowing!
+        const lidMain = new THREE.Mesh(lidMergedGeo, lidMergedMat);
+        lidMain.castShadow = true;
+        lidPivot.add(lidMain);
+        lidPivot.rotation.x = -0.34;
         binGroup.add(lidPivot);
 
-        // Overflowing visible trash bags & cardboard inside full bin!
         const trashGroup = new THREE.Group();
-        const b1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 1), bagBlackMat);
-        b1.position.set(-0.28, 1.11, 0.08); trashGroup.add(b1);
-        const b2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 1), bagBlueMat);
-        b2.position.set(0.24, 1.09, -0.04); trashGroup.add(b2);
-        const bx1 = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.26), boxMat);
-        bx1.position.set(0.0, 1.15, 0.14); bx1.rotation.set(0.25, 0.4, 0.18); trashGroup.add(bx1);
+        trashGroup.add(new THREE.Mesh(trashMergedGeo, trashMergedMat));
         binGroup.add(trashGroup);
 
-        // Tubular metallic front & side grab handles
-        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.18, 8), steelMat);
-        handle.rotation.z = Math.PI / 2;
-        handle.position.set(0, 0.92, 0.56);
-        binGroup.add(handle);
-        [-0.56, 0.56].forEach(hx => {
-            const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.12), steelMat);
-            bracket.position.set(hx, 0.92, 0.50); binGroup.add(bracket);
-        });
-
-        // 4 swivel rubber caster wheels inside galvanized fork brackets!
         const casterWheels = [];
-        [[-0.48, -0.36], [0.48, -0.36], [-0.48, 0.36], [0.48, 0.36]].forEach(([wx, wz]) => {
-            const fork = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.09), steelMat);
-            fork.position.set(wx, 0.18, wz); binGroup.add(fork);
-            const cw = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.068, 12), wheelMat);
-            cw.rotation.z = Math.PI / 2;
+        wheelCoords.forEach(([wx, wz]) => {
+            const cw = new THREE.Mesh(casterGeo, wheelMat);
             cw.position.set(wx, 0.105, wz);
             binGroup.add(cw);
-            const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.074, 8), steelMat);
-            hub.rotation.z = Math.PI / 2;
-            hub.position.set(wx, 0.105, wz);
-            binGroup.add(hub);
             casterWheels.push(cw);
         });
 
-        const marker = new THREE.Mesh(
-            new THREE.ConeGeometry(0.38, 0.72, 6),
-            new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.86 })
-        );
+        const marker = new THREE.Mesh(markerGeo, markerMat);
         marker.position.y = 2.5;
-        marker.rotation.x = Math.PI;
         binGroup.add(marker);
 
         scene.add(binGroup);
@@ -2066,4 +2319,48 @@ function buildFullDumpsters() {
             state: 'full'
         });
     });
+}
+
+const _nearestLampIdx = [-1, -1, -1];
+const _nearestLampD2 = [Infinity, Infinity, Infinity];
+function updateNearestLampLights() {
+    if (!lampLightPool.length || !lampLightDefs.length || typeof vehicle === 'undefined') return;
+    const tod = (typeof state !== 'undefined' && state.timeOfDay) ? state.timeOfDay : 0;
+    const vx = vehicle.pos.x, vz = vehicle.pos.z;
+    _nearestLampIdx[0] = -1; _nearestLampIdx[1] = -1; _nearestLampIdx[2] = -1;
+    _nearestLampD2[0] = Infinity; _nearestLampD2[1] = Infinity; _nearestLampD2[2] = Infinity;
+
+    for (let i = 0; i < lampLightDefs.length; i++) {
+        const def = lampLightDefs[i];
+        const inten = tod === 2 ? def.nightInt : (tod === 1 ? def.duskInt : def.dayInt);
+        if (inten <= 0.01) continue;
+        const dx = def.x - vx, dz = def.z - vz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 5625) continue; // 75m culling
+        if (d2 < _nearestLampD2[0]) {
+            _nearestLampD2[2] = _nearestLampD2[1]; _nearestLampIdx[2] = _nearestLampIdx[1];
+            _nearestLampD2[1] = _nearestLampD2[0]; _nearestLampIdx[1] = _nearestLampIdx[0];
+            _nearestLampD2[0] = d2; _nearestLampIdx[0] = i;
+        } else if (d2 < _nearestLampD2[1]) {
+            _nearestLampD2[2] = _nearestLampD2[1]; _nearestLampIdx[2] = _nearestLampIdx[1];
+            _nearestLampD2[1] = d2; _nearestLampIdx[1] = i;
+        } else if (d2 < _nearestLampD2[2]) {
+            _nearestLampD2[2] = d2; _nearestLampIdx[2] = i;
+        }
+    }
+
+    for (let k = 0; k < lampLightPool.length; k++) {
+        const pl = lampLightPool[k];
+        const idx = _nearestLampIdx[k];
+        if (idx === -1) {
+            pl.intensity = 0;
+        } else {
+            const def = lampLightDefs[idx];
+            pl.position.set(def.x, def.y, def.z);
+            pl.color.setHex(def.color);
+            pl.distance = def.distance;
+            pl.decay = def.decay;
+            pl.intensity = tod === 2 ? def.nightInt : (tod === 1 ? def.duskInt : def.dayInt);
+        }
+    }
 }

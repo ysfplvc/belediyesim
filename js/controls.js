@@ -283,7 +283,7 @@ function applyMirrorState() {
             if (!mesh) return;
             mesh.material = state.mirrorsEnabled && mesh.userData.liveMat
                 ? mesh.userData.liveMat
-                : (cockpitMirrorOffMat || mesh.material);
+                : (mesh.userData.offMat || cockpitMirrorOffMat || mesh.material);
         });
     }
     if (typeof cockpitMirrorOverlays !== 'undefined') {
@@ -318,6 +318,10 @@ function saveSettings() {
             cameraHeightOffset: state.cameraHeightOffset,
             curbBumpEnabled: state.curbBumpEnabled,
             graphicsQuality: state.graphicsQuality,
+            fpsLimit: state.fpsLimit,
+            bloomEnabled: state.bloomEnabled,
+            trafficEnabled: state.trafficEnabled,
+            pedestriansEnabled: state.pedestriansEnabled,
             showFps: state.showFps,
             mirrorsEnabled: state.mirrorsEnabled,
             desktopControlsVisible: state.desktopControlsVisible
@@ -326,11 +330,13 @@ function saveSettings() {
 }
 
 function loadSettings() {
+    const mob = (typeof IS_MOBILE_DEVICE !== 'undefined' && IS_MOBILE_DEVICE) || isMobileTouchDevice();
     try {
         const raw = localStorage.getItem('kamyonsim_settings_v1');
         if (!raw) {
-            // Auto-select crisp 'high' on Desktop and smooth 'medium' on Mobile first run
-            state.graphicsQuality = isMobileTouchDevice() ? 'medium' : 'high';
+            state.graphicsQuality = mob ? 'medium' : 'high';
+            state.fpsLimit = mob ? 40 : 60;
+            state.bloomEnabled = !mob;
             return;
         }
         const d = JSON.parse(raw);
@@ -341,7 +347,13 @@ function loadSettings() {
         if (typeof d.cameraHeightOffset === 'number') state.cameraHeightOffset = Math.max(-0.20, Math.min(0.45, d.cameraHeightOffset));
         if (typeof d.curbBumpEnabled === 'boolean') state.curbBumpEnabled = d.curbBumpEnabled;
         if (['low', 'medium', 'high', 'ultra'].indexOf(d.graphicsQuality) !== -1) state.graphicsQuality = d.graphicsQuality;
-        else state.graphicsQuality = isMobileTouchDevice() ? 'medium' : 'high';
+        else state.graphicsQuality = mob ? 'medium' : 'high';
+        if ([30, 40, 45, 60].indexOf(d.fpsLimit) !== -1) state.fpsLimit = d.fpsLimit;
+        else state.fpsLimit = mob ? 40 : 60;
+        if (typeof d.bloomEnabled === 'boolean') state.bloomEnabled = d.bloomEnabled;
+        else state.bloomEnabled = (state.graphicsQuality === 'high' || state.graphicsQuality === 'ultra');
+        if (typeof d.trafficEnabled === 'boolean') state.trafficEnabled = d.trafficEnabled;
+        if (typeof d.pedestriansEnabled === 'boolean') state.pedestriansEnabled = d.pedestriansEnabled;
         if (typeof d.showFps === 'boolean') state.showFps = d.showFps;
         if (typeof d.mirrorsEnabled === 'boolean') state.mirrorsEnabled = d.mirrorsEnabled;
         if (typeof d.desktopControlsVisible === 'boolean') state.desktopControlsVisible = d.desktopControlsVisible;
@@ -372,26 +384,35 @@ function applyTextureAnisotropy(targetAniso) {
 
 function applyGraphicsQuality() {
     if (!renderer || !camera) return;
-    const q = state.graphicsQuality || (isMobileTouchDevice() ? 'medium' : 'high');
+    const mob = (typeof IS_MOBILE_DEVICE !== 'undefined' && IS_MOBILE_DEVICE) || isMobileTouchDevice();
+    const q = state.graphicsQuality || (mob ? 'medium' : 'high');
     const dpr = window.devicePixelRatio || 1;
-    let targetDpr = 1.5, shadowOn = true, shadowSize = 2048, shadowFrustum = 55, aniso = 8;
-    let bloomOn = true, bloomStr = 0.16, farDist = 620;
+
+    let targetDpr = 1.5, shadowOn = true, shadowSize = 2048, shadowFrustum = 55;
+    let detailShadows = true, foliageShadows = false, aniso = 8, farDist = 620;
+
     if (q === 'low') {
-        targetDpr = Math.min(dpr, 1.25); shadowOn = false; shadowSize = 512; shadowFrustum = 30; aniso = 1;
-        bloomOn = false; bloomStr = 0; farDist = 340;
+        targetDpr = mob ? Math.min(dpr, 0.95) : Math.min(dpr, 0.72); // 1080p PC'de %48 daha az piksel
+        shadowOn = false; shadowSize = 512; shadowFrustum = 30;
+        detailShadows = false; foliageShadows = false; aniso = 1; farDist = 360;
     } else if (q === 'medium') {
-        targetDpr = Math.min(dpr, 1.5); shadowOn = true; shadowSize = 1024; shadowFrustum = 38; aniso = 4;
-        bloomOn = true; bloomStr = 0.12; farDist = 460;
+        targetDpr = Math.min(dpr, 1.35);
+        shadowOn = true; shadowSize = 1024; shadowFrustum = 40;
+        detailShadows = false; foliageShadows = false; aniso = 4; farDist = 480;
     } else if (q === 'high') {
-        targetDpr = Math.min(dpr, 2.0); shadowOn = true; shadowSize = 2048; shadowFrustum = 55; aniso = 8;
-        bloomOn = true; bloomStr = 0.16; farDist = 620;
-    } else { // ultra
-        targetDpr = Math.min(dpr, 2.0); shadowOn = true; shadowSize = 4096; shadowFrustum = 65; aniso = 8;
-        bloomOn = true; bloomStr = 0.22; farDist = 800;
+        targetDpr = Math.min(dpr, mob ? 1.6 : 2.0);
+        shadowOn = true; shadowSize = 2048; shadowFrustum = 48;
+        detailShadows = true; foliageShadows = false; aniso = 8; farDist = 620;
+    } else { // ultra: tam kalite (mobilde 2048 gölge ile 42°C ısınma önlenir, PC'de 4096)
+        targetDpr = Math.min(dpr, 2.0);
+        shadowOn = true; shadowSize = mob ? 2048 : 4096; shadowFrustum = mob ? 56 : 65;
+        detailShadows = true; foliageShadows = true; aniso = 8; farDist = 760;
     }
+
     renderer.setPixelRatio(targetDpr);
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = shadowOn;
+
     if (sunLight) {
         sunLight.castShadow = shadowOn;
         sunLight.shadow.camera.left = -shadowFrustum;
@@ -405,12 +426,35 @@ function applyGraphicsQuality() {
             if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
         }
     }
-    applyTextureAnisotropy(aniso);
-    if (bloomPass) {
-        bloomPass.enabled = bloomOn;
-        if (bloomOn) bloomPass.strength = bloomStr;
+
+    if (typeof detailShadowMeshes !== 'undefined' && Array.isArray(detailShadowMeshes)) {
+        for (let i = 0; i < detailShadowMeshes.length; i++) {
+            if (detailShadowMeshes[i]) detailShadowMeshes[i].castShadow = detailShadows;
+        }
     }
-    if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+    if (typeof foliageShadowMeshes !== 'undefined' && Array.isArray(foliageShadowMeshes)) {
+        for (let i = 0; i < foliageShadowMeshes.length; i++) {
+            if (foliageShadowMeshes[i]) foliageShadowMeshes[i].castShadow = foliageShadows;
+        }
+    }
+
+    if (typeof SnowField !== 'undefined' && typeof SnowField.setQuality === 'function') {
+        SnowField.setQuality(q);
+    }
+    if (typeof setWeatherParticleQuality === 'function') {
+        setWeatherParticleQuality(q);
+    }
+
+    applyTextureAnisotropy(aniso);
+    if (scene) {
+        scene.environment = (q === 'low') ? null : (typeof currentEnvRT !== 'undefined' && currentEnvRT ? currentEnvRT.texture : null);
+    }
+    if (typeof syncLightingBrightness === 'function') syncLightingBrightness();
+    if (bloomPass) bloomPass.enabled = !!state.bloomEnabled;
+    if (composer) {
+        if (typeof composer.setPixelRatio === 'function') composer.setPixelRatio(targetDpr);
+        composer.setSize(window.innerWidth, window.innerHeight);
+    }
     camera.far = farDist;
     camera.updateProjectionMatrix();
 }
@@ -418,6 +462,8 @@ function applyGraphicsQuality() {
 function applySettings() {
     vehicle.maxFwdSpeed = (state.maxSpeedKmh || 44) / 3.6;
     if (typeof audio.setMasterVolume === 'function') audio.setMasterVolume(state.masterVolume);
+    if (typeof setTrafficEnabled === 'function') setTrafficEnabled(state.trafficEnabled);
+    if (typeof setPedestriansEnabled === 'function') setPedestriansEnabled(state.pedestriansEnabled);
     applyGraphicsQuality();
     applyMirrorState();
     applyControlPanelMode();
@@ -466,18 +512,44 @@ function syncSettingsUI() {
             ? 'py-1.5 rounded-lg bg-emerald-600/30 border border-emerald-400/70 text-emerald-200 font-bold'
             : 'py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
     });
+    const fpsLimVal = document.getElementById('set-fps-limit-val');
+    if (fpsLimVal) fpsLimVal.textContent = (state.fpsLimit === 60 ? '60 FPS' : (state.fpsLimit + ' FPS'));
+    [30, 40, 45, 60].forEach(cap => {
+        const b = document.getElementById('set-fpslim-' + cap);
+        if (!b) return;
+        const active = (state.fpsLimit || 60) === cap;
+        b.className = active
+            ? 'py-1.5 rounded-lg bg-emerald-600/30 border border-emerald-400/70 text-emerald-200 font-bold'
+            : 'py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
+    });
+
+    const blB = document.getElementById('set-bloom-btn');
+    if (blB) {
+        blB.textContent = state.bloomEnabled ? '✨ Bloom: Açık' : '✨ Bloom: Kapalı';
+        blB.className = state.bloomEnabled
+            ? 'py-2 rounded-xl bg-amber-500/25 border border-amber-400/60 text-amber-200 font-semibold'
+            : 'py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
+    }
+
     const fpsB = document.getElementById('set-fps-btn');
     if (fpsB) {
-        fpsB.textContent = state.showFps ? '📊 FPS Sayacı: Açık' : '📊 FPS Sayacı: Kapalı';
+        fpsB.textContent = state.showFps ? '📊 FPS: Açık' : '📊 FPS: Kapalı';
         fpsB.className = state.showFps
-            ? 'w-full py-2 rounded-xl bg-sky-600/25 border border-sky-400/60 text-sky-200 font-semibold'
-            : 'w-full py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
+            ? 'py-2 rounded-xl bg-sky-600/25 border border-sky-400/60 text-sky-200 font-semibold'
+            : 'py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
     }
 
     const trB = document.getElementById('set-traffic-btn');
     if (trB) {
         trB.textContent = state.trafficEnabled ? '🚗 Trafik: Açık' : '🚗 Trafik: Kapalı';
         trB.className = state.trafficEnabled
+            ? 'py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold'
+            : 'py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
+    }
+    const pedB = document.getElementById('set-peds-btn');
+    if (pedB) {
+        pedB.textContent = state.pedestriansEnabled ? '🚶 Yayalar: Açık' : '🚶 Yayalar: Kapalı';
+        pedB.className = state.pedestriansEnabled
             ? 'py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold'
             : 'py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
     }
@@ -679,10 +751,29 @@ function bindControls() {
     bindClick('set-weather-btn', () => { if (typeof cycleWeather === 'function') cycleWeather(); syncSettingsUI(); });
     bindClick('set-goto-depot', () => { if (typeof teleportToDepot === 'function') teleportToDepot(); toggleSettingsModal(false); });
     ['low', 'medium', 'high', 'ultra'].forEach(lv => {
-        bindClick('set-gfx-' + lv, () => { state.graphicsQuality = lv; applySettings(); saveSettings(); });
+        bindClick('set-gfx-' + lv, () => {
+            state.graphicsQuality = lv;
+            state.bloomEnabled = (lv === 'ultra') || (!isMobileTouchDevice() && lv === 'high');
+            applySettings();
+            saveSettings();
+        });
+    });
+    [30, 40, 45, 60].forEach(cap => {
+        bindClick('set-fpslim-' + cap, () => {
+            state.fpsLimit = cap;
+            if (typeof _nextRenderTime !== 'undefined') _nextRenderTime = 0;
+            syncSettingsUI();
+            saveSettings();
+        });
+    });
+    bindClick('set-bloom-btn', () => {
+        state.bloomEnabled = !state.bloomEnabled;
+        applySettings();
+        saveSettings();
     });
     bindClick('set-fps-btn', () => { state.showFps = !state.showFps; applySettings(); saveSettings(); });
-    bindClick('set-traffic-btn', () => { if (typeof toggleTraffic === 'function') toggleTraffic(); syncSettingsUI(); });
+    bindClick('set-traffic-btn', () => { if (typeof toggleTraffic === 'function') toggleTraffic(); saveSettings(); syncSettingsUI(); });
+    bindClick('set-peds-btn', () => { if (typeof togglePedestrians === 'function') togglePedestrians(); saveSettings(); syncSettingsUI(); });
     ['drive', 'graphics', 'controls'].forEach(k => {
         bindClick('stab-' + k, () => selectSettingsTab(k));
     });
@@ -693,6 +784,7 @@ function bindControls() {
     loadSettings();
     applySettings();
     bindFreeCameraControls();
+    if (typeof bindCockpitLook === 'function') bindCockpitLook();
     bindClick('btn-sound', e => {
         audio.unlock();
         audio.setMuted(!audio.muted);

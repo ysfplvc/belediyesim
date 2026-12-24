@@ -3,6 +3,10 @@
  * 3. GLOBAL STATE, COLLIDERS & 4x CITY / LANDFILL CONSTANTS
  * ============================================================
  */
+const IS_MOBILE_DEVICE = (
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+    (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+);
 let scene, camera, renderer, sunLight;
 let composer = null, bloomPass = null, pmremGenerator = null, currentEnvRT = null;
 let clouds = [];
@@ -56,6 +60,10 @@ let mountainMeshRef = null;
 let parkGrassMats = [];
 const snowMaterialsRegistry = [];
 let snowContactLiftRefs = [];
+let detailShadowMeshes = [];
+let foliageShadowMeshes = [];
+const lampLightDefs = [];
+const lampLightPool = [];
 let suspWheelNodes = [];
 let snowBanksData = null;
 let truckSnowMeshes = [];
@@ -733,6 +741,7 @@ const state = {
     fuel: 100,         // 0..100 %
     isRefueling: false,
     trafficEnabled: true,
+    pedestriansEnabled: true,
     touchControlsVisible: false, // Hidden by default on PC!
     shiftDone: false,
     shiftStarted: false,
@@ -751,7 +760,9 @@ const state = {
     baseFov: 62,
     cameraHeightOffset: 0.18, // Airy ETS 2 high seat default (-0.20..+0.45)
     curbBumpEnabled: true,
-    graphicsQuality: 'high',  // 'low' | 'medium' | 'high' | 'ultra'
+    graphicsQuality: IS_MOBILE_DEVICE ? 'medium' : 'high',  // 'low' | 'medium' | 'high' | 'ultra'
+    fpsLimit: IS_MOBILE_DEVICE ? 40 : 60,                   // 30 | 40 | 45 | 60
+    bloomEnabled: !IS_MOBILE_DEVICE,
     showFps: false,
     mirrorsEnabled: false,    // Mirrors OFF by default for max FPS (toggleable in Settings -> Görüntü)
     desktopControlsVisible: false
