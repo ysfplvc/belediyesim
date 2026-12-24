@@ -11,8 +11,23 @@ function updatePackedTrashVisual() {
         packedTrashMesh.visible = true;
         const ratio = Math.min(1, state.cargoCount / state.totalBins);
         packedTrashMesh.scale.set(1, 0.22 + ratio * 0.78, 1);
-        packedTrashMesh.position.set(0, 1.15 + ratio * 0.72, -0.35);
+        // Yiginin alti her doluluk oraninda kasa tabanina (y=1.16) oturur, disari tasmaz
+        packedTrashMesh.position.set(0, 1.16 + 0.86 * packedTrashMesh.scale.y, -0.35);
     }
+}
+
+// Pres dongusu (p: 0..1): bicak disa acilir -> kizak tabana iner -> bicak copu iceri supurur -> yerine doner.
+// Degerler hazne tabaninin en az ~10 cm ustunde kalacak sekilde olculdu.
+const PRESS_LIFT = [[0, 1], [0.16, 1], [0.46, 0], [0.70, 0], [0.86, 0.22], [1, 0]];
+const PRESS_BLADE = [[0, -0.88], [0.26, -0.20], [0.46, 0.12], [0.70, -0.78], [0.86, -0.78], [1, 0]];
+function pressKey(keys, p) {
+    for (let i = 1; i < keys.length; i++) {
+        if (p <= keys[i][0]) {
+            const u = (p - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]);
+            return keys[i - 1][1] + (keys[i][1] - keys[i - 1][1]) * u * u * (3 - 2 * u);
+        }
+    }
+    return keys[keys.length - 1][1];
 }
 
 function spawnHopperTrash() {
@@ -246,17 +261,19 @@ function runCollectionSequence(bin) {
 
             const slideBase = state.usingBlenderGarbage && blenderGarbage.slideBasePos ? blenderGarbage.slideBasePos : new THREE.Vector3(0, -0.68, -0.75);
             // Sweep down from open position to crush the poured trash inside the hopper, then reset!
-            const crushPhase = Math.sin(p * Math.PI);
-            if (p > 0.24 && !crunchPlayed) {
+            const pressLift = pressKey(PRESS_LIFT, p);
+            if (p > 0.40 && !crunchPlayed) {
                 crunchPlayed = true;
                 audio.playCrunch();
             }
             if (compactorSlidePlate) {
-                compactorSlidePlate.position.y = slideBase.y + (1 - p) * 0.56 - crushPhase * 0.48;
-                compactorSlidePlate.position.z = slideBase.z + (1 - p) * 0.21 - crushPhase * 0.14;
+                compactorSlidePlate.position.y = slideBase.y + pressLift * 0.56;
+                compactorSlidePlate.position.z = slideBase.z + pressLift * 0.21;
             }
-            if (compactorSweepBlade) compactorSweepBlade.rotation.x = -(1 - p) * 0.88 + crushPhase * 0.72;
-            if (p > 0.62) clearHopperTrash();
+            if (compactorSweepBlade) compactorSweepBlade.rotation.x = pressKey(PRESS_BLADE, p);
+            // Bicak supururken copler kasaya dogru itilir, bicak kapaninca kaybolur
+            if (p > 0.46) activeTrashItems.forEach(it => { it.mesh.position.z = Math.min(-0.12, it.mesh.position.z + dt * 2.2); });
+            if (p > 0.70) clearHopperTrash();
 
             setWorkerWatchPose(workers[0], phaseT, false);
             setWorkerOperateControlPose(workers[1], phaseT);
@@ -530,6 +547,7 @@ function runDumpSequence() {
         } else if (t < 6.2) {
             if (!closeHydPlayed) {
                 closeHydPlayed = true;
+                if (packedTrashMesh) packedTrashMesh.visible = false; // kasa bosaldi: kapak bos kasanin ustune kapanir
                 audio.playHydraulic(1.5, 140, 92);
             }
             statusEl.textContent = 'İtici plaka geri çekiliyor, arka kapak kapanıyor...';

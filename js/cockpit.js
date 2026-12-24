@@ -11,7 +11,7 @@
 const cockpitGLB = { loaded: false, u: null, decalMat: null, domeMat: null, ptoMat: null, tachoTick: -1 };
 
 // Model olculeri (build_cockpit.py ile ayni)
-const COCKPIT_WS = { x: 1.00, y0: 1.70, y1: 2.64, slope: 0.136 };
+const COCKPIT_WS = { x: 1.07, y0: 1.70, y1: 2.64, slope: 0.136 };
 const COCKPIT_LIGHT_RANGE = 3.0;
 
 // Malzemeler: c=renk, g=parlaklik, s=yansima yumusakligi, m=metal, d=doku kanali (gren, orgu, kapitone), k=doku sikligi, a=doku gucu
@@ -75,7 +75,7 @@ const _COCKPIT_FRAG = `
         if (abs(d.x) > 0.001) {
             float t = (sign(d.x) * 1.10 - p.x) / d.x;
             vec3 h = p + d * t;
-            w = max(w, step(0.0, t) * band(h.z, 2.06, 3.20, s) * band(h.y, 1.735, 2.56, s));
+            w = max(w, step(0.0, t) * band(h.z, 2.06, 3.30, s) * band(h.y, 1.735, 2.56, s));
         }
         return w;
     }
@@ -303,8 +303,8 @@ function _installBlenderCockpit(root, light, detail) {
     // Silecekler: model konumu tasiyici gruba, donme (rotation.z) silecegin kendisine
     const wsH = COCKPIT_WS.y1 - COCKPIT_WS.y0;
     cockpitWipers = [
-        { n: 'Wiper_R', x: -0.80, r0: 0.15, r1: 0.82, sw: 1.42 },
-        { n: 'Wiper_L', x: 0.13, r0: 0.17, r1: 0.84, sw: 1.62 }
+        { n: 'Wiper_R', x: -0.86, r0: 0.17, r1: 0.87, sw: 1.42 },
+        { n: 'Wiper_L', x: 0.14, r0: 0.19, r1: 0.89, sw: 1.60 }
     ].map((cfg, idx) => {
         const w = root.getObjectByName(cfg.n);
         const carrier = new THREE.Group();

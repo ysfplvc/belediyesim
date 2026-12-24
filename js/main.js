@@ -150,7 +150,7 @@ function bootGame() {
                 location.reload();
             }
         });
-        navigator.serviceWorker.register('./sw.js?v=1.9.0').then(reg => {
+        navigator.serviceWorker.register('./sw.js?v=1.9.1').then(reg => {
             if (reg.update) reg.update().catch(() => {});
         }).catch(() => {});
     }

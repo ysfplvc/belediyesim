@@ -332,6 +332,20 @@ function _measureVehicleKinematics(wheelsGrp, spFL, spFR, wFL, wFR, wRL, wRR) {
     };
 }
 
+// Arka kapak pistonlari: govde kasaya, krom mil kapaga bagli; kapak acildikca birbirlerine bakarlar
+function updateBlenderTailgateHydraulics() {
+    const list = blenderGarbage.tailgateRams;
+    if (!list || !tailgateHinge) return;
+    const a = tailgateHinge.rotation.x, c = Math.cos(a), s = Math.sin(a), h = tailgateHinge.position;
+    list.forEach(({ barrel, rod }) => {
+        const ry = rod.position.y, rz = rod.position.z, by = barrel.position.y, bz = barrel.position.z;
+        const rest = Math.atan2(h.z + rz - bz, h.y + ry - by);
+        const now = Math.atan2(h.z + ry * s + rz * c - bz, h.y + ry * c - rz * s - by);
+        barrel.rotation.x = now - rest;
+        rod.rotation.x = now - rest - a;
+    });
+}
+
 function loadBlenderVehicles() {
     if (typeof loadBlenderCockpit === 'function') loadBlenderCockpit();
     if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader === 'undefined') {
@@ -429,6 +443,10 @@ function loadBlenderVehicles() {
                 blenderGarbage.slideBasePos.copy(glbSlidePlate.position);
             }
             if (glbSweepBlade) compactorSweepBlade = glbSweepBlade;
+            blenderGarbage.tailgateRams = ['L', 'R'].map(k => ({
+                barrel: glbTruckRoot.getObjectByName('Hydraulic_Barrel_' + k),
+                rod: glbTruckRoot.getObjectByName('Hydraulic_Tailgate_' + k)
+            })).filter(r => r.barrel && r.rod);
             if (glbControlBox) controlBoxR = glbControlBox;
             if (glbBeacon) beaconLight = glbBeacon;
 

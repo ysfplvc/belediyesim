@@ -16,7 +16,7 @@ import os
 from mathutils import Vector, Matrix, Euler
 
 # Output directory (workspace root)
-OUTPUT_DIR = r"c:\Users\plvc\Desktop\Claude Games\kamyonsim-anti"
+OUTPUT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSET_DIR = os.path.join(OUTPUT_DIR, "assets")
 os.makedirs(ASSET_DIR, exist_ok=True)
 
@@ -411,7 +411,16 @@ def setup_materials():
                                       emission_hex="#D91E18", emission_strength=1.8)
     mats["light_white"] = _make_pbr_mat("Mat_Light_White", "#FFF4D6", metallic=0.05, roughness=0.15,
                                         emission_hex="#FFF4D6", emission_strength=1.6)
-    mats["decal_blank"] = _make_pbr_mat("Mat_Decal_Blank", "#DCE6DD", metallic=0.02, roughness=0.40, coat=0.15)
+    mats["decal_blank"] = _make_pbr_mat("Mat_Decal_Blank", "#DCE6DD", metallic=0.02, roughness=0.40, coat=0.0)
+    # Recycling logo on the side panels (assets/decal_recycle.png)
+    decal_png = os.path.join(ASSET_DIR, "decal_recycle.png")
+    if os.path.exists(decal_png):
+        nt = mats["decal_blank"].node_tree
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(decal_png)
+        tex.image.name = "decal_recycle"
+        bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
     mats["interior"] = _make_pbr_mat("Mat_Interior_Dark", "#1E2228", metallic=0.05, roughness=0.78)
     mats["btn_green"] = _make_pbr_mat("Mat_Btn_Green", "#22C55E", metallic=0.05, roughness=0.35)
     mats["btn_red"] = _make_pbr_mat("Mat_Btn_Red", "#EF4444", metallic=0.05, roughness=0.35)
@@ -670,21 +679,24 @@ def build_cab(mats, col):
 
     bm_add_extruded_profile_x(bm, cab_yz, -1.16, 1.16, mat_idx=0, bevel=0.045, bevel_segs=2)
 
-    # Dark inner wheel well housing & flush black rubber arch trim (both sides)
+    # One-piece dark wheel-well liner across the full cab width + inner closing walls + dark underfloor
+    liner_pts = []
+    for i in range(13):
+        a = math.radians(8.0 + 164.0 * (i / 12.0))
+        liner_pts.append((wy + math.cos(a) * 0.615, wz + math.sin(a) * 0.615))
+    for i in range(12, -1, -1):
+        a = math.radians(8.0 + 164.0 * (i / 12.0))
+        liner_pts.append((wy + math.cos(a) * 0.565, wz + math.sin(a) * 0.565))
+    bm_add_extruded_profile_x(bm, liner_pts, -1.15, 1.15, mat_idx=1, bevel=0.004)
+    wall_pts = [(wy + math.cos(math.radians(8.0 + 164.0 * (i / 12.0))) * 0.585,
+                 wz + math.sin(math.radians(8.0 + 164.0 * (i / 12.0))) * 0.585) for i in range(13)]
     for sx in (-1, 1):
-        # Inner dark wheel-well liner tucked cleanly behind the tire (no floating gap)
-        in_x0 = sx * 0.72 if sx > 0 else sx * 1.15
-        in_x1 = sx * 1.15 if sx > 0 else sx * 0.72
-        liner_pts = []
-        r_li, r_lo = 0.565, 0.615
-        for i in range(13):
-            a = math.radians(8.0 + 164.0 * (i / 12.0))
-            liner_pts.append((wy + math.cos(a) * r_lo, wz + math.sin(a) * r_lo))
-        for i in range(12, -1, -1):
-            a = math.radians(8.0 + 164.0 * (i / 12.0))
-            liner_pts.append((wy + math.cos(a) * r_li, wz + math.sin(a) * r_li))
-        bm_add_extruded_profile_x(bm, liner_pts, in_x0, in_x1, mat_idx=1, bevel=0.004)
+        bm_add_extruded_profile_x(bm, wall_pts, sx * 0.555 - 0.01, sx * 0.555 + 0.01, mat_idx=1)
+    bm_add_box_clean(bm, (0.0, -3.13, 0.612), (2.24, 0.58, 0.02), mat_idx=1)
+    bm_add_box_clean(bm, (0.0, -1.585, 0.612), (2.24, 0.19, 0.02), mat_idx=1)
 
+    # Flush black rubber arch trim (both sides)
+    for sx in (-1, 1):
         # Outer black rubber fender flare lip hugging the exact cutout
         x0 = sx * 1.14 if sx > 0 else sx * 1.205
         x1 = sx * 1.205 if sx > 0 else sx * 1.14
@@ -864,11 +876,6 @@ def build_compactor_body(mats, col):
         bm_add_box_clean(bm, (sx * 0.92, 2.15, 3.05), (0.14, 0.22, 0.14), mat_idx=1, bevel=0.01)
         bm_add_cyl(bm, (sx * 0.92, 2.15, 3.04), 0.036, 0.20, segments=12, axis='X', mat_idx=3)
 
-    # Angled spare tire carrier on front-top of compactor body behind cab
-    bm_add_box_clean(bm, (0.0, -0.96, 3.12), (1.06, 0.86, 0.06), mat_idx=3, bevel=0.008)
-    bm_add_cyl(bm, (0.0, -0.96, 3.27), 0.44, 0.24, segments=22, axis='Z', mat_idx=4, bevel=0.035)
-    bm_add_cyl(bm, (0.0, -0.96, 3.27), 0.24, 0.25, segments=16, axis='Z', mat_idx=5, bevel=0.01)
-
     compactor = create_mesh_object("Compactor_Body", bm, mlist, origin=(0.0, 0.0, 0.0), smooth_angle=35.0, col=col)
 
     # --- Clean 0-1 UV Decal Panels (`Decal_Panel_L`, `Decal_Panel_R`) ---
@@ -935,7 +942,7 @@ def build_tailgate_and_lifter(mats, col):
     # --- A. Tailgate_Body (Thick-walled sloped trapezoidal green tailgate + deep hopper) ---
     bm = bmesh.new()
     # Slots: 0=green, 1=green_dark, 2=chassis (hoses/interior wear plate)
-    mlist = [mats["green"], mats["green_dark"], mats["chassis"]]
+    mlist = [mats["green"], mats["green_dark"], mats["chassis"], mats["interior"]]
 
     # Left & Right thick trapezoidal side walls (X = +-1.10..+-1.21)
     # Profile in (Y, Z): mates cleanly at Y = 2.15, slopes down toward rear hopper lip at Y = 3.46
@@ -995,6 +1002,12 @@ def build_tailgate_and_lifter(mats, col):
     ]
     bm_add_extruded_profile_x(bm, hopper_yz, -1.10, 1.10, mat_idx=1, bevel=0.01)
 
+    # Closed dark throat panel: hopper no longer looks straight into the empty body
+    bm_add_box_clean(bm, (0.0, 2.185, 2.015), (2.20, 0.03, 1.93), mat_idx=3)
+    # Fixed barrels of the packer slide cylinders (rods travel with the slide plate, never through the roof)
+    for sx in (-1, 1):
+        bm_add_tube_between(bm, (sx * 0.90, 2.350, 2.96), (sx * 0.90, 2.558, 2.42), 0.045, segments=12, mat_idx=2)
+
     # Dark wear plate lining inside the hopper bottom
     bm_add_box_clean(bm, (0.0, 2.86, 1.035), (2.14, 0.78, 0.03), mat_idx=2)
 
@@ -1013,21 +1026,26 @@ def build_tailgate_and_lifter(mats, col):
     for side, sx in (("L", 1), ("R", -1)):
         hbm = bmesh.new()
         hmlist = [mats["green_dark"], mats["chrome"], mats["chassis"]]
-        # Lower mount on compactor side, upper mount on tailgate side
-        p_bot = Vector((sx * 1.17, 1.88, 1.92))
-        p_top = Vector((sx * 1.17, 2.58, 2.74))
-        p_mid = p_bot.lerp(p_top, 0.58)
-        # Outer cylinder barrel (lower 58%)
-        bm_add_tube_between(hbm, p_bot, p_mid, 0.056, segments=14, mat_idx=0)
-        # Gland cap
-        bm_add_tube_between(hbm, p_mid - (p_top - p_bot).normalized() * 0.04, p_mid + (p_top - p_bot).normalized() * 0.04, 0.064, segments=14, mat_idx=2)
-        # Bright chrome piston rod (upper 42%)
-        bm_add_tube_between(hbm, p_mid, p_top, 0.032, segments=14, mat_idx=1)
-        # Clevis pins
-        bm_add_cyl(hbm, p_bot, 0.042, 0.08, segments=12, axis='X', mat_idx=2)
-        bm_add_cyl(hbm, p_top, 0.042, 0.08, segments=12, axis='X', mat_idx=2)
+        # Outside the side walls: barrel pinned to the body, chrome rod pinned to the tailgate.
+        # (js/blender-vehicles.js aims both parts at each other while the tailgate opens)
+        p_bot = Vector((sx * 1.300, 1.95, 1.90))
+        p_top = Vector((sx * 1.300, 2.58, 2.74))
+        axis = (p_top - p_bot).normalized()
+        # Rod (chrome, 1.00 m, slides inside the barrel) + clevis on tailgate
+        bm_add_tube_between(hbm, p_top - axis * 1.00, p_top, 0.026, segments=12, mat_idx=1)
+        bm_add_cyl(hbm, p_top, 0.046, 0.075, segments=12, axis='X', mat_idx=2)
+        bm_add_cyl(hbm, (sx * 1.245, p_top.y, p_top.z), 0.030, 0.10, segments=10, axis='X', mat_idx=2)
         parts[f"Hydraulic_Tailgate_{side}"] = create_mesh_object(
             f"Hydraulic_Tailgate_{side}", hbm, hmlist, origin=tuple(p_top), smooth_angle=35.0, col=col
+        )
+        # Barrel + gland cap + body pin
+        bbm2 = bmesh.new()
+        bm_add_tube_between(bbm2, p_bot, p_bot + axis * 0.60, 0.043, segments=14, mat_idx=0)
+        bm_add_tube_between(bbm2, p_bot + axis * 0.56, p_bot + axis * 0.61, 0.049, segments=14, mat_idx=2)
+        bm_add_cyl(bbm2, p_bot, 0.050, 0.08, segments=12, axis='X', mat_idx=2)
+        bm_add_cyl(bbm2, (sx * 1.245, p_bot.y, p_bot.z), 0.030, 0.10, segments=10, axis='X', mat_idx=2)
+        parts[f"Hydraulic_Barrel_{side}"] = create_mesh_object(
+            f"Hydraulic_Barrel_{side}", bbm2, hmlist, origin=tuple(p_bot), smooth_angle=35.0, col=col
         )
 
     # --- C. Compactor Slide Plate (`Compactor_SlidePlate`) & Sweep Blade (`Compactor_SweepBlade`) ---
@@ -1035,19 +1053,16 @@ def build_tailgate_and_lifter(mats, col):
     SLIDE_ORIGIN = Vector((0.0, 2.78, 2.18))
     sbm = bmesh.new()
     smlist = [mats["green"], mats["green_dark"], mats["chrome"], mats["chassis"]]
-    # Sloped track angle matching tailgate upper backplate (~21 deg)
-    slide_ang = math.radians(-21.0)
-    bm_add_box_clean(sbm, (0.0, 2.78, 2.18), (2.06, 0.14, 0.86), mat_idx=0, rot_euler=(slide_ang, 0, 0), bevel=0.012)
+    # Sloped track parallel to the tailgate backplate (top leans toward the cab)
+    slide_ang = math.radians(21.0)
+    bm_add_box_clean(sbm, (0.0, 2.822, 2.07), (2.15, 0.12, 0.64), mat_idx=0, rot_euler=(slide_ang, 0, 0), bevel=0.012)
     # Reinforcement ribs on slide plate
-    for rx in (-0.75, 0.0, 0.75):
-        bm_add_box_clean(sbm, (rx, 2.73, 2.16), (0.08, 0.10, 0.80), mat_idx=1, rot_euler=(slide_ang, 0, 0), bevel=0.006)
-    # Twin internal hydraulic slide cylinders + chrome rods
+    for rx in (-0.70, 0.0, 0.70):
+        bm_add_box_clean(sbm, (rx, 2.738, 2.038), (0.08, 0.08, 0.58), mat_idx=1, rot_euler=(slide_ang, 0, 0), bevel=0.006)
+    # Chrome rods of the slide cylinders (barrels are fixed on Tailgate_Body)
     for sx in (-1, 1):
-        p1 = (sx * 0.88, 2.60, 2.84)
-        p2 = (sx * 0.88, 2.86, 2.14)
-        pm = Vector(p1).lerp(Vector(p2), 0.55)
-        bm_add_tube_between(sbm, p1, pm, 0.045, segments=12, mat_idx=3)
-        bm_add_tube_between(sbm, pm, p2, 0.028, segments=12, mat_idx=2)
+        bm_add_tube_between(sbm, (sx * 0.90, 2.681, 2.10), (sx * 0.90, 2.535, 2.48), 0.026, segments=12, mat_idx=2)
+        bm_add_box_clean(sbm, (sx * 0.90, 2.735, 2.10), (0.07, 0.15, 0.07), mat_idx=3, rot_euler=(slide_ang, 0, 0), bevel=0.006)
     parts["Compactor_SlidePlate"] = create_mesh_object(
         "Compactor_SlidePlate", sbm, smlist, origin=tuple(SLIDE_ORIGIN), smooth_angle=35.0, col=col
     )
@@ -1057,7 +1072,7 @@ def build_tailgate_and_lifter(mats, col):
     wbm = bmesh.new()
     wmlist = [mats["green_dark"], mats["chassis"], mats["chrome"]]
     # Pivot hinge shaft
-    bm_add_cyl(wbm, SWEEP_ORIGIN, 0.045, 2.04, segments=12, axis='X', mat_idx=1)
+    bm_add_cyl(wbm, SWEEP_ORIGIN, 0.045, 2.15, segments=12, axis='X', mat_idx=1)
     # Curved/angled steel scoop blade extending down into hopper
     blade_yz = [
         (2.90, 1.76),
@@ -1067,7 +1082,7 @@ def build_tailgate_and_lifter(mats, col):
         (2.86, 1.26),
         (3.02, 1.31),
     ]
-    bm_add_extruded_profile_x(wbm, blade_yz, -1.01, 1.01, mat_idx=0, bevel=0.008)
+    bm_add_extruded_profile_x(wbm, blade_yz, -1.075, 1.075, mat_idx=0, bevel=0.008)
     # Blade actuation linkage arms
     for sx in (-1, 1):
         bm_add_tube_between(wbm, (sx * 0.62, 2.86, 1.76), (sx * 0.62, 3.02, 1.38), 0.026, segments=10, mat_idx=2)
@@ -1226,7 +1241,7 @@ def build_tailgate_and_lifter(mats, col):
         tbm = bmesh.new()
         tmlist = [mats["chassis"], mats["light_red"], mats["light_amber"], mats["light_white"]]
         # Tilted to follow upper rear tailgate slope
-        tilt = math.radians(-21.0)
+        tilt = math.radians(21.0)
         # Main vertical housing
         bm_add_box_clean(tbm, (sx * 1.02, 2.86, 2.84), (0.14, 0.08, 0.36), mat_idx=0, rot_euler=(tilt, 0, 0), bevel=0.008)
         # Three stacked lenses: Red Stop/Tail (top), Amber Turn (mid), White Reverse (bottom)
@@ -1245,7 +1260,7 @@ def build_tailgate_and_lifter(mats, col):
     rbm = bmesh.new()
     rmlist = [mats["chevron"], mats["plate_blank"], mats["chassis"], mats["light_red"]]
     uv_layer = rbm.loops.layers.uv.new("UVMap")
-    tilt = math.radians(-21.0)
+    tilt = math.radians(21.0)
 
     # Two upper red-yellow chevron warning plates (X = +-0.58)
     for sx in (-1, 1):
@@ -1274,7 +1289,7 @@ def build_tailgate_and_lifter(mats, col):
 
     # Vertical red reflective strips on rear outer corners
     for sx in (-1, 1):
-        bm_add_box_clean(rbm, (sx * 1.15, 3.04, 2.38), (0.055, 0.022, 0.42), mat_idx=3, rot_euler=(tilt, 0, 0), bevel=0.003)
+        bm_add_box_clean(rbm, (sx * 1.15, 3.116, 2.38), (0.055, 0.022, 0.42), mat_idx=3, rot_euler=(tilt, 0, 0), bevel=0.003)
 
     parts["Rear_Warnings"] = create_mesh_object(
         "Rear_Warnings", rbm, rmlist, origin=tuple(rw_origin), smooth_angle=35.0, col=col
@@ -1352,6 +1367,10 @@ def build_hierarchy(chassis, wheels, cab, compactor, decal_panels, trash_vol, ta
         "Rear_Warnings",
     ):
         _parent_keep_world(tail_parts[key], hinge)
+
+    # Cylinder barrels stay pinned to the body, rods travel with the tailgate
+    _parent_keep_world(tail_parts["Hydraulic_Barrel_L"], root)
+    _parent_keep_world(tail_parts["Hydraulic_Barrel_R"], root)
 
     # Sweep blade parented to Compactor_SlidePlate so it travels with the slide carriage!
     _parent_keep_world(tail_parts["Compactor_SweepBlade"], tail_parts["Compactor_SlidePlate"])

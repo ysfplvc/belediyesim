@@ -522,11 +522,6 @@ function buildCompactorBody() {
         g.add(panel);
     });
 
-    // Horizontal Spare Wheel Rack behind Cab Roof
-    const spareTire = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.26, 14), truckMats.rubber);
-    spareTire.position.set(0, 3.24, 1.12);
-    g.add(spareTire);
-
     trashInsideVolume = new THREE.Group();
     trashInsideVolume.name = 'Trash_Inside_Volume';
     g.add(trashInsideVolume);
@@ -569,7 +564,7 @@ function createDynamicHydraulicCylinder(name) {
 }
 
 function updateTailgateHydraulics() {
-    if (state.usingBlenderGarbage) return;
+    if (state.usingBlenderGarbage) { updateBlenderTailgateHydraulics(); return; }
     if (!hydraulicTailgateL || !hydraulicTailgateR || !tailgateHinge) return;
     [
         { cyl: hydraulicTailgateL, side: 1 },

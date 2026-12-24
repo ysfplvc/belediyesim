@@ -34,8 +34,8 @@ EYE = Vector((0.50, 2.30, 2.33))
 FLOOR = 1.14
 REAR = 1.56
 SLOPE = 0.136                               # on cam: her 1 m yukselmede 13.6 cm geriye yatar
-WS = dict(x=1.00, y0=1.70, y1=2.64)         # on cam acikligi
-SW = dict(z0=2.06, z1=3.20, y0=1.735, y1=2.56)  # yan cam acikligi
+WS = dict(x=1.07, y0=1.70, y1=2.64)         # on cam acikligi
+SW = dict(z0=2.06, z1=3.30, y0=1.735, y1=2.56)  # yan cam acikligi
 
 
 def glass_z(y):
@@ -316,7 +316,7 @@ def build_shell():
     def roof(z):
         return [(1.10, 2.555, z), (1.085, 2.68, z), (1.03, 2.775, z), (0.90, 2.825, z), (0.45, 2.845, z),
                 (-0.45, 2.845, z), (-0.90, 2.825, z), (-1.03, 2.775, z), (-1.085, 2.68, z), (-1.10, 2.555, z)]
-    S.loft([roof(REAR), roof(2.2), roof(2.94), roof(3.26)], "CK_Headliner")
+    S.loft([roof(REAR), roof(2.2), roof(2.94), roof(3.40)], "CK_Headliner")
     # Tavan paneli + okuma lambalari
     S.wbox((0, 2.835, 2.22), (0.62, 0.024, 0.66), "CK_Light", 0.010)
     S.wbox((0, 2.822, 2.30), (0.30, 0.022, 0.13), "CK_Dark", 0.008)
@@ -366,13 +366,13 @@ def build_shell():
             dz = -SLOPE * (y - 1.56)
             k = 0.010 * math.sin((y - 1.6) / 1.1 * math.pi)
             secs.append([(sx * a, y, b + dz) for a, b in (
-                (1.015, 3.575), (0.985 + k, 3.545), (0.985 + k, 3.495), (1.030 + k, 3.36), (1.062, 3.27),
-                (1.085, 3.245 + SLOPE * (y - 1.56) * 0.6), (1.125, 3.245 + SLOPE * (y - 1.56) * 0.6), (1.14, 3.575))])
+                (1.085, 3.575), (1.062 + k * 0.4, 3.548), (1.060 + k * 0.4, 3.505), (1.074 + k * 0.4, 3.440), (1.088, 3.400),
+                (1.097, 3.375), (1.125, 3.375), (1.14, 3.575))])
         S.loft(secs, "CK_Light", closed=True)
         # Tutamak
-        S.tube([(sx * 1.045, 1.90, 3.31), (sx * 0.985, 1.93, 3.285), (sx * 0.972, 2.02, 3.27),
-                (sx * 0.968, 2.24, 3.235), (sx * 0.978, 2.33, 3.225), (sx * 1.040, 2.36, 3.245)],
-               0.0135, "CK_Rubber", 8, 3)
+        S.tube([(sx * 1.080, 1.90, 3.375), (sx * 1.045, 1.93, 3.350), (sx * 1.034, 2.02, 3.335),
+                (sx * 1.031, 2.24, 3.305), (sx * 1.040, 2.33, 3.295), (sx * 1.080, 2.36, 3.310)],
+               0.0115, "CK_Rubber", 8, 3)
         # B diregi + arka yan panel
         S.loft([[(sx * 1.10, 1.14, z), (sx * 1.095, 1.735, z), (sx * 1.09, 1.76, z), (sx * 1.09, 2.60, z)]
                 for z in (REAR, SW["z0"] - 0.05, SW["z0"])], ["CK_Dark", "CK_Dark", "CK_Light"])
@@ -386,16 +386,16 @@ def build_shell():
         # Yan cam fitilleri
         z0, z1, y0, y1 = SW["z0"], SW["z1"], SW["y0"], SW["y1"]
         zm = (z0 + z1) / 2
-        S.wbox((sx * 1.10, y1, zm), (0.05, 0.026, z1 - z0 + 0.05), "CK_Rubber", 0.006)
+        S.wbox((sx * 1.10, y1, zm - 0.045), (0.05, 0.026, z1 - z0 - 0.03), "CK_Rubber", 0.006)
         S.wbox((sx * 1.10, (y0 + y1) / 2, z0), (0.05, y1 - y0, 0.030), "CK_Rubber", 0.006)
-        S.wbox((sx * 1.110, (y0 + y1) / 2, z1 + 0.008), (0.036, y1 - y0 + 0.02, 0.036), "CK_Rubber", 0.006, 1, R('X', -3.1))
-        S.wbox((sx * 1.108, y0 + 0.002, zm), (0.030, 0.022, z1 - z0), "CK_Rubber", 0.005)
+        S.wbox((sx * 1.110, (y0 + y1) / 2, 3.375 - SLOPE * ((y0 + y1) / 2 - 1.56) - 0.006), (0.034, y1 - y0 + 0.03, 0.026), "CK_Rubber", 0.006, 1, R('X', -math.degrees(math.atan(SLOPE))))
+        S.wbox((sx * 1.108, y0 + 0.002, zm + 0.025), (0.030, 0.022, z1 - z0 + 0.05), "CK_Rubber", 0.005)
 
     # On cam fitili
     a = -math.degrees(math.atan(SLOPE))
     ym = (WS["y0"] + WS["y1"]) / 2
     for y in (WS["y0"] - 0.012, WS["y1"] + 0.006):
-        S.wbox((0, y, glass_z(y)), (2.06, 0.034, 0.030), "CK_Rubber", 0.006, 1, R('X', a))
+        S.wbox((0, y, glass_z(y)), (2 * WS["x"] + 0.06, 0.034, 0.030), "CK_Rubber", 0.006, 1, R('X', a))
     for sx in (-1, 1):
         S.wbox((sx * (WS["x"] + 0.008), ym, glass_z(ym)), (0.030, 0.99, 0.030), "CK_Rubber", 0.006, 1, R('X', a))
 
@@ -411,13 +411,15 @@ def build_doors():
             "CK_Dark", "CK_Dark", "CK_Dark", "CK_Dark"]
     for sx in (-1, 1):
         secs = []
-        for z, arm, poc in ((2.06, .15, .1), (2.10, .85, .8), (2.16, 1, 1), (2.75, 1, 1), (2.88, .55, 1), (2.98, .12, .8), (3.08, 0, 0), (3.30, 0, 0)):
+        for z, arm, poc in ((2.06, .15, .1), (2.10, .85, .8), (2.16, 1, 1), (2.75, 1, 1), (2.88, .55, 1), (2.98, .12, .8), (3.08, 0, 0), (3.30, 0, 0), (3.42, 0, 0)):
             s = []
             for i, (x, y) in enumerate(base):
                 if 5 <= i <= 7:
                     x = 1.042 + (x - 1.042) * arm
                 if 10 <= i <= 12:
                     x = 1.052 + (x - 1.052) * poc
+                if z > 3.40:                      # pervaz ucu on direge kapanir
+                    x = max(x, 1.092)
                 s.append((sx * x, y, z))
             secs.append(s)
         S.loft(secs, mats)
@@ -742,7 +744,7 @@ def build_mirrors():
             S.tube([(sx * 1.13, y, 3.36), (sx * 1.25, y + 0.01, 3.40), (sx * 1.375, y, 3.36)], 0.013, "CK_Rubber", 6, 2)
 
 
-WIPERS = [("Wiper_R", -0.80, 0.50, 0.66, 0.15, 0.82), ("Wiper_L", 0.13, 0.50, 0.66, 0.17, 0.84)]
+WIPERS = [("Wiper_R", -0.86, 0.52, 0.70, 0.17, 0.87), ("Wiper_L", 0.14, 0.53, 0.70, 0.19, 0.89)]
 
 
 def build_wiper(arm, blade, rmin, rmax):
