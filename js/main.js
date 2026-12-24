@@ -184,6 +184,7 @@ function bootGame() {
             if (composer) composer.setSize(window.innerWidth, window.innerHeight);
         }
         if (bloomPass) bloomPass.resolution.set(window.innerWidth, window.innerHeight);
+        if (typeof applyControlPanelMode === 'function') applyControlPanelMode();
     });
 
     clock = new THREE.Clock();
@@ -191,6 +192,8 @@ function bootGame() {
 }
 
 let _fpsFrames = 0, _fpsAccum = 0;
+let _wiperPhase = 0;
+let _lastWiperHalfCycle = -1;
 let _nextRenderTime = 0;
 let _miniMapAccum = 1.0;
 let _lampPoolAccum = 1.0;
@@ -301,28 +304,47 @@ function animate(now) {
         }
 
         if (state.cameraMode === 3 && typeof cockpitWipers !== 'undefined' && cockpitWipers.length > 0) {
-            if (state.weather === 1) {
-                const sweep = 0.5 - 0.5 * Math.cos(elapsed * 4.4);
+            if (state.wipersOn) {
+                const spd = state.weather === 2 ? 2.6 : 4.4;
+                _wiperPhase += dt * spd;
+                const halfCycle = Math.floor(_wiperPhase / Math.PI);
+                if (halfCycle !== _lastWiperHalfCycle) {
+                    _lastWiperHalfCycle = halfCycle;
+                    if (typeof audio !== 'undefined' && typeof audio.playWiperSweep === 'function') {
+                        audio.playWiperSweep(halfCycle % 2 === 0, state.weather, true, Math.PI / spd);
+                    }
+                }
+                const sweep = 0.5 - 0.5 * Math.cos(_wiperPhase);
                 cockpitWipers.forEach(w => {
                     const base = w.userData.baseZ || 0.04;
-                    const maxSw = w.userData.sweepMax || 1.55;
-                    w.rotation.z = base + sweep * maxSw;
-                });
-            } else if (state.weather === 2) {
-                const sweep = 0.5 - 0.5 * Math.cos(elapsed * 2.2);
-                cockpitWipers.forEach(w => {
-                    const base = w.userData.baseZ || 0.04;
-                    const maxSw = w.userData.sweepMax || 1.48;
+                    const maxSw = w.userData.sweepMax || 1.52;
                     w.rotation.z = base + sweep * maxSw;
                 });
             } else {
+                let allParked = true;
                 cockpitWipers.forEach(w => {
                     const target = w.userData.baseZ || 0.04;
-                    w.rotation.z += (target - w.rotation.z) * Math.min(1, dt * 6);
+                    const diff = target - w.rotation.z;
+                    if (Math.abs(diff) > 0.004) {
+                        w.rotation.z += diff * Math.min(1, dt * 7);
+                        allParked = false;
+                    } else {
+                        w.rotation.z = target;
+                    }
                 });
+                if (allParked) {
+                    _wiperPhase = 0;
+                    _lastWiperHalfCycle = -1;
+                }
             }
             if (typeof windshieldWeatherMesh !== 'undefined' && windshieldWeatherMesh) {
                 windshieldWeatherMesh.visible = (state.weather > 0);
+            }
+            if (typeof sideWindowWeatherMeshes !== 'undefined' && sideWindowWeatherMeshes.length > 0) {
+                const showW = (state.weather > 0);
+                for (let i = 0; i < sideWindowWeatherMeshes.length; i++) {
+                    if (sideWindowWeatherMeshes[i]) sideWindowWeatherMeshes[i].visible = showW;
+                }
             }
             if (state.weather > 0 && typeof updateWindshieldWeather === 'function') {
                 updateWindshieldWeather(dt, state.weather, cockpitWipers);

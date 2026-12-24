@@ -280,8 +280,18 @@ const WEATHER_MODES = [
     { label: 'Yağmurlu', icon: '🌧️', fogMult: 1.48, skyTint: 0x627385, roadRough: 0.36 },
     { label: 'Karlı', icon: '❄️', fogMult: 1.55, skyTint: 0x9fb3c6, roadRough: 0.78 }
 ];
+const TOP_TIME_SVGS = [
+    '<svg class="top-svg text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+    '<svg class="top-svg text-orange-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M4.93 7.93l1.41 1.41M19.07 7.93l-1.41 1.41"/><path d="M7 16a5 5 0 0 1 10 0"/><line x1="2" y1="16" x2="22" y2="16"/><line x1="6" y1="20" x2="18" y2="20"/></svg>',
+    '<svg class="top-svg text-indigo-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+];
+const TOP_WEATHER_SVGS = [
+    '<svg class="top-svg text-amber-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2M4.93 4.93l1.41 1.41M20 12h2M17.66 6.34l1.41-1.41"/><path d="M16 12a4 4 0 0 0-7.4-2.1"/><path d="M7 19h10a4 4 0 0 0 .5-7.97A5 5 0 0 0 7.6 10.5 3.5 3.5 0 0 0 7 19z"/></svg>',
+    '<svg class="top-svg text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15a4 4 0 0 0 .5-7.97A5 5 0 0 0 8.6 6.5 3.5 3.5 0 0 0 8 15h10z"/><line x1="8" y1="18" x2="7" y2="21"/><line x1="12.5" y1="18" x2="11.5" y2="21"/><line x1="17" y1="18" x2="16" y2="21"/></svg>',
+    '<svg class="top-svg text-cyan-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/><line x1="19.07" y1="4.93" x2="4.93" y2="19.07"/></svg>'
+];
 let _rainData = null, _snowData = null;
-let _activeRainCount = 1400, _activeSnowCount = 1200;
+let _activeRainCount = 2600, _activeSnowCount = 2400;
 
 function setWeatherParticleQuality(level) {
     const ratio = level === 'low' ? 0.45 : (level === 'medium' ? 0.65 : (level === 'high' ? 0.85 : 1.0));
@@ -296,37 +306,37 @@ function setWeatherParticleQuality(level) {
 }
 
 function buildWeatherSystems() {
-    // 1. Rain Streaks (tight camera-centered cylinder)
-    const rainCount = 1400;
+    // 1. Denser Rain Streaks (tight 26m camera-centered cylinder -> ~3x richer rain, still 1 DC!)
+    const rainCount = 2600;
     const rPos = new Float32Array(rainCount * 6);
     _rainData = [];
     for (let i = 0; i < rainCount; i++) {
-        const rx = (Math.random() - 0.5) * 34;
-        const ry = Math.random() * 20;
-        const rz = (Math.random() - 0.5) * 34;
-        const spd = 24 + Math.random() * 9;
-        _rainData.push({ rx, ry, rz, spd, len: 0.65 + Math.random() * 0.45 });
+        const rx = (Math.random() - 0.5) * 26;
+        const ry = Math.random() * 18;
+        const rz = (Math.random() - 0.5) * 26;
+        const spd = 25 + Math.random() * 10;
+        _rainData.push({ rx, ry, rz, spd, len: 0.72 + Math.random() * 0.52 });
     }
     const rGeo = new THREE.BufferGeometry();
     rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
     rainSystem = new THREE.LineSegments(
         rGeo,
-        new THREE.LineBasicMaterial({ color: 0xbdd6ee, transparent: true, opacity: 0.38, depthWrite: false })
+        new THREE.LineBasicMaterial({ color: 0xcbe0f4, transparent: true, opacity: 0.44, depthWrite: false })
     );
     rainSystem.frustumCulled = false;
     rainSystem.visible = false;
     scene.add(rainSystem);
 
-    // 2. Fine Crisp Drifting Snowflakes (tight camera-centered volume)
-    const snowCount = 1200;
+    // 2. Richer Drifting Snowflakes (tight 30m camera-centered volume -> ~2.8x denser snowfall, still 1 DC!)
+    const snowCount = 2400;
     const sPos = new Float32Array(snowCount * 3);
     _snowData = [];
     for (let i = 0; i < snowCount; i++) {
         _snowData.push({
-            rx: (Math.random() - 0.5) * 38,
-            ry: Math.random() * 20,
-            rz: (Math.random() - 0.5) * 38,
-            spd: 2.0 + Math.random() * 1.9,
+            rx: (Math.random() - 0.5) * 30,
+            ry: Math.random() * 18,
+            rz: (Math.random() - 0.5) * 30,
+            spd: 2.2 + Math.random() * 2.1,
             phase: Math.random() * Math.PI * 2
         });
     }
@@ -335,8 +345,8 @@ function buildWeatherSystems() {
     snowSystem = new THREE.Points(
         sGeo,
         new THREE.PointsMaterial({
-            color: 0xe6eff8, map: Tex.snowFlake || null, size: 0.17,
-            transparent: true, opacity: 0.88, depthWrite: false, sizeAttenuation: true
+            color: 0xeaf2fa, map: Tex.snowFlake || null, size: 0.16,
+            transparent: true, opacity: 0.90, depthWrite: false, sizeAttenuation: true
         })
     );
     snowSystem.frustumCulled = false;
@@ -435,6 +445,11 @@ function setWeather(modeIdx) {
     if (typeof windshieldWeatherMesh !== 'undefined' && windshieldWeatherMesh) {
         windshieldWeatherMesh.visible = (state.weather > 0);
     }
+    if (typeof sideWindowWeatherMeshes !== 'undefined' && sideWindowWeatherMeshes.length > 0) {
+        for (let i = 0; i < sideWindowWeatherMeshes.length; i++) {
+            if (sideWindowWeatherMeshes[i]) sideWindowWeatherMeshes[i].visible = (state.weather > 0);
+        }
+    }
     if (state.weather === 0) {
         if (typeof clearWindshieldWeather === 'function') clearWindshieldWeather();
         if (typeof clearTireTracks === 'function') clearTireTracks();
@@ -509,7 +524,7 @@ function setWeather(modeIdx) {
 
     const wBtn = document.getElementById('btn-weather');
     if (wBtn) {
-        wBtn.textContent = wm.icon;
+        wBtn.innerHTML = TOP_WEATHER_SVGS[state.weather] || TOP_WEATHER_SVGS[0];
         wBtn.title = `Hava: ${wm.label} (M)`;
     }
     const wSetBtn = document.getElementById('set-weather-btn');
@@ -523,21 +538,50 @@ function cycleWeather() {
 function updateWeather(dt, elapsed) {
     if (!camera) return;
     const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+
+    // Active vehicle cab exclusion transform (zero allocations, keeps snow & rain strictly OUTSIDE cabin!)
+    const hasVeh = typeof vehicle !== 'undefined' && vehicle;
+    const vPos = hasVeh ? (vehicle.renderPos || vehicle.pos) : null;
+    const vHead = hasVeh ? ((typeof vehicle.renderHeading === 'number') ? vehicle.renderHeading : vehicle.heading) : 0;
+    const vx = vPos ? vPos.x : 99999, vy = vPos ? vPos.y : -999, vz = vPos ? vPos.z : 99999;
+    const fwdX = Math.sin(vHead), fwdZ = Math.cos(vHead);
+    const leftX = Math.cos(vHead), leftZ = -Math.sin(vHead);
+
     if (state.weather === 1 && rainSystem && _rainData) {
         const attr = rainSystem.geometry.attributes.position;
         const arr = attr.array;
         for (let i = 0; i < _activeRainCount; i++) {
             const p = _rainData[i];
             p.ry -= p.spd * dt;
-            if (p.ry < -4) p.ry = 20;
-            const wx = cx + p.rx, wy = cy + p.ry - 4, wz = cz + p.rz;
+            if (p.ry < -3) p.ry = 18;
+            const wx = cx + p.rx, wy = cy + p.ry - 3, wz = cz + p.rz;
             const j = i * 6;
-            arr[j]     = wx;
-            arr[j + 1] = wy;
-            arr[j + 2] = wz;
-            arr[j + 3] = wx + 0.08;
-            arr[j + 4] = wy + p.len;
-            arr[j + 5] = wz + 0.06;
+
+            let insideCab = false;
+            const dx = wx - vx, dz = wz - vz;
+            if (dx > -4.5 && dx < 4.5 && dz > -4.5 && dz < 4.5) {
+                const ly = wy - vy;
+                if (ly > 0.25 && ly < 3.25) {
+                    const lx = dx * leftX + dz * leftZ;
+                    if (lx > -1.26 && lx < 1.26) {
+                        const lz = dx * fwdX + dz * fwdZ;
+                        const wsMaxZ = 3.66 - 0.136 * Math.max(0, ly - 1.56);
+                        if (lz > 0.72 && lz < wsMaxZ) insideCab = true;
+                    }
+                }
+            }
+
+            if (insideCab) {
+                arr[j] = 0; arr[j + 1] = -99; arr[j + 2] = 0;
+                arr[j + 3] = 0; arr[j + 4] = -99; arr[j + 5] = 0;
+            } else {
+                arr[j]     = wx;
+                arr[j + 1] = wy;
+                arr[j + 2] = wz;
+                arr[j + 3] = wx + 0.10;
+                arr[j + 4] = wy + p.len;
+                arr[j + 5] = wz + 0.08;
+            }
         }
         attr.needsUpdate = true;
     } else if (state.weather === 2 && snowSystem && _snowData) {
@@ -546,12 +590,32 @@ function updateWeather(dt, elapsed) {
         for (let i = 0; i < _activeSnowCount; i++) {
             const p = _snowData[i];
             p.ry -= p.spd * dt;
-            p.rx += Math.sin(elapsed * 0.9 + p.phase) * 0.65 * dt;
-            if (p.ry < -4) p.ry = 18;
+            p.rx += Math.sin(elapsed * 0.9 + p.phase) * 0.72 * dt;
+            if (p.ry < -3) p.ry = 18;
+            const wx = cx + p.rx, wy = cy + p.ry - 3, wz = cz + p.rz;
             const j = i * 3;
-            arr[j]     = cx + p.rx;
-            arr[j + 1] = cy + p.ry - 4;
-            arr[j + 2] = cz + p.rz;
+
+            let insideCab = false;
+            const dx = wx - vx, dz = wz - vz;
+            if (dx > -4.5 && dx < 4.5 && dz > -4.5 && dz < 4.5) {
+                const ly = wy - vy;
+                if (ly > 0.40 && ly < 3.22) {
+                    const lx = dx * leftX + dz * leftZ;
+                    if (lx > -1.26 && lx < 1.26) {
+                        const lz = dx * fwdX + dz * fwdZ;
+                        const wsMaxZ = 3.66 - 0.136 * Math.max(0, ly - 1.56);
+                        if (lz > 0.72 && lz < wsMaxZ) insideCab = true;
+                    }
+                }
+            }
+
+            if (insideCab) {
+                arr[j] = 0; arr[j + 1] = -99; arr[j + 2] = 0;
+            } else {
+                arr[j]     = wx;
+                arr[j + 1] = wy;
+                arr[j + 2] = wz;
+            }
         }
         attr.needsUpdate = true;
     }
@@ -592,6 +656,25 @@ function syncLightingBrightness() {
             hemiLightRef.intensity = m.hemiInt + envFill;
         }
     }
+}
+
+function syncHeadlightIntensity() {
+    if (typeof headlightSpots === 'undefined' || !headlightSpots) return;
+    const isSnow = (state.weather === 2);
+    const tod = state.timeOfDay || 0;
+    let targetInt = 0.0;
+    if (state.lightsOn) {
+        if (isSnow) {
+            targetInt = (tod === 2) ? 0.72 : (tod === 1 ? 0.56 : 0.36);
+        } else {
+            targetInt = (tod === 0) ? 1.35 : 2.10;
+        }
+    }
+    headlightSpots.forEach(s => {
+        s.intensity = targetInt;
+        s.penumbra = isSnow ? 0.78 : 0.55;
+    });
+    if (typeof syncBlenderHeadlightGlow === 'function') syncBlenderHeadlightGlow();
 }
 
 function setTimeOfDay(modeIdx) {
@@ -657,14 +740,21 @@ function setTimeOfDay(modeIdx) {
     }
 
     if (bloomPass) {
-        bloomPass.threshold = state.weather === 2 && state.timeOfDay === 0 ? 0.98 : m.bloomThreshold;
-        bloomPass.strength = state.weather === 2 && state.timeOfDay === 0 ? 0.08 : m.bloomStrength;
-        bloomPass.radius = m.bloomRadius;
+        if (state.weather === 2) {
+            bloomPass.threshold = state.timeOfDay === 0 ? 0.98 : (state.timeOfDay === 1 ? 0.93 : 0.94);
+            bloomPass.strength = state.timeOfDay === 0 ? 0.08 : (state.timeOfDay === 1 ? 0.14 : 0.16);
+            bloomPass.radius = 0.36;
+        } else {
+            bloomPass.threshold = m.bloomThreshold;
+            bloomPass.strength = m.bloomStrength;
+            bloomPass.radius = m.bloomRadius;
+        }
     }
 
     // Bake fresh sky reflection map into scene.environment!
     updateEnvironmentMap(m, state.weather === 2);
     syncLightingBrightness();
+    syncHeadlightIntensity();
 
     // Toggle street lamps & glowing windows (respecting per-material nightScale!)
     nightWindowMats.forEach(mat => {
@@ -733,7 +823,7 @@ function setTimeOfDay(modeIdx) {
     // Update HUD time button
     const btn = document.getElementById('btn-time');
     if (btn) {
-        btn.innerHTML = `<span class="text-sm leading-none">${m.icon}</span>`;
+        btn.innerHTML = TOP_TIME_SVGS[state.timeOfDay] || TOP_TIME_SVGS[0];
         btn.title = `Zaman: ${m.label} (T)`;
     }
     if (typeof SnowField !== 'undefined' && SnowField.ready) {

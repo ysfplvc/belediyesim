@@ -3,10 +3,16 @@
  * 3. GLOBAL STATE, COLLIDERS & 4x CITY / LANDFILL CONSTANTS
  * ============================================================
  */
-const IS_MOBILE_DEVICE = (
-    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
-    (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
-);
+function detectTouchDevice() {
+    if (typeof window === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    const isMobileOrTabletUA = /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle|PlayBook/i.test(ua)
+        || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+    const hasCoarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const hasFine = !!(window.matchMedia && window.matchMedia('(pointer: fine)').matches);
+    return !!(isMobileOrTabletUA || (hasCoarse && !hasFine));
+}
+const IS_MOBILE_DEVICE = detectTouchDevice();
 let scene, camera, renderer, sunLight;
 let composer = null, bloomPass = null, pmremGenerator = null, currentEnvRT = null;
 let clouds = [];
@@ -443,36 +449,8 @@ const SURFACES = Object.freeze({
 // STEP 1: SHARED 3D TERRAIN, SPEED BUMPS & SCULPTED SNOW RELIEF
 // Single source of truth for BOTH world.js meshes AND physics.js 4-corner suspension!
 // ============================================================
-const SPEED_BUMPS = Object.freeze([
-    // Right ahead of spawn on central boulevard (x=0) so suspension is felt within seconds!
-    Object.freeze({ x:   0, z:  10, axis: 'ns', halfW: 5.5, halfL: 1.15, height: 0.135 }),
-    Object.freeze({ x:   0, z: -14, axis: 'ns', halfW: 5.5, halfL: 1.15, height: 0.135 }),
-    Object.freeze({ x:   0, z:  72, axis: 'ns', halfW: 5.5, halfL: 1.15, height: 0.135 }),
-    Object.freeze({ x:   0, z: -72, axis: 'ns', halfW: 5.5, halfL: 1.15, height: 0.135 }),
-    Object.freeze({ x:  48, z:  24, axis: 'ns', halfW: 5.5, halfL: 1.15, height: 0.135 }),
-    Object.freeze({ x:  48, z: -24, axis: 'ns', halfW: 5.5, halfL: 1.15, height: 0.135 }),
-    Object.freeze({ x: -48, z:  24, axis: 'ns', halfW: 5.5, halfL: 1.15, height: 0.135 }),
-    Object.freeze({ x: -48, z: -24, axis: 'ns', halfW: 5.5, halfL: 1.15, height: 0.135 }),
-    Object.freeze({ x:  24, z:   0, axis: 'ew', halfW: 5.5, halfL: 1.15, height: 0.135 }),
-    Object.freeze({ x: -24, z:   0, axis: 'ew', halfW: 5.5, halfL: 1.15, height: 0.135 }),
-    Object.freeze({ x:  72, z: -48, axis: 'ew', halfW: 5.5, halfL: 1.15, height: 0.135 }),
-    Object.freeze({ x: -24, z:  48, axis: 'ew', halfW: 5.5, halfL: 1.15, height: 0.135 })
-]);
-
-function sampleSpeedBumpHeight(wx, wz) {
-    let maxH = 0;
-    for (let i = 0; i < SPEED_BUMPS.length; i++) {
-        const b = SPEED_BUMPS[i];
-        const across = b.axis === 'ns' ? Math.abs(wx - b.x) : Math.abs(wz - b.z);
-        if (across > b.halfW) continue;
-        const along = b.axis === 'ns' ? Math.abs(wz - b.z) : Math.abs(wx - b.x);
-        if (along >= b.halfL) continue;
-        const edgeFade = across > b.halfW - 0.55 ? (b.halfW - across) / 0.55 : 1.0;
-        const h = b.height * 0.5 * (1.0 + Math.cos(Math.PI * (along / b.halfL))) * edgeFade;
-        if (h > maxH) maxH = h;
-    }
-    return maxH;
-}
+const SPEED_BUMPS = Object.freeze([]);
+function sampleSpeedBumpHeight() { return 0; }
 
 // ============================================================
 // PHASE A: OUTER PERIMETER CONCRETE CURB (±102.2) & LIVE CRUSHABLE SNOW BANK HEIGHT
@@ -680,6 +658,7 @@ let depotParkedGarbage = null, depotParkedSweeper = null;
 let rainSystem = null, snowSystem = null, groundMeshRef = null;
 let snowWorldGroup = null, snowBanksIM = null;
 let windshieldWeatherMesh = null;
+let sideWindowWeatherMeshes = [];
 let tireTracksPool = null;
 let snowSprayPool = null;
 let fuelAttendant = null;
@@ -733,6 +712,7 @@ const state = {
     lightsOn: true,
     hazardsOn: false,
     beaconOn: true,
+    wipersOn: false,
     cameraMode: 0,     // Default: Dış (Sinematik alçak)
     prevCameraMode: 0, // Restored after action camera ends
     timeOfDay: 0,      // 0: Gündüz, 1: Akşamüstü, 2: Gece

@@ -1,323 +1,281 @@
 """
-Turkish Municipal Sanitation Worker (Temizlik Görevlisi) — Articulated Mid-Poly Model
-Blender 4.1+ / 5.x (bpy + bmesh) — Three.js & glTF 2.0 ready.
+Temizlik gorevlisi (arka basamakta duran / yuruyen iki gorevli) - prosedurel heykel -> dusuk poligon + doku + iskelet.
 
-Coordinate System:
-  Blender Z-up, Facing -> -Y (Three.js +Z on export_yup=True)
-  Ground plane: Z = 0.000 (boots rest cleanly on Z = 0.0)
+Calistirma:  blender -b --factory-startup -P blender/build_sanitation_worker.py [-- --draft]
+Cikti: assets/worker/sanitation_worker.glb/.blend, worker_a_color.jpg, worker_b_color.jpg, worker_normal.jpg
+Tek geometri, iki kisi: A sakalli + lacivert sapka (GLB icinde), B biyikli + sari sapka (worker_b_color.jpg, JS yukler).
+Kemik adlari js/workers.js animasyonlariyla ayni: Pelvis, Torso, Head, Shoulder/Elbow/Hip/Knee_L|R (hepsi dinlenmede dondurulmemis).
+Koordinat: Blender (yuz -Y, yukari Z, ayak tabani z=0). Heykel kollar acik (A-poz) yapilir, sonra kollar indirilir.
 """
+import bpy, bmesh, math, os, sys, time
+import numpy as np
+from mathutils import Vector
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+import build_driver as D
+from build_driver import V, F, ln, ell, cap, smin, smax, poly, sstep, cloth, srgb, mix, noise
 
-import bpy
-import bmesh
-import math
-import os
-from mathutils import Vector, Matrix, Euler
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "assets", "worker")
+DRAFT = "--draft" in sys.argv
+HEAD_TRIS, BODY_TRIS = 720, 1800
 
-OUTPUT_DIR = r"c:\Users\plvc\Desktop\Claude Games\kamyonsim-anti"
-ASSET_DIR = os.path.join(OUTPUT_DIR, "assets", "worker")
-os.makedirs(ASSET_DIR, exist_ok=True)
-
-
-def clear_scene():
-    scene = bpy.context.scene
-    for obj in list(bpy.data.objects):
-        bpy.data.objects.remove(obj, do_unlink=True)
-    for col in list(bpy.data.collections):
-        bpy.data.collections.remove(col)
-    bpy.data.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
-    scene.unit_settings.system = 'METRIC'
-    scene.unit_settings.scale_length = 1.0
-
-
-def ensure_collection(name):
-    if name in bpy.data.collections:
-        return bpy.data.collections[name]
-    col = bpy.data.collections.new(name)
-    bpy.context.scene.collection.children.link(col)
-    return col
+D.HC = V(0, -.030, 1.637); D.HEAD_TILT = 0.0
+SH, EL, WR = V(.212, 0, 1.400), V(.222, .004, 1.130), V(.232, -.006, .905)
+HIP, KN, AN = V(.095, 0, .860), V(.095, 0, .450), V(.102, .014, .110)
+TH = math.radians(38); C, S = math.cos(TH), math.sin(TH)
+JOINTS = {"Pelvis": (None, (0, 0, .90)), "Torso": ("Pelvis", (0, 0, .985)), "Head": ("Torso", (0, 0, 1.485))}
+for n_, s_ in (("L", 1), ("R", -1)):
+    JOINTS["Shoulder_" + n_] = ("Torso", (s_ * SH[0], SH[1], SH[2])); JOINTS["Elbow_" + n_] = ("Shoulder_" + n_, (s_ * EL[0], 0, EL[2]))
+    JOINTS["Hip_" + n_] = ("Pelvis", (s_ * HIP[0], 0, HIP[2])); JOINTS["Knee_" + n_] = ("Hip_" + n_, (s_ * KN[0], 0, KN[2]))
 
 
-def link_obj(obj, col):
-    if obj.name not in col.objects:
-        col.objects.link(obj)
-    return obj
+def to_rest(ax, z):
+    dx, dz = ax - F(SH[0]), z - F(SH[2]); return dx * F(C) + dz * F(S) + F(SH[0]), -dx * F(S) + dz * F(C) + F(SH[2])
 
 
-def _merge(dst, src):
-    vm = {v: dst.verts.new(v.co) for v in src.verts}
-    for f in src.faces:
-        try:
-            nf = dst.faces.new([vm[v] for v in f.verts])
-            nf.material_index = f.material_index
-            nf.smooth = f.smooth
-        except ValueError:
-            pass
+# ---------------------------------------------------------------- BAS + SAPKA
+def head_parts(P):
+    s, (x, ax, f, z) = D.head_parts(P); q = (x, f, z)
+    line = F(.036) + F(.18) * f
+    dome = smax(ell(q, (0, -.014, .040), (.0862, .1090, .0880)), line - z, .003)
+    dome = smin(dome, ell(q, (0, -.014, .129), (.007, .007, .004)), .003)
+    zb = F(.0535) - F(3.4) * x * x - F(.22) * (f - F(.085))
+    brim = np.maximum(np.maximum(np.abs(z - zb) - F(.0024), (np.sqrt((x / F(.073)) ** 2 + ((f - F(.072)) / F(.092)) ** 2) - 1) * F(.07)), F(.060) - f)
+    capd = smin(dome, brim, .004)
+    s["hair"] = smax(s["hair"], z - line - F(.004), .003); s["cap"] = capd
+    return s, (x, ax, f, z)
 
 
-def add_box(bm, center, size, mat_idx=0, rot=None, bevel=0.0, segs=1):
-    tmp = bmesh.new()
-    bmesh.ops.create_cube(tmp, size=1.0, matrix=Matrix.Diagonal((*size, 1.0)))
-    if bevel > 0.0:
-        bmesh.ops.bevel(tmp, geom=list(tmp.edges), offset=bevel, offset_type='OFFSET',
-                        segments=segs, profile=0.5, affect='EDGES', clamp_overlap=True)
-    xf = Matrix.Translation(Vector(center))
-    if rot is not None:
-        xf = xf @ Euler(rot, 'XYZ').to_matrix().to_4x4()
-    bmesh.ops.transform(tmp, matrix=xf, verts=tmp.verts)
-    for f in tmp.faces:
-        f.material_index = mat_idx
-    _merge(bm, tmp)
-    tmp.free()
+def head_sdf(P):
+    s, _ = head_parts(P); d = smax(smin(s["skin"], s["brow"], .003), F(1.468) - P[2], .003)
+    return np.minimum(np.minimum(np.minimum(d, s["ball"]), s["hair"]), s["cap"])
 
 
-def add_cyl(bm, center, r1, r2, depth, segs=16, axis='Z', mat_idx=0, scale=(1, 1, 1), bevel=0.0):
-    tmp = bmesh.new()
-    bmesh.ops.create_cone(tmp, cap_ends=True, cap_tris=False, segments=segs, radius1=r1, radius2=r2, depth=depth)
-    if bevel > 0.0:
-        cap_edges = [e for e in tmp.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 1e-4]
-        bmesh.ops.bevel(tmp, geom=cap_edges, offset=bevel, offset_type='OFFSET',
-                        segments=1, profile=0.5, affect='EDGES', clamp_overlap=True)
-    bmesh.ops.scale(tmp, vec=Vector(scale), verts=tmp.verts)
-    if axis == 'X':
-        bmesh.ops.rotate(tmp, verts=tmp.verts, cent=(0, 0, 0), matrix=Euler((0, math.pi / 2, 0), 'XYZ').to_matrix())
-    elif axis == 'Y':
-        bmesh.ops.rotate(tmp, verts=tmp.verts, cent=(0, 0, 0), matrix=Euler((math.pi / 2, 0, 0), 'XYZ').to_matrix())
-    bmesh.ops.translate(tmp, verts=tmp.verts, vec=Vector(center))
-    for f in tmp.faces:
-        f.material_index = mat_idx
-    _merge(bm, tmp)
-    tmp.free()
+def head_color(v, who):
+    kw = dict(A=dict(), B=dict(skin_hex="#CB9875", hair_hex="#3A3430", beard_kind="mustache"))[who]
+    c = D.head_color(v, **kw); P = tuple(v[:, i].astype(F) for i in range(3)); s, (x, ax, f, z) = head_parts(P); n = len(v)
+    capm = s["cap"] < np.minimum(np.minimum(s["skin"], s["hair"]), s["ball"]) + .0003
+    k = np.tile(srgb({"A": "#1C3D63", "B": "#E2AC12"}[who]), (n, 1)) * (1 + .05 * noise(P, 700))[:, None]
+    seam = (ax < .0011) * (z > .055) + (np.abs(np.abs(x) - .75 * (f + .014)) < .0012) * (z > .06)
+    k *= (1 - .35 * np.clip(seam, 0, 1))[:, None]
+    k = mix(k, srgb("#E9EDF0"), ((ax < .021) & (np.abs(z - .083) < .0105) & (f > .04)) * 1.)
+    k = mix(k, srgb("#1F7A3A"), ((ax < .017) & (np.abs(z - .083) < .0035) & (f > .04)) * 1.)
+    k = mix(k, k * .45, ((z < .0505 - 3.4 * x * x - .22 * (f - .085)) & (f > .095)) * 1.)
+    return np.where(capm[:, None], k, c)
 
 
-def add_sphere(bm, center, radius, u_segs=14, v_segs=10, mat_idx=0, scale=(1, 1, 1)):
-    tmp = bmesh.new()
-    bmesh.ops.create_uvsphere(tmp, u_segments=u_segs, v_segments=v_segs, radius=radius)
-    bmesh.ops.scale(tmp, vec=Vector(scale), verts=tmp.verts)
-    bmesh.ops.translate(tmp, verts=tmp.verts, vec=Vector(center))
-    for f in tmp.faces:
-        f.material_index = mat_idx
-    _merge(bm, tmp)
-    tmp.free()
+# ---------------------------------------------------------------- GOVDE
+def parts(P):
+    x, y, z = P; ax = np.sqrt(x * x + F(1e-8)); m = (ax, y, z)
+    # govde
+    t = ell(P, (0, .008, 1.270), (.172, .122, .190))
+    t = smin(t, ell(P, (0, -.006, 1.100), (.154, .122, .160)), .07)
+    t = smin(t, ell(P, (0, .008, .935), (.170, .132, .120)), .06)
+    t = smin(t, cap(m, (.040, .018, 1.448), (.178, .006, 1.402), .044, .056), .045)
+    fold = cloth(P, .0040, 14, 20, 58, .4) * np.exp(-((z - 1.02) / .09) ** 2) + cloth(P, .0022, 40, 25, -34, 2.)
+    torso = t + fold
+    # kol (dinlenme duzeninde hesaplanir)
+    rx, rz = to_rest(ax, z); Q = (rx, y, rz); N = (rx * np.sign(x), y, rz)
+    arm = smin(cap(Q, SH, EL, .0600, .0500), cap(Q, EL, WR + (0, 0, .015), .0500, .0375), .03)
+    de = ln(rx - F(EL[0]), y - F(EL[1]), rz - F(EL[2])); ds = ln(rx - F(SH[0]), y, rz - F(SH[2]))
+    arm = arm + cloth(N, .0052, 30, 58, 30, 1.1) * np.exp(-(de / .10) ** 2) + cloth(N, .0032, 55, 10, 48, 2.) * np.exp(-(ds / .12) ** 2) + cloth(N, .0016, 22, 40, 85, .7)
+    # yaka
+    rr = np.sqrt(x * x + ((y - F(.016)) / F(1.05)) ** 2); zc = z - F(1.486) - (y - F(.016)) * F(.32)
+    collar = np.maximum(np.abs(rr - F(.0690) - np.maximum(zc, -.02) * F(.12)) - F(.0050), np.abs(zc + F(.012)) - F(.0360))
+    collar = smax(collar, -np.maximum(ax - F(.010) - np.maximum(z - F(1.455), 0) * F(.5), y - F(.016)), .004)
+    jacket = smax(torso, F(.872) - z, .006)
+    jacket = smin(jacket, ell(P, (0, .004, 1.442), (.064, .062, .030)), .012)     # yaka ici (atlet)
+    jacket = smin(smin(jacket, arm, .034), collar, .010)
+    # yelek
+    vneck = np.maximum(ax - np.maximum(z - F(1.330), 0) * F(.42) - F(.002), y - F(.01))
+    hole = ln((ax - F(.236)) * F(.95), y * F(.80), (z - F(1.392)) * F(.80)) - F(.078)
+    vest = smax(smax(torso - F(.0085), -vneck, .004), -hole, .004)
+    vest = smax(vest, ax - F(.200), .004); vest = np.maximum(np.maximum(vest, F(.918) - z), z - F(1.488))
+    vest = np.where(z > F(1.462), np.maximum(vest, F(.077) - rr), vest)
+    bx = np.maximum(np.maximum(np.abs(x - F(.088)) - F(.020), np.abs(y + F(.122)) - F(.016)), np.abs(z - F(1.290)) - F(.040))   # telsiz
+    radio = smax(bx, bx, .004)
+    # pantolon
+    leg = smin(cap(m, (.096, .006, .850), KN + (.004, -.004, 0), .0900, .0640), cap(m, KN + (.004, -.004, 0), AN, .0640, .0570), .03)
+    leg = smin(leg, ell(m, (.101, .022, .330), (.056, .056, .110)), .03)
+    leg = leg + cloth(P, .0046, 26, 40, 46, .9) * np.exp(-((z - .46) / .075) ** 2) + cloth(P, .0052, 20, 24, 95, .3) * np.exp(-((z - .13) / .06) ** 2) + cloth(P, .0022, 30, 34, 18, 2.)
+    pock = sstep(.125, .140, ax) * sstep(.066, .058, np.abs(y - F(.006))) * sstep(.088, .080, np.abs(z - F(.640)))
+    kp = sstep(-.012, -.030, y) * sstep(.075, .060, np.abs(z - F(.455))) * sstep(.050, .040, np.abs(ax - F(.100)))
+    leg = leg - F(.0085) * pock - F(.0065) * kp
+    tr = smax(smin(ell(P, (0, .010, .915), (.158, .122, .118)), leg, .035), F(.082) - z, .006)
+    # bot
+    b = cap(m, (.102, .016, .165), (.102, .012, .070), .0450, .0440)
+    b = smin(b, ell(m, (.103, -.050, .052), (.0445, .105, .0440)), .02); b = smin(b, ell(m, (.104, -.106, .046), (.0450, .056, .0400)), .015)
+    b = smin(b, ell(m, (.102, .036, .045), (.0400, .045, .0450)), .015); b = smax(b, F(.004) - z, .003)
+    sole = np.maximum(cap((ax, y, z * 0), (.102, .034, 0), (.105, -.106, 0), .0450, .0490), np.abs(z - F(.0135)) - F(.0135))
+    # eldiven
+    g = smin(cap(Q, (.236, -.028, .862), (.236, .018, .862), .0195), cap(Q, (.237, -.027, .838), (.237, .020, .838), .0180), .015)
+    g = smin(g, cap(Q, (.235, -.006, .872), WR, .0240, .0300), .02)
+    g = smin(g, cap(Q, (.232, -.006, .935), (.234, -.006, .898), .0415, .0385), .008)
+    for yo, r in ((-.0315, .0108), (-.0105, .0114), (.0105, .0110), (.0295, .0098)):
+        g = smin(g, poly(Q, [(.241, yo, .828), (.239, yo, .800), (.222, yo, .784), (.203, yo, .791), (.198, yo, .810)], [r, r, r, r * .95, r * .85], .003), .0035)
+    g = smin(g, poly(Q, [(.228, -.036, .866), (.212, -.050, .838), (.203, -.044, .814)], [.0135, .0115, .0098], .004), .010)
+    return dict(jacket=jacket, vest=vest, radio=radio, tr=tr, boot=b, sole=sole, glove=g), (x, ax, y, z, rx, rz)
 
 
-def make_mesh(name, bm, mats, origin, col, smooth_angle=45.0):
-    ox, oy, oz = origin
-    bmesh.ops.translate(bm, verts=bm.verts, vec=(-ox, -oy, -oz))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    me = bpy.data.meshes.new(name)
-    for m in mats:
-        me.materials.append(m)
-    bm.to_mesh(me)
-    bm.free()
-
-    me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
-    bm2 = bmesh.new()
-    bm2.from_mesh(me)
-    ang_rad = math.radians(smooth_angle)
-    for e in bm2.edges:
-        e.smooth = (len(e.link_faces) == 2 and e.calc_face_angle(0.0) <= ang_rad)
-    bm2.to_mesh(me)
-    bm2.free()
-
-    obj = bpy.data.objects.new(name, me)
-    obj.location = Vector(origin)
-    link_obj(obj, col)
-    mod = obj.modifiers.new("SharpNormals", type='EDGE_SPLIT')
-    mod.use_edge_angle = False
-    mod.use_edge_sharp = True
-    return obj
+KEYS = ("jacket", "vest", "radio", "tr", "boot", "sole", "glove")
 
 
-def _hex(h):
-    h = h.lstrip('#')
-    r, g, b = int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0
-    s2l = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-    return (s2l(r), s2l(g), s2l(b), 1.0)
+def body_sdf(P):
+    b, _ = parts(P); d = b["jacket"]
+    for k in KEYS[1:]: d = np.minimum(d, b[k])
+    return d
 
 
-def make_mat(name, color_hex, metallic=0.0, roughness=0.6, coat=0.0):
-    mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    rgba = _hex(color_hex)
-    bsdf.inputs["Base Color"].default_value = rgba
-    bsdf.inputs["Metallic"].default_value = metallic
-    bsdf.inputs["Roughness"].default_value = roughness
-    if "Coat Weight" in bsdf.inputs:
-        bsdf.inputs["Coat Weight"].default_value = coat
-    mat.diffuse_color = rgba
-    return mat
+def body_color(v):
+    P = tuple(v[:, i].astype(F) for i in range(3)); b, (x, ax, y, z, rx, rz) = parts(P); n = len(v)
+    who = np.argmin(np.stack([b[k] for k in KEYS]), 0)
+    weave = (1 + .05 * noise(P, 700) + .07 * noise(P, 45))[:, None]
+    T = lambda h: np.tile(srgb(h), (n, 1))
+    silver = srgb("#C6CBD0")
+    ja = T("#24344E") * weave
+    band = (np.abs(rz - 1.235) < .0235) & (rx > .15) & (b["jacket"] < b["vest"])
+    ja = mix(ja, silver, band * 1.); ja = mix(ja, srgb("#121A28"), ((np.abs(np.abs(rz - 1.235) - .0255) < .0025) & (rx > .15)) * .8)
+    ve = T("#C9DC1E") * weave
+    vs = np.abs(ax - .112) < .0215; hs = (np.abs(z - 1.020) < .0245) | (np.abs(z - 1.140) < .0245)
+    edge = (np.abs(np.abs(ax - .112) - .0240) < .0028) & (z > 1.165) | (np.abs(np.abs(z - 1.020) - .0270) < .0028) | (np.abs(np.abs(z - 1.140) - .0270) < .0028)
+    ve = mix(ve, srgb("#8FA012"), edge * 1.); ve = mix(ve, silver, (hs | vs & (z > 1.165)) * 1.)
+    ve = mix(ve, srgb("#3A3F20"), ((ax < .0036) & (y < -.05)) * 1.); ve = mix(ve, srgb("#8FA012"), (z < .926) * .8)
+    tr = T("#1F2A3C") * weave
+    tr = mix(tr, silver, ((np.abs(z - .255) < .0215) | (np.abs(z - .335) < .0215)) * 1.)
+    tr = mix(tr, srgb("#141B27"), ((np.abs(z - .455) < .062) & (y < -.028) & (np.abs(ax - .100) < .042)) * .75)
+    tr = mix(tr, srgb("#121926"), ((np.abs(z - .700) < .0030) & (ax > .13)) * .8)
+    bo = T("#2B2420") * (1 + .10 * noise(P, 160))[:, None]
+    lace = (y < -.02) & (y > -.085) & (np.abs(ax - .103) < .018) & (np.sin(z * 520 - y * 160) > .55); bo = mix(bo, srgb("#8A7A58"), lace * .9)
+    bo = mix(bo, srgb("#1B1817"), (y < -.118) * .7)
+    so = T("#141414"); so = mix(so, srgb("#B07A1E"), ((z > .0205) & (z < .0265)) * .6)
+    gl = T("#30353A") * weave; gl = mix(gl, srgb("#C46A1C"), ((rx < .2365) & (rz < .872)) * .8); gl = mix(gl, srgb("#14171A"), (np.abs(rz - .905) < .004) * .9)
+    ra = T("#111317"); ra = mix(ra, srgb("#3C434B"), ((z > 1.272) & (z < 1.305) & (np.abs(x - .088) < .014)) * (np.sin(z * 1400) > 0))
+    c = np.stack([ja, ve, ra, tr, bo, so, gl])[who, np.arange(n)]
+    return np.maximum(c, 0)
 
 
-def parent_clean(child, parent):
-    bpy.context.view_layer.update()
-    cw = child.matrix_world.translation.copy()
-    pw = parent.matrix_world.translation.copy()
-    child.parent = parent
-    child.matrix_parent_inverse = Matrix.Identity(4)
-    child.location = cw - pw
-    bpy.context.view_layer.update()
+# ---------------------------------------------------------------- agirliklar + kollari indirme
+def weights(p, is_head):
+    x, y, z = p.T; ax = np.abs(x); dx, dz = ax - SH[0], z - SH[2]
+    u = dx * S - dz * C; rx = dx * C + dz * S; rz = SH[2] - u
+    arm = sstep(-.030, .055, u) * sstep(-.095, -.062, rx) * ~is_head; fore = sstep(EL[2] + .040, EL[2] - .040, rz)
+    leg = sstep(.915, .780, z) * ~is_head * (1 - arm); right = sstep(.012, -.012, x); shin = sstep(KN[2] + .045, KN[2] - .045, z)
+    head = np.where(is_head, sstep(1.470, 1.525, z), 0.)
+    core = (1 - arm - leg - head); up = np.where(is_head, 1., sstep(.920, 1.060, z)); W = {k: np.zeros(len(p)) for k in JOINTS}
+    W["Head"] = head; W["Torso"] = core * up; W["Pelvis"] = core * (1 - up)
+    for n, sd in (("L", 1 - right), ("R", right)):
+        a = arm * ((x > 0) if n == "L" else (x <= 0))
+        W["Shoulder_" + n] = a * (1 - fore); W["Elbow_" + n] = a * fore; W["Hip_" + n] = leg * sd * (1 - shin); W["Knee_" + n] = leg * sd * shin
+    r = np.stack([rx + SH[0], y, dz * C - dx * S + SH[2]], 1); r[:, 0] *= np.where(x > 0, 1, -1)
+    return W, p * (1 - arm[:, None]) + r * arm[:, None]
 
 
-def build_worker():
-    clear_scene()
-    col = ensure_collection("SanitationWorker")
+def back_text(hi):
+    out = []
+    for s, zc, w in (("BELEDİYE", 1.335, .150), ("TEMİZLİK", 1.285, .150)):
+        cu = bpy.data.curves.new(s, 'FONT'); cu.body = s; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'; cu.resolution_u = 3
+        fp = "C:/Windows/Fonts/arialbd.ttf"
+        if os.path.exists(fp): cu.font = bpy.data.fonts.load(fp)
+        ob = bpy.data.objects.new(s, cu); bpy.context.scene.collection.objects.link(ob); bpy.context.view_layer.update()
+        k = w / ob.dimensions.x; ob.scale = (k, k, k); ob.rotation_euler = (math.pi / 2, 0, math.pi); ob.location = (0, .30, zc)
+        bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True); bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.convert(target='MESH'); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        for v in ob.data.vertices:
+            hit, loc, _, _ = hi.ray_cast((v.co.x, .30, v.co.z), (0, -1, 0)); v.co.y = (loc.y if hit else .13) + .0030
+        ob.data.update()
+        a = ob.data.color_attributes.new("Col", 'FLOAT_COLOR', 'POINT'); col = np.tile(np.append(srgb("#16233A"), 1.), (len(ob.data.vertices), 1)).astype(np.float32)
+        a.data.foreach_set("color", col.ravel()); out.append(ob)
+    return out
 
-    # PBR Material Palette
-    m_skin = make_mat("Mat_Worker_Skin", "#DBA37C", roughness=0.65)
-    m_hair = make_mat("Mat_Worker_Hair", "#261E19", roughness=0.88)
-    m_vest = make_mat("Mat_Worker_Vest", "#D4E81E", roughness=0.48)       # High-vis municipal neon yellow-green
-    m_refl = make_mat("Mat_Worker_Reflective", "#E5ECF2", metallic=0.80, roughness=0.22)
-    m_jacket = make_mat("Mat_Worker_Jacket", "#223040", roughness=0.78)   # Dark navy municipal workwear
-    m_pants = make_mat("Mat_Worker_Trousers", "#1D2632", roughness=0.84)
-    m_boot = make_mat("Mat_Worker_Boot", "#18191C", roughness=0.85)
-    m_glove = make_mat("Mat_Worker_Glove", "#1E2226", roughness=0.88)
-    m_cap = make_mat("Mat_Worker_Cap", "#1C3D63", roughness=0.52)         # Navy cap (recolorable in Three.js!)
-    m_belt = make_mat("Mat_Worker_Belt", "#16171A", roughness=0.72)
-    m_eye = make_mat("Mat_Worker_Eye", "#1B222C", roughness=0.25)
 
-    root = bpy.data.objects.new("Worker_Root", None)
-    root.empty_display_type = 'PLAIN_AXES'
-    root.empty_display_size = 0.35
-    link_obj(root, col)
+T0 = time.time()
+def tick(m): print('SURE %-10s %.1f' % (m, time.time() - T0), flush=True)
 
-    # 1. Pelvis (origin at Z = 0.90)
-    bm = bmesh.new()
-    add_cyl(bm, (0, 0, 0.90), 0.165, 0.155, 0.18, segs=14, mat_idx=0, scale=(1.08, 0.78, 1.0), bevel=0.02)
-    add_cyl(bm, (0, 0, 0.975), 0.162, 0.162, 0.045, segs=14, mat_idx=1, scale=(1.10, 0.80, 1.0))
-    add_box(bm, (0, -0.132, 0.975), (0.06, 0.018, 0.042), mat_idx=2, bevel=0.004)  # belt buckle
-    add_box(bm, (-0.175, 0.02, 0.96), (0.05, 0.08, 0.11), mat_idx=1, bevel=0.008)  # radio pouch
-    pelvis = make_mesh("Pelvis", bm, [m_pants, m_belt, m_refl], (0.0, 0.0, 0.90), col)
 
-    # 2. Torso (origin at Z = 0.98) — High-Vis Vest + Reflective Strips + Collar
-    bm = bmesh.new()
-    # Lower waist to broad athletic shoulders
-    add_cyl(bm, (0, 0, 1.22), 0.165, 0.215, 0.48, segs=16, mat_idx=0, scale=(1.06, 0.72, 1.0), bevel=0.025)
-    # Dark navy collar
-    add_cyl(bm, (0, 0, 1.465), 0.092, 0.085, 0.065, segs=14, mat_idx=2, bevel=0.01)
-    # Twin horizontal silver reflective bands wrapping vest
-    for sz in (1.10, 1.24):
-        add_cyl(bm, (0, 0, sz), 0.192, 0.198, 0.042, segs=16, mat_idx=1, scale=(1.08, 0.75, 1.0))
-    # Twin vertical shoulder reflective suspenders (front & back)
-    for sx in (-0.105, 0.105):
-        add_box(bm, (sx, 0.0, 1.27), (0.042, 0.305, 0.40), mat_idx=1, bevel=0.006)
-    # Front zipper seam
-    add_box(bm, (0.0, -0.152, 1.22), (0.018, 0.014, 0.44), mat_idx=2)
-    torso = make_mesh("Torso", bm, [m_vest, m_refl, m_jacket], (0.0, 0.0, 0.98), col)
-
-    # 3. Head (origin at Z = 1.48) — Sculpted Head + Ears + Nose + Eyes + Municipal Cap
-    bm = bmesh.new()
-    add_cyl(bm, (0, 0, 1.515), 0.064, 0.058, 0.095, segs=12, mat_idx=0)  # neck
-    add_sphere(bm, (0, -0.005, 1.635), 0.112, u_segs=16, v_segs=12, mat_idx=0, scale=(0.90, 0.98, 1.12))  # cranium/jaw
-    # Nose & ears
-    add_box(bm, (0, -0.112, 1.63), (0.022, 0.028, 0.036), mat_idx=0, bevel=0.006)
-    for sx in (-0.10, 0.10):
-        add_sphere(bm, (sx, 0.005, 1.635), 0.022, u_segs=8, v_segs=6, mat_idx=0, scale=(0.6, 0.9, 1.3))
-    # Eyes & eyebrows (facing -Y)
-    for sx in (-0.036, 0.036):
-        add_sphere(bm, (sx, -0.102, 1.655), 0.012, u_segs=8, v_segs=6, mat_idx=3)
-        add_box(bm, (sx, -0.104, 1.676), (0.032, 0.010, 0.009), mat_idx=1, bevel=0.002)
-    # Back/side hair rim
-    add_sphere(bm, (0, 0.022, 1.665), 0.106, u_segs=14, v_segs=10, mat_idx=1, scale=(0.92, 0.92, 0.96))
-    # Municipal cap dome + front curved visor (facing -Y!)
-    add_sphere(bm, (0, 0.0, 1.695), 0.116, u_segs=16, v_segs=10, mat_idx=2, scale=(0.96, 1.02, 0.72))
-    add_box(bm, (0, -0.125, 1.692), (0.148, 0.105, 0.018), mat_idx=2, rot=(0.14, 0, 0), bevel=0.006)
-    head = make_mesh("Head", bm, [m_skin, m_hair, m_cap, m_eye], (0.0, 0.0, 1.48), col)
-
-    # 4. Articulated Arms (`Shoulder_L/R` -> `Elbow_L/R`)
-    arms = {}
-    for side, sx in (("L", 1), ("R", -1)):
-        # Shoulder origin at (sx*0.235, 0, 1.40)
-        sbm = bmesh.new()
-        add_sphere(sbm, (sx * 0.235, 0, 1.40), 0.064, u_segs=12, v_segs=8, mat_idx=0)
-        add_cyl(sbm, (sx * 0.235, 0, 1.265), 0.048, 0.058, 0.27, segs=12, mat_idx=0, bevel=0.008)
-        # Reflective cuff band on upper sleeve
-        add_cyl(sbm, (sx * 0.235, 0, 1.22), 0.052, 0.054, 0.035, segs=12, mat_idx=1)
-        sh = make_mesh(f"Shoulder_{side}", sbm, [m_jacket, m_refl], (sx * 0.235, 0.0, 1.40), col)
-
-        # Elbow origin at (sx*0.235, 0, 1.13)
-        ebm = bmesh.new()
-        add_sphere(ebm, (sx * 0.235, 0, 1.13), 0.047, u_segs=10, v_segs=8, mat_idx=0)
-        add_cyl(ebm, (sx * 0.235, 0, 1.005), 0.038, 0.046, 0.24, segs=12, mat_idx=0, bevel=0.006)
-        # Protective work glove hand + thumb
-        add_box(ebm, (sx * 0.235, -0.008, 0.855), (0.052, 0.082, 0.105), mat_idx=1, bevel=0.012, segs=2)
-        add_box(ebm, (sx * 0.205, -0.035, 0.865), (0.026, 0.036, 0.052), mat_idx=1, bevel=0.006)
-        el = make_mesh(f"Elbow_{side}", ebm, [m_jacket, m_glove], (sx * 0.235, 0.0, 1.13), col)
-        arms[side] = (sh, el)
-
-    # 5. Articulated Legs (`Hip_L/R` -> `Knee_L/R`, boot sole sits at EXACT Z = 0.000!)
-    legs = {}
-    for side, sx in (("L", 1), ("R", -1)):
-        # Hip origin at (sx*0.095, 0, 0.86)
-        hbm = bmesh.new()
-        add_sphere(hbm, (sx * 0.095, 0, 0.86), 0.078, u_segs=12, v_segs=8, mat_idx=0)
-        add_cyl(hbm, (sx * 0.095, 0, 0.655), 0.062, 0.078, 0.41, segs=14, mat_idx=0, bevel=0.01)
-        hip = make_mesh(f"Hip_{side}", hbm, [m_pants], (sx * 0.095, 0.0, 0.86), col)
-
-        # Knee origin at (sx*0.095, 0, 0.45)
-        kbm = bmesh.new()
-        add_sphere(kbm, (sx * 0.095, 0, 0.45), 0.062, u_segs=10, v_segs=8, mat_idx=0)
-        # Reinforced knee pad
-        add_box(kbm, (sx * 0.095, -0.052, 0.445), (0.085, 0.026, 0.105), mat_idx=2, bevel=0.008)
-        # Lower trouser shin + reflective ankle stripe
-        add_cyl(kbm, (sx * 0.095, 0, 0.275), 0.050, 0.060, 0.35, segs=12, mat_idx=0, bevel=0.008)
-        add_cyl(kbm, (sx * 0.095, 0, 0.20), 0.055, 0.056, 0.036, segs=12, mat_idx=1)
-        # Heavy steel-toe work boot (sole bottom at EXACT Z = 0.000!)
-        add_box(kbm, (sx * 0.095, -0.042, 0.055), (0.098, 0.225, 0.110), mat_idx=2, bevel=0.018, segs=2)
-        knee = make_mesh(f"Knee_{side}", kbm, [m_pants, m_refl, m_boot], (sx * 0.095, 0.0, 0.45), col)
-        legs[side] = (hip, knee)
-
-    # Assemble clean hierarchy
-    parent_clean(pelvis, root)
-    parent_clean(torso, pelvis)
-    parent_clean(head, torso)
-    for side in ("L", "R"):
-        sh, el = arms[side]
-        parent_clean(sh, torso)
-        parent_clean(el, sh)
-        hip, kn = legs[side]
-        parent_clean(hip, pelvis)
-        parent_clean(kn, hip)
-
-    # Verify bounds & tris
-    bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    tot_t = 0
-    zmin = 1e9
-    zmax = -1e9
-    for o in col.objects:
-        if o.type == 'MESH':
-            eo = o.evaluated_get(dg)
-            me = eo.to_mesh()
-            me.calc_loop_triangles()
-            tot_t += len(me.loop_triangles)
-            pts = [o.matrix_world @ Vector(b) for b in o.bound_box]
-            zmin = min(zmin, min(p.z for p in pts))
-            zmax = max(zmax, max(p.z for p in pts))
-            eo.to_mesh_clear()
-    print(f"Sanitation Worker built! Total tris: {tot_t} | Z_min={zmin:.4f} | Z_max={zmax:.4f}")
-
-    # Save .blend and export .glb (export_yup=True -> faces +Z!)
-    blend_path = os.path.join(ASSET_DIR, "sanitation_worker.blend")
-    bpy.ops.wm.save_as_mainfile(filepath=blend_path)
-    bpy.ops.object.select_all(action='DESELECT')
-    for o in col.objects:
-        o.select_set(True)
-    glb_path = os.path.join(ASSET_DIR, "sanitation_worker.glb")
-    bpy.ops.export_scene.gltf(
-        filepath=glb_path,
-        export_format='GLB',
-        use_selection=True,
-        export_yup=True,
-        export_apply=True,
-        export_materials='EXPORT',
-        export_normals=True,
-        export_texcoords=True,
-        export_animations=False,
-        export_extras=False,
-    )
-    print("Exported:", glb_path)
+def main():
+    bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
+    hv, bv = (.0024, .0060) if DRAFT else (.0013, .0032)
+    HC = D.HC
+    ph, t, q = D.extract(head_sdf, HC + V(-.105, -.185, -.190), HC + V(.105, .130, .145), hv); hi_h = D.to_mesh("hi_head", ph, t, q, head_color(ph, "A"))
+    pb, t, q = D.extract(body_sdf, V(-.66, -.20, -.015), V(.66, .17, 1.53), bv); hi_b = D.to_mesh("hi_body", pb, t, q, body_color(pb))
+    print("HIGH", len(hi_h.data.polygons), len(hi_b.data.polygons)); bpy.context.view_layer.update()
+    tick('heykel'); text = back_text(hi_b); his = [hi_h, hi_b] + text
+    lh = D.decimated(hi_h, HEAD_TRIS, "low_head"); lb = D.decimated(hi_b, BODY_TRIS, "low_body")
+    bm = bmesh.new(); bm.from_mesh(lh.data)
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, 1.4695), plane_no=(0, 0, -1), clear_outer=True); bm.to_mesh(lh.data); bm.free()
+    g = lh.vertex_groups.new(name="isH"); g.add(range(len(lh.data.vertices)), 1.0, 'REPLACE')
+    for ob, (u0, uw) in ((lh, (0, .34)), (lb, (.34, .66))):
+        bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True); bpy.context.view_layer.objects.active = ob
+        while ob.data.uv_layers: ob.data.uv_layers.remove(ob.data.uv_layers[0])
+        ob.data.uv_layers.new(name="UVMap")
+        bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=.006); bpy.ops.object.mode_set(mode='OBJECT')
+        for l in ob.data.uv_layers[0].data: l.uv = (l.uv[0] * uw + u0, l.uv[1])
+    bpy.ops.object.select_all(action='DESELECT'); lh.select_set(True); lb.select_set(True); bpy.context.view_layer.objects.active = lb
+    bpy.ops.object.join(); low = lb; low.name = low.data.name = "Worker_Body"
+    while low.data.color_attributes: low.data.color_attributes.remove(low.data.color_attributes[0])
+    low.data.polygons.foreach_set("use_smooth", [True] * len(low.data.polygons)); low.data.validate()
+    tick('sade')
+    # pisirme
+    sc.render.engine = 'CYCLES'; sc.cycles.samples = 8 if DRAFT else 12; sc.cycles.device = 'CPU'
+    hm = bpy.data.materials.new("hi"); hm.use_nodes = True; nt = hm.node_tree; nt.nodes.clear()
+    o = nt.nodes.new("ShaderNodeOutputMaterial"); e = nt.nodes.new("ShaderNodeEmission"); vc = nt.nodes.new("ShaderNodeVertexColor"); vc.layer_name = "Col"
+    ao = nt.nodes.new("ShaderNodeAmbientOcclusion"); ao.inputs["Distance"].default_value = .07; ao.samples = 8
+    pw = nt.nodes.new("ShaderNodeMapRange"); pw.inputs["To Min"].default_value = .28
+    mx = nt.nodes.new("ShaderNodeVectorMath"); mx.operation = 'SCALE'
+    nt.links.new(ao.outputs["AO"], pw.inputs["Value"]); nt.links.new(vc.outputs["Color"], mx.inputs[0]); nt.links.new(pw.outputs[0], mx.inputs["Scale"])
+    nt.links.new(mx.outputs[0], e.inputs["Color"]); nt.links.new(e.outputs[0], o.inputs["Surface"])
+    for h in his: h.data.materials.clear(); h.data.materials.append(hm)
+    lm = bpy.data.materials.new("Mat_Worker_Body"); lm.use_nodes = True; nt = lm.node_tree
+    b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'); b.inputs["Roughness"].default_value = .74; b.inputs["Metallic"].default_value = 0
+    low.data.materials.clear(); low.data.materials.append(lm); lm.use_backface_culling = True; nodes = {}
+    for kind, size, cs in (("a_color", 1024, 'sRGB'), ("b_color", 1024, 'sRGB'), ("normal", 1024, 'Non-Color')):
+        if kind == "b_color":
+            hi_h.data.color_attributes["Col"].data.foreach_set("color", np.hstack([np.clip(head_color(ph, "B"), 0, 1), np.ones((len(ph), 1))]).astype(np.float32).ravel()); hi_h.data.update()
+        im = bpy.data.images.new("worker_" + kind, size, size); im.colorspace_settings.name = cs; im.generated_color = (.5, .5, 1, 1) if kind == "normal" else (.05, .05, .06, 1)
+        nd = nt.nodes.new("ShaderNodeTexImage"); nd.image = im; nt.nodes.active = nd
+        bpy.ops.object.select_all(action='DESELECT'); [h.select_set(True) for h in his]; low.select_set(True); bpy.context.view_layer.objects.active = low
+        bpy.ops.object.bake(type='NORMAL' if kind == "normal" else 'EMIT', use_selected_to_active=True, cage_extrusion=.010, max_ray_distance=.024, margin=6, use_clear=False)
+        fp = os.path.join(OUT, f"worker_{kind}.jpg"); im.filepath_raw = fp; im.file_format = 'JPEG'; im.save(quality=88)
+        j = bpy.data.images.load(fp); j.colorspace_settings.name = cs; nd.image = j; nodes[kind] = nd; bpy.data.images.remove(im)
+    nt.nodes.remove(nodes["b_color"]); nt.links.new(nodes["a_color"].outputs["Color"], b.inputs["Base Color"])
+    nm = nt.nodes.new("ShaderNodeNormalMap"); nt.links.new(nodes["normal"].outputs["Color"], nm.inputs["Color"]); nt.links.new(nm.outputs[0], b.inputs["Normal"])
+    for h in his: bpy.data.objects.remove(h, do_unlink=True)
+    tick('pisirme')
+    # iskelet
+    gi = low.vertex_groups["isH"].index; is_h = np.array([any(g.group == gi for g in v.groups) for v in low.data.vertices])
+    p = np.array([v.co for v in low.data.vertices]); W, rest = weights(p, is_h)
+    low.vertex_groups.clear(); low.data.vertices.foreach_set("co", rest.astype(np.float32).ravel()); low.data.update()
+    tot = sum(W.values()); assert np.allclose(tot, 1, atol=1e-5), (tot.min(), tot.max())
+    for k, w in W.items():
+        g = low.vertex_groups.new(name=k)
+        for i in np.nonzero(w > .004)[0]: g.add([int(i)], float(w[i]), 'REPLACE')
+    arm = bpy.data.armatures.new("Worker_Root"); root = bpy.data.objects.new("Worker_Root", arm); sc.collection.objects.link(root)
+    bpy.ops.object.select_all(action='DESELECT'); root.select_set(True); bpy.context.view_layer.objects.active = root; bpy.ops.object.mode_set(mode='EDIT')
+    for k, (par, c) in JOINTS.items():
+        eb = arm.edit_bones.new(k); eb.head = c; eb.tail = Vector(c) + Vector((0, 0, .08)); eb.align_roll(Vector((0, -1, 0)))
+        if par: eb.parent = arm.edit_bones[par]
+    bpy.ops.object.mode_set(mode='OBJECT')
+    low.parent = root; md = low.modifiers.new("Armature", 'ARMATURE'); md.object = root
+    zz = rest[:, 2]; print("WORKER TRIS", sum(len(f.vertices) - 2 for f in low.data.polygons), "bas", int(is_h.sum()), "z", zz.min().round(4), zz.max().round(4))
+    bpy.ops.file.pack_all(); bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "sanitation_worker.blend"))
+    bpy.ops.object.select_all(action='DESELECT'); root.select_set(True); low.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "sanitation_worker.glb"), export_format='GLB', use_selection=True, export_yup=True, export_apply=False,
+                              export_animations=False, export_skins=True, export_extras=False)
+    tick('glb')
+    # onizleme
+    w = bpy.data.worlds.new("w"); w.use_nodes = True; w.node_tree.nodes["Background"].inputs[0].default_value = (.55, .62, .70, 1); sc.world = w
+    ld = bpy.data.lights.new("s", 'SUN'); ld.energy = 2.6; lo = bpy.data.objects.new("s", ld); lo.rotation_euler = (-.75, .45, 0); sc.collection.objects.link(lo)
+    ld2 = bpy.data.lights.new("s2", 'SUN'); ld2.energy = 1.6; l2 = bpy.data.objects.new("s2", ld2); l2.rotation_euler = (.8, -.4, 0); sc.collection.objects.link(l2)
+    co = bpy.data.objects.new("c", bpy.data.cameras.new("c")); sc.collection.objects.link(co); sc.camera = co
+    sc.cycles.samples = 12; sc.view_settings.view_transform = 'Standard'
+    for nme, loc, tgt, lens, rx, ry in (("yuz", (.35, -1.25, 1.70), (0, -.03, 1.62), 80, 560, 560), ("on", (1.1, -4.2, 1.35), (0, 0, .90), 72, 480, 760), ("arka", (-1.3, 4.1, 1.45), (0, 0, .90), 72, 480, 760)):
+        sc.render.resolution_x, sc.render.resolution_y = rx, ry; co.location = loc; co.data.lens = lens
+        co.rotation_euler = (Vector(tgt) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
+        sc.render.filepath = os.path.join(OUT, f"preview_{nme}.png"); bpy.ops.render.render(write_still=True)
+    print("WORKER OK")
 
 
 if __name__ == "__main__":
-    build_worker()
+    main()

@@ -256,7 +256,6 @@ function sampleVisualSnowSurfaceY(wx, wz) {
     }
     const outerCurbH = typeof sampleOuterCurbHeight === 'function' ? sampleOuterCurbHeight(wx, wz) : 0;
     const bankH = typeof sampleSnowBankHeightAt === 'function' ? sampleSnowBankHeightAt(wx, wz) : 0;
-    const bumpH = typeof sampleSpeedBumpHeight === 'function' ? sampleSpeedBumpHeight(wx, wz) : 0;
     const relH = typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(wx, wz, true) : 0;
     const roadDrift = typeof sampleRoadSnowDriftY === 'function' ? sampleRoadSnowDriftY(wx, wz) : 0;
 
@@ -295,7 +294,7 @@ function sampleVisualSnowSurfaceY(wx, wz) {
         const dLf = Math.abs(wz + 48);
         if (dLf < minRd) minRd = dLf;
     }
-    if (minRd <= 6.2) return Math.max(0.079 + bumpH + roadDrift + bankH * 0.16, outerCurbH + 0.014);
+    if (minRd <= 6.2) return Math.max(0.079 + roadDrift + bankH * 0.16, outerCurbH + 0.014);
     if (outerCurbH > 0.01) return outerCurbH + 0.014;
     if (wx >= 112 && wx <= 192 && wz >= -84 && wz <= -12) return 0.036 + relH;
     return 0.008 + relH;
@@ -915,7 +914,6 @@ function sampleSurfaceAndHeight(wx, wz, weatherMode, outObj) {
     const surf = getSurfaceAt(wx, wz, w);
     out.surface = surf;
 
-    const bumpH = typeof sampleSpeedBumpHeight === 'function' ? sampleSpeedBumpHeight(wx, wz) : 0;
     const relH = typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(wx, wz, isSnow) : 0;
     const roadDrift = isSnow && typeof sampleRoadSnowDriftY === 'function' ? sampleRoadSnowDriftY(wx, wz) : 0;
     const outerCurbH = typeof sampleOuterCurbHeight === 'function' ? sampleOuterCurbHeight(wx, wz) : 0;
@@ -964,7 +962,7 @@ function sampleSurfaceAndHeight(wx, wz, weatherMode, outObj) {
         }
         if (minRd < 6.0) {
             const u = minRd / 6.0;
-            baseH = 0.032 + (1.0 - u * u) * 0.014 + bumpH + roadDrift;
+            baseH = 0.032 + (1.0 - u * u) * 0.014 + roadDrift;
         } else {
             baseH = 0.005 + relH;
         }

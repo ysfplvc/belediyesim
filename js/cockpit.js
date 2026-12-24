@@ -326,7 +326,47 @@ function _installBlenderCockpit(root, light, detail) {
         const ym = (COCKPIT_WS.y0 + COCKPIT_WS.y1) / 2;
         windshieldWeatherMesh.position.set(0, ym, 3.56 - COCKPIT_WS.slope * (ym - 1.56));
         windshieldWeatherMesh.rotation.set(-Math.atan(COCKPIT_WS.slope), Math.PI, 0);
+        windshieldWeatherMesh.renderOrder = 3;
         _wsGlass.w = w; _wsGlass.y0 = COCKPIT_WS.y0; _wsGlass.h = wsH;
+    }
+
+    // Sol (+X) & Sag (-X) yan kapi camlari yagmur/kar katmani (paylasilan tek doku, sadece kokpit + yagista acik!)
+    if (typeof Tex !== 'undefined' && Tex.sideWeatherTex) {
+        sideWindowWeatherMeshes = [];
+        const sideW = 1.24, sideH = 0.825;
+        const sideY = 2.1475, sideZ = 2.68;
+        const sideMat = new THREE.MeshBasicMaterial({
+            map: Tex.sideWeatherTex,
+            transparent: true,
+            depthWrite: false,
+            side: THREE.DoubleSide
+        });
+
+        // Sol cam (surucu tarafi, x = +1.092): UV X terslenir ki u=0 her iki camda da ON (+Z) olsun!
+        const leftGeo = new THREE.PlaneGeometry(sideW, sideH);
+        const luv = leftGeo.attributes.uv;
+        for (let i = 0; i < luv.count; i++) luv.setX(i, 1.0 - luv.getX(i));
+        const leftWin = new THREE.Mesh(leftGeo, sideMat);
+        leftWin.name = 'Side_Window_Weather_L';
+        leftWin.position.set(1.092, sideY, sideZ);
+        leftWin.rotation.y = -Math.PI / 2;
+        leftWin.renderOrder = 3;
+        leftWin.frustumCulled = false;
+        leftWin.visible = (state.weather > 0);
+        root.add(leftWin);
+
+        // Sag cam (yolcu tarafi, x = -1.092)
+        const rightGeo = new THREE.PlaneGeometry(sideW, sideH);
+        const rightWin = new THREE.Mesh(rightGeo, sideMat);
+        rightWin.name = 'Side_Window_Weather_R';
+        rightWin.position.set(-1.092, sideY, sideZ);
+        rightWin.rotation.y = Math.PI / 2;
+        rightWin.renderOrder = 3;
+        rightWin.frustumCulled = false;
+        rightWin.visible = (state.weather > 0);
+        root.add(rightWin);
+
+        sideWindowWeatherMeshes.push(leftWin, rightWin);
     }
 
     // Direksiyon: fizik kodu rotation.z ile dondurur
@@ -373,6 +413,15 @@ function updateBlenderCockpit() {
     cockpitGLB.ptoMat.color.setHex(state.sweeperActive || state.isAnimating ? 0x22c55e : 0x14532d);
     if (cockpitGLB.idleMirrorMat) cockpitGLB.idleMirrorMat.color.setRGB(m.sky[0] * 0.85, m.sky[1] * 0.85, m.sky[2] * 0.85);
     _drawTachograph();
+    const glassTint = state.timeOfDay === 2
+        ? (state.weather === 2 ? 0x86a0be : 0x90a8c2)
+        : (state.timeOfDay === 1 ? 0xffe0c4 : 0xffffff);
+    if (typeof windshieldWeatherMesh !== 'undefined' && windshieldWeatherMesh && windshieldWeatherMesh.material) {
+        windshieldWeatherMesh.material.color.setHex(glassTint);
+    }
+    if (typeof sideWindowWeatherMeshes !== 'undefined' && sideWindowWeatherMeshes.length > 0 && sideWindowWeatherMeshes[0].material) {
+        sideWindowWeatherMeshes[0].material.color.setHex(glassTint);
+    }
 }
 
 // ------------------------------------------------------------------------------------------

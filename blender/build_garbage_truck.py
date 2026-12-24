@@ -99,7 +99,7 @@ def finalize_mesh(obj, smooth_angle_deg=35.0, recalc_normals=True):
     return obj
 
 
-def create_mesh_object(name, bm, mat_list, origin=(0.0, 0.0, 0.0), smooth_angle=35.0, col=None):
+def create_mesh_object(name, bm, mat_list, origin=(0.0, 0.0, 0.0), smooth_angle=35.0, col=None, recalc_normals=True):
     """Create a mesh object from bmesh whose vertices are given in world coords, shifted to `origin`."""
     ox, oy, oz = origin
     if ox != 0.0 or oy != 0.0 or oz != 0.0:
@@ -115,7 +115,7 @@ def create_mesh_object(name, bm, mat_list, origin=(0.0, 0.0, 0.0), smooth_angle=
     obj = bpy.data.objects.new(name, me)
     obj.location = Vector((ox, oy, oz))
     link_obj(obj, col)
-    finalize_mesh(obj, smooth_angle_deg=smooth_angle)
+    finalize_mesh(obj, smooth_angle_deg=smooth_angle, recalc_normals=recalc_normals)
     return obj
 
 
@@ -350,6 +350,17 @@ def _make_pbr_mat(name, color_hex, metallic=0.0, roughness=0.5, coat=0.0,
     return mat
 
 
+def _make_vertex_color_mat(name, roughness=0.8):
+    """Single material whose colours come from the mesh colour attribute `Col` (glTF COLOR_0)."""
+    mat = _make_pbr_mat(name, "#FFFFFF", metallic=0.0, roughness=roughness)
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    vc = nt.nodes.new("ShaderNodeVertexColor")
+    vc.layer_name = "Col"
+    nt.links.new(vc.outputs["Color"], bsdf.inputs["Base Color"])
+    return mat
+
+
 def _make_chevron_image(name, color1_hex, color2_hex, stripes=6, width=256, height=256):
     """Generate a crisp packed diagonal chevron texture image (glTF-embedded)."""
     img = bpy.data.images.new(name=name, width=width, height=height, alpha=False)
@@ -402,6 +413,11 @@ def setup_materials():
     mats["alu"] = _make_pbr_mat("Mat_Metal_Alu", "#C2C6CB", metallic=0.85, roughness=0.36)
     mats["chrome"] = _make_pbr_mat("Mat_Chrome_Piston", "#E5E8EC", metallic=1.0, roughness=0.08)
     mats["glass"] = _make_pbr_mat("Mat_Glass_Tint", "#18222B", metallic=0.08, roughness=0.08, coat=0.40, alpha=0.88)
+    # Kabin camlari: yari saydam koyu fume (parlama & yansima js/blender-vehicles.js icinde guclendirilir)
+    mats["cab_glass"] = _make_pbr_mat("Mat_Cab_Glass", "#0D1418", metallic=0.0, roughness=0.08, alpha=0.40)
+    mats["badge"] = _make_pbr_mat("Mat_Chrome_Badge", "#D9DDE2", metallic=0.45, roughness=0.20, coat=0.4)
+    mats["gloss"] = _make_pbr_mat("Mat_Trim_Mirror_Black", "#0B0D10", metallic=0.0, roughness=0.14, coat=0.5)
+    mats["cab_inner"] = _make_vertex_color_mat("Mat_Inner_View", roughness=0.82)
     mats["safety_tape"] = _make_pbr_mat("Mat_Safety_Tape", "#F5A623", metallic=0.05, roughness=0.28, coat=0.30)
     mats["chevron"] = _make_striped_mat("Mat_Chevron", "#E53935", "#FBC02D", stripes=6, roughness=0.32)
     mats["red_white"] = _make_striped_mat("Mat_Safety_RedWhite", "#E53935", "#F5F7FA", stripes=10, roughness=0.32)
@@ -641,13 +657,400 @@ def build_wheels(mats, col):
 # 4. CAB-OVER WHITE TRUCK CAB (`Cab_Body`)
 # ==============================================================================
 
+# Cam acikliklari (Blender: Y ileri = eksi, Z yukari)
+WS_ANGLE = -math.atan2(3.60 - 3.45, 2.66 - 1.56)   # on cam egimi ~ -7.77 deg
+WS_Y, WS_Z = -3.525, 2.11                           # on cam merkezi (kabin on yuzeyi uzerinde)
+SIDE_Y, SIDE_Z = -2.56, 2.12                        # yan cam merkezi
+
+# Ic mekan renkleri (tek materyal, renkler mesh uzerinde)
+INNER_COLORS = [
+    "#34393F",  # 0 tavan / duvar / taban
+    "#23272C",  # 1 on gogus
+    "#101214",  # 2 direksiyon, gosterge
+    "#3B4550",  # 3 koltuk
+    "#56626E",  # 4 koltuk orta serit / baslik
+    "#C68A64",  # 5 surucu ten
+    "#1F3350",  # 6 surucu mont
+    "#E9781C",  # 7 surucu yelek
+    "#15181C",  # 8 surucu sac / kep
+]
+
+
+def _paint_inner(obj):
+    """Bake per-face palette index (stored as material_index) into colour attribute, then use 1 material."""
+    me = obj.data
+    attr = me.color_attributes.new(name="Col", type='BYTE_COLOR', domain='CORNER')
+    pal = [_hex_to_rgba(h) for h in INNER_COLORS]
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            attr.data[li].color = pal[poly.material_index]
+    mat = me.materials[0]
+    idx = [0] * len(me.polygons)
+    me.polygons.foreach_set("material_index", idx)
+    me.materials.clear()
+    me.materials.append(mat)
+    me.update()
+
+
+def _carve_cab_shell(cab_yz, mats):
+    """Hollow the solid cab and cut real window openings. Returns (outer_bm, inner_bm)."""
+    def temp_obj(name, bm):
+        me = bpy.data.meshes.new(name)
+        me.materials.append(mats["cab_white"])
+        me.materials.append(mats["cab_inner"])
+        me.materials.append(mats["chassis"])
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        open_edges = sum(1 for e in bm.edges if len(e.link_faces) != 2)
+        assert open_edges == 0, f"{name}: {open_edges} open edges"
+        bm.to_mesh(me)
+        bm.free()
+        ob = bpy.data.objects.new(name, me)
+        bpy.context.scene.collection.objects.link(ob)
+        return ob
+
+    shell = bmesh.new()
+    bm_add_extruded_profile_x(shell, cab_yz, -1.16, 1.16, mat_idx=0, bevel=0.045, bevel_segs=2)
+    cutters = []
+    cavity = bmesh.new()
+    bm_add_extruded_profile_x(cavity, [
+        (-3.535, 1.30), (-3.535, 1.56), (-3.395, 2.62), (-3.22, 2.875), (-1.57, 2.895), (-1.54, 2.84), (-1.54, 1.30),
+    ], -1.105, 1.105, mat_idx=1)
+    cutters.append(cavity)
+    ws = bmesh.new()
+    bm_add_box_clean(ws, (0.0, WS_Y, WS_Z), (1.98, 0.30, 0.81), mat_idx=1, rot_euler=(WS_ANGLE, 0, 0))
+    cutters.append(ws)
+    for sx in (-1, 1):
+        sw = bmesh.new()
+        bm_add_box_clean(sw, (sx * 1.13, SIDE_Y, SIDE_Z), (0.20, 1.34, 0.70), mat_idx=1)
+        cutters.append(sw)
+
+    outer_pts, inner_pts = _outline_band(_door_outline(), 0.011)
+    for sx in (-1, 1):
+        g = bmesh.new()
+        rings = [[g.verts.new((sx * x, p.x, p.y)) for p in pts] for x, pts in ((1.146, outer_pts), (1.20, outer_pts), (1.20, inner_pts), (1.146, inner_pts))]
+        n = len(outer_pts)
+        for i in range(n):
+            j = (i + 1) % n
+            for a, b in ((0, 1), (1, 2), (2, 3), (3, 0)):
+                g.faces.new((rings[a][i], rings[a][j], rings[b][j], rings[b][i]))
+        for f in g.faces:
+            f.material_index = 2
+        cutters.append(g)
+
+    ob = temp_obj("_tmp_cab_shell", shell)
+    tmp_objs = [ob]
+    for i, c in enumerate(cutters):
+        co = temp_obj(f"_tmp_cab_cut{i}", c)
+        tmp_objs.append(co)
+        mod = ob.modifiers.new(f"cut{i}", 'BOOLEAN')
+        mod.operation = 'DIFFERENCE'
+        mod.solver = 'EXACT'
+        mod.material_mode = 'INDEX'
+        mod.object = co
+    bpy.context.view_layer.update()
+    ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    res = bmesh.new()
+    res.from_mesh(ev.to_mesh())
+    ev.to_mesh_clear()
+    bad = sum(1 for e in res.edges if len(e.link_faces) != 2)
+    assert bad == 0, f"cab shell not watertight after cut: {bad}"
+    bmesh.ops.recalc_face_normals(res, faces=res.faces)
+    outer, inner = bmesh.new(), res.copy()
+    bmesh.ops.delete(inner, geom=[f for f in inner.faces if f.material_index != 1], context='FACES')
+    bmesh.ops.delete(res, geom=[f for f in res.faces if f.material_index == 1], context='FACES')
+    for f in res.faces:
+        f.material_index = 1 if f.material_index == 2 else 0
+    _merge_bmesh(outer, res)
+    res.free()
+    for f in inner.faces:
+        f.material_index = 0
+    for o in tmp_objs:
+        me = o.data
+        bpy.data.objects.remove(o, do_unlink=True)
+        bpy.data.meshes.remove(me)
+    assert len(inner.faces) > 0
+    return outer, inner
+
+
+def _bm_add_frame(bm, center, w, h, bar_w, bar_h, depth, mat_idx, axis, angle=0.0, bevel=0.0):
+    """Rectangular gasket frame. axis='Y': front window (width along X); axis='X': side window (width along Y)."""
+    rot = Euler((angle, 0, 0), 'XYZ').to_matrix()
+    for (u, v, su, sv) in (
+        (0.0, (h - bar_h) / 2, w, bar_h), (0.0, -(h - bar_h) / 2, w, bar_h),
+        ((w - bar_w) / 2, 0.0, bar_w, h - 2 * bar_h + 0.014), (-(w - bar_w) / 2, 0.0, bar_w, h - 2 * bar_h + 0.014),
+    ):
+        off = Vector((u, 0.0, v)) if axis == 'Y' else Vector((0.0, u, v))
+        size = (su, depth, sv) if axis == 'Y' else (depth, su, sv)
+        bm_add_box_clean(bm, Vector(center) + rot @ off, size, mat_idx=mat_idx, rot_euler=(angle, 0, 0), bevel=bevel)
+
+
+def _bm_add_pane(bm, center, w, h, mat_idx, axis, angle=0.0, sx=1):
+    """Single-layer glass quad facing outward (one alpha layer instead of a double-walled box)."""
+    rot = Euler((angle, 0, 0), 'XYZ').to_matrix()
+    pts = []
+    for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        off = Vector((u * w / 2, 0.0, v * h / 2)) if axis == 'Y' else Vector((0.0, sx * u * w / 2, v * h / 2))
+        pts.append(bm.verts.new(Vector(center) + rot @ off))
+    f = bm.faces.new(pts)
+    f.material_index = mat_idx
+
+
+def _bm_add_torus(bm, center, R, r, tilt, seg=20, ring=6, mat_idx=0):
+    rot = Euler((tilt, 0, 0), 'XYZ').to_matrix()
+    grid = []
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        grid.append([bm.verts.new(Vector(center) + rot @ Vector((
+            math.cos(a) * (R + r * math.cos(2 * math.pi * j / ring)),
+            r * math.sin(2 * math.pi * j / ring),
+            math.sin(a) * (R + r * math.cos(2 * math.pi * j / ring))))) for j in range(ring)])
+    for i in range(seg):
+        for j in range(ring):
+            f = bm.faces.new((grid[i][j], grid[(i + 1) % seg][j], grid[(i + 1) % seg][(j + 1) % ring], grid[i][(j + 1) % ring]))
+            f.material_index = mat_idx
+
+
+def _bm_add_ball(bm, center, scale, mat_idx, u=12, v=8):
+    tmp = bmesh.new()
+    bmesh.ops.create_uvsphere(tmp, u_segments=u, v_segments=v, radius=1.0)
+    for vv in tmp.verts:
+        vv.co = Vector((vv.co.x * scale[0], vv.co.y * scale[1], vv.co.z * scale[2])) + Vector(center)
+    for f in tmp.faces:
+        f.material_index = mat_idx
+    _merge_bmesh(bm, tmp)
+    tmp.free()
+
+
+DRIVER_X = 0.56
+WHEEL_C, WHEEL_TILT = (DRIVER_X, -2.85, 1.83), 0.55   # blender/build_driver.py ile ayni olmali
+
+
+def build_cab_interior(mats, col, cavity_bm):
+    """Disaridan camdan gorunen hafif ic mekan (tek materyal) + ayri surucu silueti."""
+    im = bmesh.new()
+    # On gogus: govde + ust dudak + surucu gosterge kaputu + orta konsol
+    bm_add_extruded_profile_x(im, [
+        (-3.50, 1.32), (-3.50, 1.70), (-3.34, 1.735), (-3.10, 1.71), (-3.02, 1.62), (-3.10, 1.32),
+    ], -1.08, 1.08, mat_idx=1)
+    bm_add_extruded_profile_x(im, [
+        (-3.32, 1.70), (-3.26, 1.83), (-3.10, 1.84), (-3.06, 1.70),
+    ], DRIVER_X - 0.27, DRIVER_X + 0.27, mat_idx=1)
+    bm_add_box_clean(im, (DRIVER_X, -3.068, 1.765), (0.44, 0.012, 0.10), mat_idx=2, rot_euler=(-0.25, 0, 0))
+    bm_add_box_clean(im, (0.02, -3.03, 1.60), (0.40, 0.05, 0.22), mat_idx=2)
+    bm_add_box_clean(im, (0.0, -2.30, 1.42), (0.42, 1.10, 0.22), mat_idx=1, bevel=0.03)
+    # Direksiyon simidi, gobek, kollar, kolon
+    rot = Euler((WHEEL_TILT, 0, 0), 'XYZ').to_matrix()
+    _bm_add_torus(im, WHEEL_C, 0.215, 0.018, WHEEL_TILT, mat_idx=2)
+    bm_add_box_clean(im, WHEEL_C, (0.13, 0.045, 0.10), mat_idx=2, rot_euler=(WHEEL_TILT, 0, 0), bevel=0.012)
+    for ang in (0.0, math.pi, -math.pi / 2):
+        tip = Vector(WHEEL_C) + rot @ Vector((math.cos(ang) * 0.21, 0.0, math.sin(ang) * 0.21))
+        bm_add_tube_between(im, WHEEL_C, tip, 0.014, segments=6, mat_idx=2)
+    bm_add_tube_between(im, WHEEL_C, (DRIVER_X, -3.12, 1.55), 0.035, segments=8, mat_idx=2)
+    # Iki koltuk: ayak, minder + yan destekler, sirt + yan destekler, orta serit, bas dayama
+    for sx in (-1, 1):
+        x = sx * DRIVER_X
+        bm_add_box_clean(im, (x, -2.38, 1.36), (0.38, 0.40, 0.10), mat_idx=2)
+        bm_add_box_clean(im, (x, -2.42, 1.465), (0.44, 0.52, 0.13), mat_idx=3, bevel=0.03)
+        bm_add_box_clean(im, (x, -2.085, 1.80), (0.40, 0.13, 0.62), mat_idx=3, rot_euler=(-0.12, 0, 0), bevel=0.035)
+        bm_add_box_clean(im, (x, -2.155, 1.82), (0.22, 0.02, 0.50), mat_idx=4, rot_euler=(-0.12, 0, 0))
+        for sd in (-1, 1):
+            bm_add_box_clean(im, (x + sd * 0.235, -2.44, 1.485), (0.075, 0.50, 0.15), mat_idx=3, bevel=0.025)
+            bm_add_box_clean(im, (x + sd * 0.215, -2.120, 1.80), (0.075, 0.17, 0.54), mat_idx=3, rot_euler=(-0.12, 0, 0), bevel=0.03)
+            bm_add_tube_between(im, (x + sd * 0.05, -2.045, 2.06), (x + sd * 0.05, -2.035, 2.17), 0.007, segments=6, mat_idx=2)
+        bm_add_box_clean(im, (x, -2.055, 2.235), (0.27, 0.10, 0.17), mat_idx=4, rot_euler=(-0.08, 0, 0), bevel=0.035)
+    # Kapi ic panelleri, kol dayama
+    for sx in (-1, 1):
+        bm_add_box_clean(im, (sx * 1.085, -2.56, 1.60), (0.04, 1.30, 0.16), mat_idx=1, bevel=0.012)
+        bm_add_box_clean(im, (sx * 1.045, -2.42, 1.665), (0.07, 0.42, 0.045), mat_idx=2, bevel=0.012)
+    bmesh.ops.recalc_face_normals(im, faces=im.faces)
+    _merge_bmesh(im, cavity_bm)      # kabin ic duvarlari: normaller zaten iceri bakiyor
+    cavity_bm.free()
+    interior = create_mesh_object("Cab_Interior_View", im, [mats["cab_inner"]] * len(INNER_COLORS),
+                                  smooth_angle=40.0, col=col, recalc_normals=False)
+    _paint_inner(interior)
+
+    # Surucu (blender/build_driver.py uretir; ayri obje: arac park halindeyken oyunda gizlenir)
+    with bpy.data.libraries.load(os.path.join(ASSET_DIR, "driver", "cab_driver.blend"), link=False) as (src, dst):
+        dst.objects = ["Cab_Driver"]
+    driver = dst.objects[0]
+    link_obj(driver, col)
+    driver.location = (DRIVER_X, 0.0, 0.0)
+    return interior, driver
+
+
+# Kokpitteki (build_cockpit.py WIPERS) cift kollu pantograf sileceklerin aynisi: ad, x, kol, lastik, ic/dis yaricap
+WIPER_SCALE = 0.88
+WIPERS = [("Wiper_Ext_R", -0.80, 0.52, 0.70, 0.17, 0.87), ("Wiper_Ext_L", 0.13, 0.53, 0.70, 0.19, 0.89)]
+
+
+def build_exterior_wipers(mats, col):
+    """Alt kenarda yatik park eder; oyunda yerel normal ekseni etrafinda doner (updateExteriorWipers)."""
+    out = []
+    k = WIPER_SCALE
+    for name, px, arm, blade, r0, r1 in WIPERS:
+        w = bmesh.new()
+        c = (r0 + r1) / 2 * k
+        arm, blade = arm * k, blade * k
+        # yerel eksen: x boyunca kol, z yukari, -y disari
+        bm_add_cyl(w, (0, -0.014, 0), 0.023, 0.034, segments=12, axis='Y', mat_idx=0, bevel=0.004)
+        bm_add_cyl(w, (0, -0.034, 0), 0.012, 0.010, segments=8, axis='Y', mat_idx=1)
+        # iki paralel kol
+        bm_add_tube_between(w, (0.0, -0.026, 0.004), (arm, -0.023, 0.015), 0.0062, segments=6, mat_idx=0)
+        bm_add_tube_between(w, (0.015, -0.026, 0.026), (arm - 0.02, -0.023, 0.032), 0.0045, segments=6, mat_idx=0)
+        bm_add_box_clean(w, (0.012, -0.026, 0.014), (0.022, 0.010, 0.036), mat_idx=0)
+        bm_add_box_clean(w, (arm - 0.008, -0.023, 0.022), (0.034, 0.012, 0.030), mat_idx=0, bevel=0.003)
+        # ana cerceve, iki alt cerceve, tirnaklar, lastik
+        bm_add_box_clean(w, (c, -0.018, 0.026), (blade * 0.58, 0.007, 0.011), mat_idx=0, bevel=0.002)
+        for s in (-1, 1):
+            bm_add_box_clean(w, (c + s * blade * 0.27, -0.012, 0.022), (blade * 0.38, 0.006, 0.009), mat_idx=0)
+            for t in (-0.17, 0.17):
+                bm_add_box_clean(w, (c + blade * (s * 0.27 + t), -0.009, 0.019), (0.012, 0.012, 0.016), mat_idx=0)
+        bm_add_box_clean(w, (c, -0.004, 0.016), (blade, 0.009, 0.007), mat_idx=0)
+        z = 1.722
+        y = WS_Y + 0.15 * (z - WS_Z) / 1.10 - 0.036
+        ob = create_mesh_object(name, w, [mats["chassis"], mats["alu"]], smooth_angle=40.0, col=col)
+        ob.location = (px, y, z)
+        ob.rotation_euler = (WS_ANGLE, 0, 0)
+        out.append(ob)
+    return tuple(out)
+
+
+def _door_outline():
+    """Kapi derz cizgisi (y, z) - on camurlugu izler, arka alt kose tekerlek ustunde."""
+    pts = [(-1.80, 2.635), (-1.80, 1.30), (-1.835, 1.262)]
+    for i in range(9):
+        a = math.radians(66 + 84 * i / 8)
+        pts.append((-2.25 + math.cos(a) * 0.80, 0.50 + math.sin(a) * 0.80))
+    pts += [(-2.965, 0.885), (-3.345, 0.885), (-3.365, 1.56), (-3.335, 1.75), (-3.335, 2.635)]
+    return pts
+
+
+def _outline_band(pts, w):
+    """Kapali cizgiyi iki yana w/2 kaydirip bant (dis, ic) noktalarini verir."""
+    n = len(pts)
+    outer, inner = [], []
+    for i in range(n):
+        p0, p1, p2 = Vector(pts[i - 1]), Vector(pts[i]), Vector(pts[(i + 1) % n])
+        d1, d2 = (p1 - p0).normalized(), (p2 - p1).normalized()
+        n1, n2 = Vector((-d1.y, d1.x)), Vector((-d2.y, d2.x))
+        m = (n1 + n2).normalized()
+        k = (w / 2) / max(0.35, m.dot(n1))
+        outer.append(p1 + m * k)
+        inner.append(p1 - m * k)
+    return outer, inner
+
+
+def _bm_add_text(bm, text, height, mat_idx, place, depth=0.0, bold=True, spacing=1.0, resolution=2):
+    """Yaziyi mesh olarak ekler. place(u, v, d) -> dunya konumu (u: saga, v: yukari, d: disari)."""
+    cu = bpy.data.curves.new("_txt", 'FONT')
+    path = os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts", "arialbd.ttf" if bold else "arial.ttf")
+    if os.path.exists(path):
+        cu.font = bpy.data.fonts.load(path, check_existing=True)
+    cu.body, cu.align_x, cu.align_y = text, 'CENTER', 'CENTER'
+    cu.space_character, cu.resolution_u, cu.extrude = spacing, resolution, depth / 2 / height
+    ob = bpy.data.objects.new("_txt", cu)
+    bpy.context.scene.collection.objects.link(ob)
+    bpy.context.view_layer.update()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    tmp = bmesh.new()
+    tmp.from_mesh(me)
+    ys = [v.co.y for v in tmp.verts]
+    k = height / (max(ys) - min(ys))
+    mid = (max(ys) + min(ys)) / 2
+    for v in tmp.verts:
+        v.co = Vector(place(v.co.x * k, (v.co.y - mid) * k, v.co.z * height + depth / 2))
+    bmesh.ops.remove_doubles(tmp, verts=tmp.verts, dist=1e-5)
+    for f in tmp.faces:
+        f.material_index = mat_idx
+    _merge_bmesh(bm, tmp)
+    tmp.free()
+    bpy.data.objects.remove(ob, do_unlink=True)
+    bpy.data.curves.remove(cu)
+    bpy.data.meshes.remove(me)
+
+
+def build_door_and_brand(bm):
+    """Kapi: gomme kol, kilit, mentese, alt citali, esik, tutamak, belediye yazisi. On: BORVAN amblemi (uydurma marka)."""
+    GLOSS, CHROME, GREEN, RUBBER, AMBER = 8, 9, 10, 1, 4
+    for sx in (-1, 1):
+        X = 1.160
+        # gomme kapi kolu: yuva + kol + kilit
+        bm_add_box_clean(bm, (sx * (X + 0.0015), -1.925, 1.50), (0.006, 0.200, 0.092), mat_idx=GLOSS, bevel=0.002)
+        bm_add_box_clean(bm, (sx * (X + 0.017), -1.930, 1.512), (0.016, 0.168, 0.030), mat_idx=RUBBER, bevel=0.005, bevel_segs=2)
+        for dy in (-0.070, 0.070):
+            bm_add_box_clean(bm, (sx * (X + 0.008), -1.930 + dy, 1.512), (0.016, 0.018, 0.024), mat_idx=RUBBER)
+        bm_add_cyl(bm, (sx * (X + 0.006), -1.862, 1.478), 0.010, 0.008, segments=10, axis='X', mat_idx=CHROME)
+        # on kenarda iki mentese
+        for hz in (1.10, 1.50):
+            bm_add_box_clean(bm, (sx * (X + 0.007), -3.352, hz), (0.018, 0.050, 0.070), mat_idx=RUBBER, bevel=0.005)
+            bm_add_cyl(bm, (sx * (X + 0.017), -3.368, hz), 0.008, 0.082, segments=8, axis='Z', mat_idx=RUBBER)
+        # cam alti esik fitili + govde boyunca karakter cizgisi
+        bm_add_box_clean(bm, (sx * (X + 0.012), -2.56, 1.682), (0.022, 1.50, 0.018), mat_idx=RUBBER, bevel=0.004)
+        # darbe citasi
+        bm_add_box_clean(bm, (sx * (X + 0.007), -2.10, 1.355), (0.016, 0.52, 0.036), mat_idx=RUBBER, bevel=0.005)
+        # B direginde dikey tutamak
+        bm_add_polyline_tube(bm, [(sx * 1.155, -1.690, 1.42), (sx * 1.205, -1.690, 1.45), (sx * 1.205, -1.690, 2.16), (sx * 1.155, -1.690, 2.19)],
+                             0.0125, segments=8, mat_idx=RUBBER)
+        for hz in (1.42, 2.19):
+            bm_add_box_clean(bm, (sx * (X + 0.003), -1.690, hz), (0.010, 0.045, 0.055), mat_idx=RUBBER, bevel=0.003)
+        # belediye yazisi (kapi paneli, camin alti)
+        side = lambda u, v, d, yc, zc, s=sx: (s * (X + 0.0012 + d), yc + s * u, zc + v)
+        _bm_add_text(bm, "BELED\u0130YE", 0.074, GREEN, lambda u, v, d: side(u, v, d, -2.60, 1.585), spacing=1.08)
+        _bm_add_text(bm, "TEM\u0130ZL\u0130K \u0130\u015eLER\u0130", 0.034, GREEN, lambda u, v, d: side(u, v, d, -2.60, 1.505), spacing=1.10)
+
+    # On: parlak siyah marka bandi + krom cizgi + harfler + amblem
+    slope = -math.atan2(0.02, 0.72)
+    fy = lambda z: -3.58 - 0.02 * (z - 0.84) / 0.72
+    bm_add_box_clean(bm, (0.0, fy(1.50) - 0.022, 1.500), (1.86, 0.050, 0.150), mat_idx=GLOSS, rot_euler=(slope, 0, 0), bevel=0.012, bevel_segs=2)
+    bm_add_box_clean(bm, (0.0, fy(1.42) - 0.040, 1.421), (1.80, 0.022, 0.012), mat_idx=CHROME, rot_euler=(slope, 0, 0), bevel=0.003)
+    _bm_add_text(bm, "BORVAN", 0.076, CHROME, lambda u, v, d: (u, fy(1.503) - 0.0465 - d, 1.503 + v), depth=0.012, spacing=1.75, resolution=4)
+    # Amblem: krom altigen halka, siyah zemin, uc ruzgar kanadi (bora)
+    ez, ey = 1.205, fy(1.205) - 0.052
+    def ngon_ring(r0, r1, y0, y1, mat, n=6, rot=math.pi / 6):
+        tmp = bmesh.new()
+        ring = lambda r, y: [tmp.verts.new((math.cos(rot + 2 * math.pi * i / n) * r, y, ez + math.sin(rot + 2 * math.pi * i / n) * r)) for i in range(n)]
+        a, b, c, d = ring(r1, y0), ring(r1 * 0.965, y1), ring(r0, y1), ring(r0, y0)
+        for i in range(n):
+            j = (i + 1) % n
+            for p, q in ((a, b), (b, c), (c, d)):
+                tmp.faces.new((p[i], p[j], q[j], q[i]))
+        for f in tmp.faces:
+            f.material_index = mat
+        bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
+        _merge_bmesh(bm, tmp)
+        tmp.free()
+    ngon_ring(0.110, 0.132, ey + 0.03, ey - 0.016, CHROME)
+    tmp = bmesh.new()
+    tmp.faces.new([tmp.verts.new((math.cos(math.pi / 6 + math.pi / 3 * i) * 0.112, ey - 0.004, ez + math.sin(math.pi / 6 + math.pi / 3 * i) * 0.112)) for i in range(6)])
+    for f in tmp.faces:
+        f.material_index = GLOSS
+    _merge_bmesh(bm, tmp)
+    tmp.free()
+    for i, (x0, x1) in enumerate(((-0.074, 0.040), (-0.060, 0.066), (-0.036, 0.078))):
+        z0 = ez - 0.052 + i * 0.038
+        prof = [(x0, z0), (x1 - 0.022, z0 + 0.012), (x1, z0 + 0.040), (x0 + 0.024, z0 + 0.024)]
+        w = bmesh.new()
+        lo = [w.verts.new((x, ey - 0.004, z)) for x, z in prof]
+        hi = [w.verts.new((x * 0.97, ey - 0.015, z)) for x, z in prof]
+        w.faces.new(hi)
+        for k in range(4):
+            w.faces.new((lo[k], lo[(k + 1) % 4], hi[(k + 1) % 4], hi[k]))
+        bmesh.ops.recalc_face_normals(w, faces=w.faces)
+        for f in w.faces:
+            f.material_index = CHROME
+        _merge_bmesh(bm, w)
+        w.free()
+
+
 def build_cab(mats, col):
     bm = bmesh.new()
     # Slots: 0=cab_white, 1=chassis(rubber/trim), 2=glass, 3=light_white, 4=light_amber, 5=alu, 6=interior, 7=plate_blank
     mlist = [
-        mats["cab_white"], mats["chassis"], mats["glass"],
+        mats["cab_white"], mats["chassis"], mats["cab_glass"],
         mats["light_white"], mats["light_amber"], mats["alu"],
         mats["interior"], mats["plate_blank"],
+        mats["gloss"], mats["badge"], mats["green_dark"],   # 8 parlak siyah, 9 krom, 10 yazi yesili
     ]
 
     # --- Main Cab Shell with TRUE Arched Front Wheel Well Cutout ---
@@ -677,7 +1080,10 @@ def build_cab(mats, col):
     cab_yz.append((-2.88, 0.62))  # front skirt behind bumper
     cab_yz.append((-3.42, 0.62))  # meets front bumper cleanly
 
-    bm_add_extruded_profile_x(bm, cab_yz, -1.16, 1.16, mat_idx=0, bevel=0.045, bevel_segs=2)
+    # Ici bos kabuk + gercek cam acikliklari; ic yuzeyler Cab_Interior_View objesine gider
+    shell_bm, cavity_bm = _carve_cab_shell(cab_yz, mats)
+    _merge_bmesh(bm, shell_bm)
+    shell_bm.free()
 
     # One-piece dark wheel-well liner across the full cab width + inner closing walls + dark underfloor
     liner_pts = []
@@ -736,9 +1142,9 @@ def build_cab(mats, col):
         bm_add_box_clean(bm, (sx * 1.172, -1.68, 1.18), (0.024, 0.11, 0.048), mat_idx=4, bevel=0.004)
 
     # --- Front Radiator Grille (clean dark louvers, NO brand logo) ---
-    bm_add_box_clean(bm, (0.0, -3.602, 1.24), (1.82, 0.045, 0.56), mat_idx=1, bevel=0.018)
+    bm_add_box_clean(bm, (0.0, -3.600, 1.20), (1.82, 0.045, 0.48), mat_idx=1, bevel=0.018)
     for k in range(5):
-        gz = 1.04 + k * 0.10
+        gz = 1.01 + k * 0.088
         bm_add_box_clean(bm, (0.0, -3.628, gz), (1.72, 0.026, 0.038), mat_idx=1, bevel=0.004)
     # Corner air deflectors (vertical aerodynamic channels on front cab corners)
     for sx in (-1, 1):
@@ -747,25 +1153,11 @@ def build_cab(mats, col):
     # --- Windshield, Rubber Gasket, Wipers & Sun Visor (FLUSH with raked cab face!) ---
     # Front cab face runs from (-3.60, 1.56) at bottom to (-3.45, 2.66) at top.
     # Negative X rotation tilts +Z backward toward +Y, matching the cab's exact slope!
-    ws_angle = -math.atan2(3.60 - 3.45, 2.66 - 1.56)  # ~ -7.77 deg
-    # Exact point on cab plane at Z = 2.11: Y = -3.60 + 0.15 * ((2.11 - 1.56) / 1.10) = -3.525
-    ws_y, ws_z = -3.525, 2.11
-    # Flush black rubber gasket frame (slightly proud of the white front plane by ~1.5cm)
-    bm_add_box_clean(bm, (0.0, ws_y - 0.012, ws_z), (2.14, 0.045, 0.96), mat_idx=1, rot_euler=(ws_angle, 0, 0), bevel=0.012)
-    # Flush tinted glass pane (proud of gasket by ~1cm, clean zero Z-fighting)
-    bm_add_box_clean(bm, (0.0, ws_y - 0.028, ws_z), (2.02, 0.028, 0.85), mat_idx=2, rot_euler=(ws_angle, 0, 0), bevel=0.006)
-
-    # Subtle interior silhouette behind glass (dashboard, seats, steering wheel on +X driver side)
-    bm_add_box_clean(bm, (0.0, -3.22, 1.56), (2.00, 0.42, 0.24), mat_idx=6, bevel=0.02)
-    for sx in (-1, 1):
-        bm_add_box_clean(bm, (sx * 0.56, -2.25, 1.72), (0.52, 0.48, 0.78), mat_idx=6, bevel=0.04)
-    bm_add_cyl(bm, (0.56, -2.92, 1.82), 0.21, 0.035, segments=16, axis='Y', mat_idx=6, rot_euler=(0.45, 0, 0))
-
-    # Two windshield wipers resting flush on the sloped windshield surface
-    for wx in (-0.48, 0.36):
-        # Pivot base at bottom of windshield (Z = 1.65 -> Y = -3.588)
-        bm_add_tube_between(bm, (wx, -3.615, 1.66), (wx + 0.26, -3.568, 1.98), 0.011, segments=6, mat_idx=1)
-        bm_add_box_clean(bm, (wx + 0.27, -3.572, 1.99), (0.52, 0.016, 0.022), mat_idx=1, rot_euler=(ws_angle, 0.12, 0))
+    ws_angle, ws_y, ws_z = WS_ANGLE, WS_Y, WS_Z
+    # Black rubber gasket frame around the real opening (slightly proud of the white front plane)
+    _bm_add_frame(bm, (0.0, ws_y - 0.012, ws_z), 2.14, 0.96, 0.085, 0.080, 0.045, 1, 'Y', angle=ws_angle, bevel=0.006)
+    # Single-layer smoked glass pane seated inside the gasket
+    _bm_add_pane(bm, (0.0, ws_y - 0.020, ws_z), 2.02, 0.85, 2, 'Y', angle=ws_angle)
 
     # Exterior roof sun visor (sloped cleanly above windshield top)
     bm_add_box_clean(bm, (0.0, -3.54, 2.74), (2.22, 0.24, 0.09), mat_idx=1, rot_euler=(0.30, 0, 0), bevel=0.015)
@@ -777,13 +1169,11 @@ def build_cab(mats, col):
     for sx in (-1, 1):
         wx = sx * 1.158
         # Side window rubber seal
-        bm_add_box_clean(bm, (wx, -2.56, 2.12), (0.035, 1.48, 0.84), mat_idx=1, bevel=0.01)
+        _bm_add_frame(bm, (wx, SIDE_Y, SIDE_Z), 1.48, 0.84, 0.075, 0.075, 0.035, 1, 'X', bevel=0.006)
         # Side tinted glass
-        bm_add_box_clean(bm, (wx + sx * 0.012, -2.56, 2.12), (0.022, 1.38, 0.74), mat_idx=2, bevel=0.005)
+        _bm_add_pane(bm, (wx + sx * 0.008, SIDE_Y, SIDE_Z), 1.38, 0.74, 2, 'X', sx=sx)
         # Vertical window divider mullion
         bm_add_box_clean(bm, (wx + sx * 0.018, -2.96, 2.12), (0.020, 0.035, 0.78), mat_idx=1)
-        # Door handle
-        bm_add_box_clean(bm, (sx * 1.175, -1.86, 1.46), (0.04, 0.18, 0.055), mat_idx=1, bevel=0.008)
         # Recessed 2-step entry stairs positioned cleanly AHEAD of wheel arch (Y = -3.34..-2.96, zero overlap!)
         bm_add_box_clean(bm, (sx * 1.11, -3.14, 0.70), (0.14, 0.36, 0.30), mat_idx=1, bevel=0.008)
         bm_add_box_clean(bm, (sx * 1.13, -3.14, 0.58), (0.13, 0.32, 0.024), mat_idx=5, bevel=0.003)
@@ -814,7 +1204,12 @@ def build_cab(mats, col):
     # Rear cab air intake snorkel behind left (+X) cab corner
     bm_add_box_clean(bm, (0.86, -1.42, 2.10), (0.22, 0.14, 1.55), mat_idx=1, bevel=0.02)
 
-    return create_mesh_object("Cab_Body", bm, mlist, origin=(0.0, 0.0, 0.0), smooth_angle=35.0, col=col)
+    build_door_and_brand(bm)
+    cab = create_mesh_object("Cab_Body", bm, mlist, origin=(0.0, 0.0, 0.0), smooth_angle=35.0, col=col)
+    # Kabin gizlenince (kokpit kamerasi) ic mekan & surucu de onunla gizlenir
+    for part in build_cab_interior(mats, col, cavity_bm) + build_exterior_wipers(mats, col):
+        _parent_keep_world(part, cab)
+    return cab
 
 
 # ==============================================================================
@@ -1156,13 +1551,13 @@ def build_tailgate_and_lifter(mats, col):
         # Hinge barrel
         bm_add_cyl(fbm, (sx * 1.06, 3.22, 0.66), 0.026, 0.46, segments=10, axis='Y', mat_idx=2)
         # Green outer frame
-        bm_add_box_clean(fbm, (sx * 1.24, 3.22, 0.66), (0.38, 0.48, 0.055), mat_idx=0, bevel=0.006)
+        bm_add_box_clean(fbm, (sx * 1.31, 3.22, 0.66), (0.52, 0.48, 0.055), mat_idx=0, bevel=0.006)
         # Grated brushed-aluminum standing surface (slats)
         for k in range(6):
             sy = 3.03 + k * 0.076
-            bm_add_box_clean(fbm, (sx * 1.24, sy, 0.688), (0.32, 0.042, 0.018), mat_idx=1, bevel=0.002)
+            bm_add_box_clean(fbm, (sx * 1.31, sy, 0.688), (0.46, 0.042, 0.018), mat_idx=1, bevel=0.002)
         # Outer kick-stop rim
-        bm_add_box_clean(fbm, (sx * 1.42, 3.22, 0.70), (0.025, 0.48, 0.06), mat_idx=0, bevel=0.004)
+        bm_add_box_clean(fbm, (sx * 1.56, 3.22, 0.70), (0.025, 0.48, 0.06), mat_idx=0, bevel=0.004)
         parts[f"Footboard_{side}"] = create_mesh_object(
             f"Footboard_{side}", fbm, fbmlist, origin=tuple(fb_origin), smooth_angle=35.0, col=col
         )
@@ -1173,21 +1568,14 @@ def build_tailgate_and_lifter(mats, col):
         gmlist = [mats["green"], mats["chassis"]]
         # Outer vertical + angled grab rail next to footboard
         bm_add_polyline_tube(gbm, [
-            (sx * 1.20, 3.34, 1.14),
-            (sx * 1.32, 3.34, 1.18),
-            (sx * 1.32, 3.20, 1.98),
-            (sx * 1.20, 3.16, 2.02),
-        ], 0.020, segments=10, mat_idx=0)
-        # Secondary side-facing handle for stepping up
-        bm_add_polyline_tube(gbm, [
-            (sx * 1.21, 2.98, 1.26),
-            (sx * 1.30, 2.98, 1.26),
-            (sx * 1.30, 2.98, 1.88),
-            (sx * 1.21, 2.98, 1.88),
-        ], 0.018, segments=10, mat_idx=0)
+            (sx * 1.20, 3.00, 1.14),
+            (sx * 1.33, 3.00, 1.18),
+            (sx * 1.33, 3.00, 1.98),
+            (sx * 1.20, 3.00, 2.02),
+        ], 0.018, segments=8, mat_idx=0)   # gorevlinin onunde tek demir: el (IK) buradan tutar
         # Mounting flanges
         for pz in (1.14, 2.02):
-            bm_add_box_clean(gbm, (sx * 1.21, 3.25, pz), (0.03, 0.10, 0.10), mat_idx=1, bevel=0.004)
+            bm_add_box_clean(gbm, (sx * 1.21, 3.00, pz), (0.03, 0.10, 0.10), mat_idx=1, bevel=0.004)
         parts[f"GrabRail_{side}"] = create_mesh_object(
             f"GrabRail_{side}", gbm, gmlist, origin=(sx * 1.22, 3.22, 1.58), smooth_angle=35.0, col=col
         )

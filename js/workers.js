@@ -335,6 +335,27 @@ function stepWorkerAlongPath(w, path, speed, dt, isPushing) {
     return false;
 }
 
+// Iki kemikli ters kinematik (IK): el, tutunma demirindeki noktaya kilitlenir; govde sallansa da el demirde kalir
+const _ikT = new THREE.Vector3(), _ikV = new THREE.Vector3(), _ikF = new THREE.Vector3(), _ikQ = new THREE.Quaternion();
+const _ikX = new THREE.Vector3(1, 0, 0);
+function _gripRailIK(w, arm, alpha) {
+    const torso = arm.shoulder.parent;
+    w.group.updateWorldMatrix(true, false);
+    w.pelvis.updateWorldMatrix(false, true);
+    _ikT.copy(w.railGrip);
+    w.group.parent.localToWorld(_ikT);
+    torso.worldToLocal(_ikT).sub(arm.shoulder.position);
+    const up = arm.elbow.position;
+    _ikF.set(up.x > 0 ? -0.004 : 0.004, -0.322, 0); // dirsekten avuc ortasina
+    const a = up.length(), b = _ikF.length();
+    const d = Math.max(0.12, Math.min(a + b - 0.004, _ikT.length()));
+    const bend = -Math.acos(Math.max(-1, Math.min(1, (d * d - a * a - b * b) / (2 * a * b))));
+    _ikV.copy(_ikF).applyAxisAngle(_ikX, bend).add(up).normalize();
+    _ikQ.setFromUnitVectors(_ikV, _ikT.normalize());
+    arm.shoulder.quaternion.slerp(_ikQ, alpha);
+    _lerpRot(arm.elbow, bend, 0, 0, alpha);
+}
+
 function setWorkerRidePose(w, elapsed, dt) {
     const stepDt = Math.min(0.05, Math.max(0.004, (typeof dt === 'number' && dt > 0) ? dt : 0.016));
     const baseY = w.pelvisBaseY || 0.90;
@@ -426,8 +447,12 @@ function setWorkerRidePose(w, elapsed, dt) {
     const innerArm = isLeftWorker ? w.leftArm : w.rightArm;
     const outerArm = isLeftWorker ? w.rightArm : w.leftArm;
     const gripTension = Math.abs(w._latPos) * 0.38 + Math.abs(w._lonPos) * 0.45;
-    _lerpRot(innerArm.shoulder, -0.78 - gripTension * 0.26, -w.side * 0.26, -w.side * 0.14, k);
-    _lerpRot(innerArm.elbow, -1.08 + gripTension * 0.22, 0, 0, k);
+    if (w.railGrip && w.group.parent === tailgateBody) {
+        _gripRailIK(w, innerArm, 1.0 - Math.exp(-stepDt * 20.0));
+    } else {
+        _lerpRot(innerArm.shoulder, -0.78 - gripTension * 0.26, -w.side * 0.26, -w.side * 0.14, k);
+        _lerpRot(innerArm.elbow, -1.08 + gripTension * 0.22, 0, 0, k);
+    }
 
     if (isLeftWorker) {
         // Left worker: relaxed hand resting near hip/belt, swings slightly to counterbalance turns & braking

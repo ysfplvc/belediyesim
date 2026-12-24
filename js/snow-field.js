@@ -133,26 +133,7 @@ const SnowField = (function () {
         }
 
         const hasOuterCurb = typeof sampleOuterCurbHeight === 'function';
-        const hasBump = typeof sampleSpeedBumpHeight === 'function';
         const hasRelief = typeof sampleTerrainRelief === 'function';
-        const hasSpeedBumps = typeof SPEED_BUMPS !== 'undefined' && SPEED_BUMPS.length > 0;
-        const sampleBumpClear = (wx, wz) => {
-            if (!hasSpeedBumps) return 0;
-            let best = 0;
-            for (let i = 0; i < SPEED_BUMPS.length; i++) {
-                const b = SPEED_BUMPS[i];
-                const across = b.axis === 'ns' ? Math.abs(wx - b.x) : Math.abs(wz - b.z);
-                if (across > b.halfW + 0.25) continue;
-                const along = b.axis === 'ns' ? Math.abs(wz - b.z) : Math.abs(wx - b.x);
-                if (along > b.halfL + 0.55) continue;
-                const sideFade = across > b.halfW - 0.35 ? _clamp((b.halfW + 0.25 - across) / 0.60, 0, 1) : 1.0;
-                const innerL = b.halfL * 0.80;
-                const lenFade = along <= innerL ? 1.0 : _clamp((b.halfL + 0.55 - along) / (b.halfL + 0.55 - innerL), 0, 1);
-                const c = sideFade * lenFade * lenFade * (3.0 - 2.0 * lenFade);
-                if (c > best) best = c;
-            }
-            return best;
-        };
 
         for (let iz = 0; iz < TEX_H; iz++) {
             const wz = MIN_Z + (iz / (TEX_H - 1)) * WORLD_D;
@@ -228,7 +209,6 @@ const SnowField = (function () {
                     }
                 } else if (onCityRoad) {
                     roadFlag = 255;
-                    const bumpH = hasBump ? sampleSpeedBumpHeight(wx, wz) : 0;
                     const minRd = onLfRoad ? Math.abs(wz + 48) : (dX < dZ ? dX : dZ);
                     const u = _clamp(minRd / 6.0, 0, 1);
                     baseY = 0.044 + (1.0 - u * u) * 0.012;
@@ -277,11 +257,6 @@ const SnowField = (function () {
                     if (trackPress > 0.01) {
                         depth = Math.max(0.085, depth - trackPress * 0.046);
                         compact = Math.max(compact, trackPress * 0.26);
-                    }
-                    const bumpClear = sampleBumpClear(wx, wz);
-                    if (bumpClear > 0.005) {
-                        depth *= (1.0 - bumpClear);
-                        compact = Math.max(compact, bumpClear * 0.42);
                     }
                 } else if (onLandfillPad) {
                     const rel = hasRelief ? sampleTerrainRelief(wx, wz, false) : 0;

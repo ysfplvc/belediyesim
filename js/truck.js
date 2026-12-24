@@ -433,11 +433,7 @@ function buildCab() {
     bumper.castShadow = true;
     g.add(bumper);
 
-    // Recessed Headlights, Turn Signals, Lower Fog Lights + Real SpotLights & Volumetric Cones
-    const coneMat = new THREE.MeshBasicMaterial({
-        color: 0xfff3c4, transparent: true, opacity: 0.042,
-        depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending
-    });
+    // Recessed Headlights, Turn Signals, Lower Fog Lights + Real SpotLights
     [-0.86, 0.86].forEach(hx => {
         const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.20, 0.08), truckMats.lightWhite);
         hl.position.set(hx, 0.82, 3.77);
@@ -458,13 +454,6 @@ function buildCab() {
         spot.target = spotTgt;
         g.add(spot);
         headlightSpots.push(spot);
-
-        // Soft volumetric beam cone
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(2.6, 16, 14, 1, true), coneMat);
-        cone.rotation.x = -Math.PI / 2 - 0.07;
-        cone.position.set(hx, 0.58, 11.7);
-        g.add(cone);
-        headlightCones.push(cone);
 
         const hz = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.08), truckMats.lightAmber.clone());
         hz.position.set(hx * 1.24, 0.82, 3.77);

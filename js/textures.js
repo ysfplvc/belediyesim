@@ -818,16 +818,22 @@ function buildTextures() {
         rctx.stroke(); rbctx.stroke();
     }
 
-    // Crisp weathered lane markings (tile = 14m long -> ~3.5m dash)
-    rctx.fillStyle = 'rgba(222,224,218,0.88)';
+    // Natural matte weathered lane markings (anti-glare at night under headlights & wet bloom!)
+    rctx.fillStyle = 'rgba(154,160,158,0.80)';
     rctx.fillRect(502, 70, 20, 320);
     rctx.fillRect(502, 580, 20, 320);
-    rctx.fillStyle = 'rgba(214,216,210,0.48)';
+    rctx.fillStyle = 'rgba(146,152,150,0.42)';
     rctx.fillRect(36, 0, 14, 1024);
     rctx.fillRect(974, 0, 14, 1024);
+    // Keep painted stripes strictly matte in roughness map so night headlights never cause neon glare
+    rrctx.fillStyle = 'rgb(248,248,248)';
+    rrctx.fillRect(250, 35, 12, 160);
+    rrctx.fillRect(250, 290, 12, 160);
+    rrctx.fillRect(17, 0, 9, 512);
+    rrctx.fillRect(486, 0, 9, 512);
     // Faint tire chipping across painted lines
     for (let i = 0; i < 180; i++) {
-        rctx.fillStyle = 'rgba(98,104,112,0.42)';
+        rctx.fillStyle = 'rgba(94,100,108,0.46)';
         rctx.fillRect(498 + Math.random() * 28, Math.random() * 1024, 4, 6);
     }
 
@@ -1675,7 +1681,7 @@ function buildTextures() {
     for (let i = 0; i < 460; i++) {
         const sx = 38 + Math.random() * 180;
         const sy = Math.random() * 256;
-        tt.fillStyle = Math.random() < 0.55 ? 'rgba(24, 32, 42, 0.26)' : 'rgba(156, 174, 196, 0.24)';
+        tt.fillStyle = Math.random() < 0.55 ? 'rgba(24, 32, 42, 0.26)' : 'rgba(156, 174, 194, 0.24)';
         tt.fillRect(sx, sy, 2 + Math.random() * 5, 2 + Math.random() * 4);
     }
 
@@ -2097,20 +2103,46 @@ function buildTextures() {
     Tex.snowRough.repeat.set(16, 16);
     Tex.snowRough.anisotropy = 8;
 
-    // 16. Dynamic Windshield Rain & Snow Accumulation Canvas (crystal-clear glass + subtle real droplets!)
+    // 16. Dynamic Windshield & Side Window Weather Layers
     makeWindshieldWeatherCanvas();
+    makeSideWindowWeatherCanvas();
 }
 
 // =========================================================================
-// DYNAMIC WINDSHIELD RAIN / SNOW (CRYSTAL-CLEAR GLASS, ZERO OPAQUE WHITE WALL!)
+// DYNAMIC FRONT WINDSHIELD & SIDE WINDOWS:
+// - RAIN: Persistent translucent wet-glass film (wiped clean by wipers!) +
+//         clearly visible small-to-medium refractive droplets & thin rivulets
+// - SNOW: Rich persistent multi-lobe snow buildup + slow 10-22s melting channels
 // =========================================================================
 const WS_W = 1024, WS_H = 512;
+const SW_W = 1024, SW_H = 512;
+const FILM_W = 512, FILM_H = 256;
+
 const _wsState = {
     lastMode: -1,
     dirty: false,
     prevAngles: [],
+    accumDt: 0,
     fadeTimer: 0,
-    streaks: []
+    filmCanvas: null,
+    filmCtx: null,
+    rainDrops: [],
+    rainSlides: [],
+    snowSpots: [],
+    meltBeads: []
+};
+
+const _swState = {
+    lastMode: -1,
+    dirty: false,
+    accumDt: 0,
+    fadeTimer: 0,
+    filmCanvas: null,
+    filmCtx: null,
+    rainDrops: [],
+    rainSlides: [],
+    snowSpots: [],
+    meltBeads: []
 };
 
 function makeWindshieldWeatherCanvas() {
@@ -2125,211 +2157,641 @@ function makeWindshieldWeatherCanvas() {
     Tex.wsWeatherTex.minFilter = THREE.LinearFilter;
     Tex.wsWeatherTex.magFilter = THREE.LinearFilter;
     Tex.wsWeatherTex.needsUpdate = true;
+
+    const fc = document.createElement('canvas');
+    fc.width = FILM_W;
+    fc.height = FILM_H;
+    _wsState.filmCanvas = fc;
+    _wsState.filmCtx = fc.getContext('2d');
+}
+
+function makeSideWindowWeatherCanvas() {
+    const c = document.createElement('canvas');
+    c.width = SW_W;
+    c.height = SW_H;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, SW_W, SW_H);
+    Tex.sideWeatherCanvas = c;
+    Tex.sideWeatherCtx = ctx;
+    Tex.sideWeatherTex = new THREE.CanvasTexture(c);
+    Tex.sideWeatherTex.minFilter = THREE.LinearFilter;
+    Tex.sideWeatherTex.magFilter = THREE.LinearFilter;
+    Tex.sideWeatherTex.needsUpdate = true;
+
+    const fc = document.createElement('canvas');
+    fc.width = FILM_W;
+    fc.height = FILM_H;
+    _swState.filmCanvas = fc;
+    _swState.filmCtx = fc.getContext('2d');
 }
 
 function clearWindshieldWeather() {
-    if (!Tex.wsWeatherCtx || !Tex.wsWeatherTex) return;
-    Tex.wsWeatherCtx.clearRect(0, 0, WS_W, WS_H);
-    Tex.wsWeatherTex.needsUpdate = true;
-    _wsState.dirty = false;
-    _wsState.streaks.length = 0;
-    _wsState.prevAngles.length = 0;
-}
-
-// Subtle translucent corner frost vignette drawn ONLY along outer glass edges (NEVER covers center road!)
-function _drawEdgeFrost(ctx, alphaScale = 1.0) {
-    const gL = ctx.createLinearGradient(0, 0, 115, 0);
-    gL.addColorStop(0.0, `rgba(220,235,248,${(0.28 * alphaScale).toFixed(3)})`);
-    gL.addColorStop(1.0, 'rgba(220,235,248,0)');
-    ctx.fillStyle = gL; ctx.fillRect(0, 0, 115, WS_H);
-
-    const gR = ctx.createLinearGradient(WS_W, 0, WS_W - 115, 0);
-    gR.addColorStop(0.0, `rgba(220,235,248,${(0.28 * alphaScale).toFixed(3)})`);
-    gR.addColorStop(1.0, 'rgba(220,235,248,0)');
-    ctx.fillStyle = gR; ctx.fillRect(WS_W - 115, 0, 115, WS_H);
-
-    const gT = ctx.createLinearGradient(0, 0, 0, 74);
-    gT.addColorStop(0.0, `rgba(220,235,248,${(0.26 * alphaScale).toFixed(3)})`);
-    gT.addColorStop(1.0, 'rgba(220,235,248,0)');
-    ctx.fillStyle = gT; ctx.fillRect(0, 0, WS_W, 74);
-}
-
-function seedWindshieldWeather(weatherMode) {
-    if (!Tex.wsWeatherCtx || !Tex.wsWeatherTex) return;
-    const ctx = Tex.wsWeatherCtx;
-    ctx.clearRect(0, 0, WS_W, WS_H);
-    _wsState.streaks.length = 0;
-    if (weatherMode === 1) {
-        // Light delicate micro-beads — crystal-clear sightline!
-        for (let i = 0; i < 240; i++) {
-            _drawRainDrop(ctx, Math.random() * WS_W, Math.random() * WS_H, 1.0 + Math.random() * 1.9);
-        }
-        _wsState.dirty = true;
-    } else if (weatherMode === 2) {
-        // Soft edge frost ONLY on outer corners + sparse tiny snow specks
-        _drawEdgeFrost(ctx, 0.9);
-        for (let i = 0; i < 200; i++) {
-            const x = Math.random() * WS_W;
-            const y = Math.random() * WS_H;
-            _drawSnowFlake(ctx, x, y, 0.9 + Math.random() * 2.1);
-        }
-        _wsState.dirty = true;
-    } else {
-        _wsState.dirty = false;
+    if (Tex.wsWeatherCtx && Tex.wsWeatherTex) {
+        Tex.wsWeatherCtx.clearRect(0, 0, WS_W, WS_H);
+        Tex.wsWeatherTex.needsUpdate = true;
     }
-    Tex.wsWeatherTex.needsUpdate = true;
+    if (_wsState.filmCtx) _wsState.filmCtx.clearRect(0, 0, FILM_W, FILM_H);
+    _wsState.dirty = false;
+    _wsState.accumDt = 0;
+    _wsState.fadeTimer = 0;
+    _wsState.prevAngles.length = 0;
+    _wsState.rainDrops.length = 0;
+    _wsState.rainSlides.length = 0;
+    _wsState.snowSpots.length = 0;
+    _wsState.meltBeads.length = 0;
+
+    if (Tex.sideWeatherCtx && Tex.sideWeatherTex) {
+        Tex.sideWeatherCtx.clearRect(0, 0, SW_W, SW_H);
+        Tex.sideWeatherTex.needsUpdate = true;
+    }
+    if (_swState.filmCtx) _swState.filmCtx.clearRect(0, 0, FILM_W, FILM_H);
+    _swState.dirty = false;
+    _swState.accumDt = 0;
+    _swState.fadeTimer = 0;
+    _swState.rainDrops.length = 0;
+    _swState.rainSlides.length = 0;
+    _swState.snowSpots.length = 0;
+    _swState.meltBeads.length = 0;
 }
 
-function _drawRainDrop(ctx, x, y, r) {
-    // Realistic glass droplet: almost transparent interior + crisp sky glint + tiny lower refraction crescent
-    ctx.fillStyle = 'rgba(180, 210, 238, 0.14)';
-    ctx.beginPath();
-    ctx.ellipse(x, y, r * 0.78, r * 1.25, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(25, 42, 60, 0.24)';
-    ctx.lineWidth = 0.65;
-    ctx.beginPath();
-    ctx.ellipse(x, y + r * 0.18, r * 0.74, r * 1.12, 0, 0.15, Math.PI - 0.15);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(245, 252, 255, 0.58)';
-    ctx.beginPath();
-    ctx.arc(x - r * 0.22, y - r * 0.42, Math.max(0.45, r * 0.28), 0, Math.PI * 2);
-    ctx.fill();
-}
-
-function _drawSnowFlake(ctx, x, y, r) {
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0.0, 'rgba(248, 252, 255, 0.62)');
-    g.addColorStop(0.50, 'rgba(232, 242, 252, 0.24)');
-    g.addColorStop(1.0, 'rgba(220, 236, 250, 0.0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-}
-
-// Convert cockpit windshield local point (wx, wy) to 1024x512 canvas pixels (matches glass y=1.99..3.17)
+// Convert cockpit windshield local point (wx, wy) to 1024x512 canvas pixels
 // (Blender kokpiti yuklenince js/cockpit.js bu olculeri yeni cama gore gunceller)
 const _wsGlass = { w: 2.40, y0: 1.99, h: 1.18 };
 function _wsToCanvasX(wx) { return (0.5 - wx / _wsGlass.w) * WS_W; }
 function _wsToCanvasY(wy) { return (1.0 - (wy - _wsGlass.y0) / _wsGlass.h) * WS_H; }
 
+// Realistic small-to-medium optical water bead (clearly visible in day & night, NEVER giant soap bubbles!)
+function _drawWaterDrop(ctx, x, y, r, alpha = 1.0) {
+    const cr = r > 4.2 ? 4.2 : r;
+    const rx = cr * 0.80;
+    const ry = cr * 1.18;
+
+    // 1. Crisp dark refractive bottom shadow crescent (makes droplet read clearly over bright roads/sky)
+    ctx.fillStyle = `rgba(6, 15, 26, ${(0.58 * alpha).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y + cr * 0.24, rx * 1.04, ry * 0.90, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Translucent glass-water body (low alpha -> NEVER chalky or soapy!)
+    ctx.fillStyle = `rgba(150, 188, 220, ${(0.17 * alpha).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Lower internal light-refraction caustic arc (gives authentic liquid shine at night too!)
+    if (cr >= 1.9) {
+        ctx.strokeStyle = `rgba(225, 244, 255, ${(0.56 * alpha).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.65, cr * 0.20);
+        ctx.beginPath();
+        ctx.ellipse(x, y + cr * 0.08, rx * 0.68, ry * 0.72, 0, 0.28, Math.PI - 0.28);
+        ctx.stroke();
+    }
+
+    // 4. Crisp upper-left sky specular pinpoint
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.88 * alpha).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(x - cr * 0.24, y - cr * 0.36, Math.max(0.55, cr * 0.27), 0, Math.PI * 2);
+    ctx.fill();
+}
+
+// Translucent watery film dabs stamped onto offscreen filmCanvas so unwiped glass gets visibly wet!
+function _stampWetFilmDab(fctx, fx, fy, fr) {
+    const g = fctx.createRadialGradient(fx, fy, 0, fx, fy, fr);
+    g.addColorStop(0.0, 'rgba(130, 162, 188, 0.055)');
+    g.addColorStop(0.62, 'rgba(24, 42, 60, 0.048)');
+    g.addColorStop(1.0, 'rgba(24, 42, 60, 0.0)');
+    fctx.fillStyle = g;
+    fctx.beginPath();
+    fctx.arc(fx, fy, fr, 0, Math.PI * 2);
+    fctx.fill();
+}
+
+// Translucent frost + snowy sill buildup along outer glass borders (Snow mode only)
+function _drawEdgeFrost(ctx, w, h, alphaScale = 1.0) {
+    const sideW = Math.round(w * 0.14);
+    const topH  = Math.round(h * 0.17);
+    const botH  = Math.round(h * 0.18);
+
+    const gL = ctx.createLinearGradient(0, 0, sideW, 0);
+    gL.addColorStop(0.0, `rgba(228,240,250,${(0.48 * alphaScale).toFixed(3)})`);
+    gL.addColorStop(1.0, 'rgba(228,240,250,0)');
+    ctx.fillStyle = gL; ctx.fillRect(0, 0, sideW, h);
+
+    const gR = ctx.createLinearGradient(w, 0, w - sideW, 0);
+    gR.addColorStop(0.0, `rgba(228,240,250,${(0.48 * alphaScale).toFixed(3)})`);
+    gR.addColorStop(1.0, 'rgba(228,240,250,0)');
+    ctx.fillStyle = gR; ctx.fillRect(w - sideW, 0, sideW, h);
+
+    const gT = ctx.createLinearGradient(0, 0, 0, topH);
+    gT.addColorStop(0.0, `rgba(234,244,252,${(0.46 * alphaScale).toFixed(3)})`);
+    gT.addColorStop(1.0, 'rgba(234,244,252,0)');
+    ctx.fillStyle = gT; ctx.fillRect(0, 0, w, topH);
+
+    const gB = ctx.createLinearGradient(0, h, 0, h - botH);
+    gB.addColorStop(0.0, `rgba(232,242,250,${(0.52 * alphaScale).toFixed(3)})`);
+    gB.addColorStop(1.0, 'rgba(232,242,250,0)');
+    ctx.fillStyle = gB; ctx.fillRect(0, h - botH, w, botH);
+}
+
+// Organic multi-lobe sticking snowflake cluster (clearly visible fluffy crystal buildup!)
+function _drawSnowFlake(ctx, x, y, r, alpha = 0.84) {
+    const cr = r > 5.8 ? 5.8 : r;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, cr * 1.28);
+    g.addColorStop(0.0, `rgba(250, 253, 255, ${alpha.toFixed(2)})`);
+    g.addColorStop(0.50, `rgba(232, 242, 252, ${(alpha * 0.66).toFixed(2)})`);
+    g.addColorStop(1.0, 'rgba(218, 232, 246, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, cr * 1.28, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (cr > 2.2) {
+        ctx.fillStyle = `rgba(246, 251, 255, ${(alpha * 0.56).toFixed(2)})`;
+        for (let k = 0; k < 4; k++) {
+            const ang = (x * 0.17 + y * 0.13) + k * 1.57;
+            ctx.beginPath();
+            ctx.arc(x + Math.cos(ang) * cr * 0.46, y + Math.sin(ang) * cr * 0.40, cr * 0.40, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+}
+
+// =========================================================================
+// RAIN MODE: PERSISTENT WET WATER FILM + CRISP VISIBLE DROPLETS & RIVULETS
+// =========================================================================
+function _spawnRainDropObj(st, w, h, scale, maxDrops) {
+    if (st.rainDrops.length >= maxDrops) return;
+    const r = (1.55 + Math.random() * 1.95) * scale;
+    st.rainDrops.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r,
+        maxR: (3.05 + Math.random() * 0.95) * scale
+    });
+}
+
+function _spawnRainSlideObj(st, x, y, r, scale, isSide, speedRatio, maxSlides) {
+    if (st.rainSlides.length >= maxSlides) return;
+    st.rainSlides.push({
+        x, y,
+        r: Math.min(4.0 * scale, Math.max(2.35 * scale, r)),
+        vy: (54 + Math.random() * 82) * scale,
+        vx: isSide ? (22 + speedRatio * 185) * scale : (Math.random() - 0.5) * 16 * scale,
+        trail: [{ x, y }],
+        stepDist: 0,
+        life: 2.0 + Math.random() * 2.8
+    });
+}
+
+function _stepAndRenderRain(ctx, st, w, h, dt, speedRatio, isSide) {
+    // Side glass is closer to camera -> strictly 0.74x smaller pixel scale so drops stay small & crisp!
+    const scale = isSide ? 0.74 : 1.0;
+    const maxDrops = isSide ? 500 : 760;
+    const maxSlides = isSide ? 54 : 88;
+    const fctx = st.filmCtx;
+
+    // 1. Gently build up mottled translucent wet-water film on unwiped glass (capped -> NEVER chalky!)
+    if (fctx) {
+        st.fadeTimer += dt;
+        if (st.fadeTimer >= 0.28) {
+            st.fadeTimer = 0;
+            fctx.save();
+            fctx.globalCompositeOperation = 'destination-out';
+            fctx.fillStyle = 'rgba(0,0,0,0.022)';
+            fctx.fillRect(0, 0, FILM_W, FILM_H);
+            fctx.restore();
+        }
+        const dabN = Math.max(3, Math.round((isSide ? 18 : 34) * (1.0 + speedRatio * 0.9) * dt * 10));
+        for (let i = 0; i < dabN; i++) {
+            const fx = Math.random() * FILM_W;
+            const fy = Math.random() * FILM_H;
+            const fr = (3.5 + Math.random() * 6.5) * (isSide ? 0.85 : 1.0);
+            _stampWetFilmDab(fctx, fx, fy, fr);
+        }
+    }
+
+    // 2. Rapidly populate fresh raindrop beads across unwiped glass (forces wiper use!)
+    const addN = Math.max(4, Math.round((isSide ? 82 : 140) * (1.0 + speedRatio * 0.9) * dt));
+    for (let i = 0; i < addN; i++) _spawnRainDropObj(st, w, h, scale, maxDrops);
+
+    // 3. Swell static drops until heavy enough to run down/back
+    const swellRate = (0.24 + speedRatio * 0.20) * scale;
+    for (let i = st.rainDrops.length - 1; i >= 0; i--) {
+        const d = st.rainDrops[i];
+        if (Math.random() < dt * 3.2) {
+            d.r += swellRate * (0.4 + Math.random() * 0.7);
+            if (d.r >= d.maxR && st.rainSlides.length < maxSlides) {
+                _spawnRainSlideObj(st, d.x, d.y, Math.min(3.8 * scale, d.r), scale, isSide, speedRatio, maxSlides);
+                st.rainDrops.splice(i, 1);
+            }
+        }
+    }
+
+    // 4. Step sliding beads (gravity + side airflow + coalescence + clear track in wet film!)
+    const fxScale = FILM_W / w;
+    const fyScale = FILM_H / h;
+    for (let i = st.rainSlides.length - 1; i >= 0; i--) {
+        const s = st.rainSlides[i];
+        s.life -= dt;
+        const ox = s.x, oy = s.y;
+        const windX = isSide ? (22 + speedRatio * 205) * scale : (Math.sin(s.y * 0.04 + i) * 12 * scale);
+        const effVy = s.vy * (isSide ? Math.max(0.32, 1.0 - speedRatio * 0.48) : (1.0 + speedRatio * 0.38));
+        const dx = (s.vx * 0.35 + windX * 0.65) * dt;
+        const dy = effVy * dt;
+        s.x += dx;
+        s.y += dy;
+        s.stepDist += Math.hypot(dx, dy);
+
+        // Sliding bead clears a thin glossy path through the offscreen wet mist film
+        if (fctx) {
+            fctx.save();
+            fctx.globalCompositeOperation = 'destination-out';
+            fctx.strokeStyle = 'rgba(0,0,0,0.45)';
+            fctx.lineWidth = Math.max(1.2, s.r * fxScale * 1.45);
+            fctx.lineCap = 'round';
+            fctx.beginPath();
+            fctx.moveTo(ox * fxScale, oy * fyScale);
+            fctx.lineTo(s.x * fxScale, s.y * fyScale);
+            fctx.stroke();
+            fctx.restore();
+        }
+
+        if (s.stepDist >= 6.0 * scale) {
+            s.stepDist = 0;
+            s.trail.push({ x: s.x, y: s.y });
+            if (s.trail.length > 9) s.trail.shift();
+        }
+
+        const eatR = s.r * 1.65;
+        for (let k = st.rainDrops.length - 1; k >= 0; k--) {
+            const d = st.rainDrops[k];
+            const ddx = d.x - s.x, ddy = d.y - s.y;
+            if (ddx * ddx + ddy * ddy < eatR * eatR) {
+                s.r = Math.min(4.1 * scale, s.r + d.r * 0.06);
+                s.vy = Math.min(185 * scale, s.vy + 5.0 * scale);
+                st.rainDrops.splice(k, 1);
+            }
+        }
+
+        if (s.life <= 0 || s.y > h + 8 || s.x < -8 || s.x > w + 8) {
+            st.rainSlides.splice(i, 1);
+        }
+    }
+
+    // 5. Composite: clear -> persistent wet-film layer -> sleek thin rivulets -> crisp live droplets
+    ctx.clearRect(0, 0, w, h);
+    if (st.filmCanvas) {
+        ctx.drawImage(st.filmCanvas, 0, 0, w, h);
+    }
+
+    // Sleek tapering transparent water trails (clean thin stream, NEVER thick white paint)
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < st.rainSlides.length; i++) {
+        const s = st.rainSlides[i];
+        const tr = s.trail;
+        if (tr.length >= 2) {
+            for (let p = 1; p < tr.length; p++) {
+                const frac = p / tr.length;
+                const x0 = tr[p - 1].x, y0 = tr[p - 1].y;
+                const x1 = tr[p].x, y1 = tr[p].y;
+                ctx.strokeStyle = `rgba(10, 22, 34, ${(0.28 * frac).toFixed(3)})`;
+                ctx.lineWidth = Math.max(0.85, s.r * 0.44 * frac);
+                ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+                ctx.strokeStyle = `rgba(222, 240, 255, ${(0.32 * frac).toFixed(3)})`;
+                ctx.lineWidth = Math.max(0.45, s.r * 0.20 * frac);
+                ctx.beginPath(); ctx.moveTo(x0 - 0.5, y0); ctx.lineTo(x1 - 0.5, y1); ctx.stroke();
+            }
+        }
+        if (tr.length >= 1) {
+            const last = tr[tr.length - 1];
+            ctx.strokeStyle = 'rgba(10, 22, 34, 0.30)';
+            ctx.lineWidth = Math.max(0.9, s.r * 0.44);
+            ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(s.x, s.y); ctx.stroke();
+        }
+    }
+
+    // Draw all visible crisp raindrops & sliding bead heads
+    for (let i = 0; i < st.rainDrops.length; i++) {
+        const d = st.rainDrops[i];
+        _drawWaterDrop(ctx, d.x, d.y, d.r, 0.94);
+    }
+    for (let i = 0; i < st.rainSlides.length; i++) {
+        const s = st.rainSlides[i];
+        _drawWaterDrop(ctx, s.x, s.y, s.r, 1.0);
+    }
+}
+
+// =========================================================================
+// SNOW MODE: THICK PERSISTENT SNOW STICKING + SLOW 10-22s MELTING CHANNELS
+// =========================================================================
+function _stepSnowSurface(ctx, st, w, h, dt, speedRatio, isSide) {
+    const scale = isSide ? 0.76 : 1.0;
+
+    // 1. Ultra-slow ceiling so snow genuinely accumulates heavily when wipers stay OFF
+    st.fadeTimer += dt;
+    if (st.fadeTimer > 2.2) {
+        st.fadeTimer = 0;
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(0,0,0,0.004)';
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+        _drawEdgeFrost(ctx, w, h, 0.085);
+    }
+
+    // 2. Heavy snow sticking across front & side glass (extra buildup near edges & bottom cowl)
+    const rate = (isSide ? 55.0 : 98.0) * (1.0 + speedRatio * 0.75);
+    const flakeN = Math.floor(rate * dt) + (Math.random() < (rate * dt) % 1 ? 1 : 0);
+    const maxTracked = isSide ? 95 : 190;
+
+    for (let i = 0; i < flakeN; i++) {
+        const roll = Math.random();
+        let x, y;
+        if (roll < 0.28) {
+            x = Math.random() < 0.5 ? Math.random() * w * 0.25 : w - Math.random() * w * 0.25;
+            y = Math.random() * h;
+        } else if (roll < 0.44) {
+            x = Math.random() * w;
+            y = h * (0.74 + Math.random() * 0.26);
+        } else {
+            x = Math.random() * w;
+            y = Math.random() * h;
+        }
+        const bigFlake = Math.random() < 0.42;
+        const r = (bigFlake ? (2.4 + Math.random() * 2.8) : (1.3 + Math.random() * 1.4)) * scale;
+        _drawSnowFlake(ctx, x, y, r, 0.76 + Math.random() * 0.20);
+
+        // ~20% of center/lower flakes slowly melt after 10..22 seconds into sliding water drops
+        if (st.snowSpots.length < maxTracked && Math.random() < 0.22) {
+            const centerWarmth = 1.0 - Math.abs(x / w - 0.5) * 1.45;
+            const lowWarmth = y / h;
+            const meltChance = (isSide ? 0.10 : 0.15) + Math.max(0, centerWarmth) * 0.16 + lowWarmth * 0.08;
+            if (Math.random() < meltChance) {
+                st.snowSpots.push({
+                    x, y, r,
+                    age: 0,
+                    meltAt: 10.0 + Math.random() * 12.0
+                });
+            }
+        }
+    }
+
+    // 3. Slow melting into small clear water droplets
+    const maxMeltBeads = isSide ? 12 : 22;
+    for (let i = st.snowSpots.length - 1; i >= 0; i--) {
+        const sp = st.snowSpots[i];
+        sp.age += dt;
+        if (sp.age < sp.meltAt) continue;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(0,0,0,0.88)';
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.r * 1.28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        const dropR = Math.min(3.4 * scale, Math.max(1.8 * scale, sp.r * 0.68));
+        _drawWaterDrop(ctx, sp.x, sp.y, dropR, 0.96);
+
+        if (dropR > 2.0 * scale && st.meltBeads.length < maxMeltBeads && Math.random() < 0.58) {
+            st.meltBeads.push({
+                x: sp.x, y: sp.y,
+                r: dropR,
+                vy: (26 + Math.random() * 38) * scale,
+                vx: isSide ? (16 + speedRatio * 135) * scale : (Math.random() - 0.5) * 9 * scale,
+                life: 2.0 + Math.random() * 2.6
+            });
+        }
+        st.snowSpots.splice(i, 1);
+    }
+
+    // 4. Sliding meltwater beads carve thin clear tracks right through the accumulated snow coat
+    for (let i = st.meltBeads.length - 1; i >= 0; i--) {
+        const b = st.meltBeads[i];
+        b.life -= dt;
+        const ox = b.x, oy = b.y;
+        const windX = isSide ? (18 + speedRatio * 145) * scale : (Math.random() - 0.5) * 10 * scale;
+        b.x += (b.vx * 0.4 + windX * 0.6) * dt;
+        b.y += b.vy * (isSide ? Math.max(0.38, 1.0 - speedRatio * 0.38) : 1.0) * dt;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(0,0,0,0.94)';
+        ctx.beginPath(); ctx.arc(ox, oy, b.r * 1.32, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.86)';
+        ctx.lineWidth = Math.max(1.4, b.r * 1.05);
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(b.x, b.y); ctx.stroke();
+        ctx.restore();
+
+        ctx.strokeStyle = 'rgba(14, 28, 44, 0.26)';
+        ctx.lineWidth = Math.max(0.75, b.r * 0.40);
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(b.x, b.y); ctx.stroke();
+
+        if (b.life <= 0 || b.y > h + 8 || b.x < -8 || b.x > w + 8) {
+            st.meltBeads.splice(i, 1);
+        } else {
+            _drawWaterDrop(ctx, b.x, b.y, b.r, 0.96);
+        }
+    }
+}
+
+function seedWindshieldWeather(weatherMode) {
+    clearWindshieldWeather();
+    if (weatherMode === 0) return;
+
+    if (weatherMode === 1) {
+        if (_wsState.filmCtx) {
+            for (let i = 0; i < 420; i++) _stampWetFilmDab(_wsState.filmCtx, Math.random() * FILM_W, Math.random() * FILM_H, 4.0 + Math.random() * 7.0);
+        }
+        for (let i = 0; i < 480; i++) _spawnRainDropObj(_wsState, WS_W, WS_H, 1.0, 760);
+        for (let i = 0; i < 36; i++) _spawnRainSlideObj(_wsState, Math.random() * WS_W, Math.random() * WS_H * 0.72, 2.5 + Math.random() * 1.2, 1.0, false, 0, 88);
+        if (Tex.wsWeatherCtx && Tex.wsWeatherTex) {
+            _stepAndRenderRain(Tex.wsWeatherCtx, _wsState, WS_W, WS_H, 0.016, 0, false);
+            _wsState.dirty = true;
+            Tex.wsWeatherTex.needsUpdate = true;
+        }
+
+        if (_swState.filmCtx) {
+            for (let i = 0; i < 300; i++) _stampWetFilmDab(_swState.filmCtx, Math.random() * FILM_W, Math.random() * FILM_H, 3.5 + Math.random() * 5.8);
+        }
+        for (let i = 0; i < 320; i++) _spawnRainDropObj(_swState, SW_W, SW_H, 0.74, 500);
+        for (let i = 0; i < 24; i++) _spawnRainSlideObj(_swState, Math.random() * SW_W * 0.8, Math.random() * SW_H * 0.72, (2.4 + Math.random() * 1.1) * 0.74, 0.74, true, 0, 54);
+        if (Tex.sideWeatherCtx && Tex.sideWeatherTex) {
+            _stepAndRenderRain(Tex.sideWeatherCtx, _swState, SW_W, SW_H, 0.016, 0, true);
+            _swState.dirty = true;
+            Tex.sideWeatherTex.needsUpdate = true;
+        }
+    } else if (weatherMode === 2) {
+        if (Tex.wsWeatherCtx && Tex.wsWeatherTex) {
+            _drawEdgeFrost(Tex.wsWeatherCtx, WS_W, WS_H, 1.0);
+            for (let i = 0; i < 680; i++) {
+                const x = Math.random() * WS_W, y = Math.random() * WS_H;
+                const r = Math.random() < 0.45 ? (2.3 + Math.random() * 2.8) : (1.3 + Math.random() * 1.4);
+                _drawSnowFlake(Tex.wsWeatherCtx, x, y, r, 0.78);
+                if (i < 75) _wsState.snowSpots.push({ x, y, r, age: Math.random() * 2.0, meltAt: 10.0 + Math.random() * 12.0 });
+            }
+            _wsState.dirty = true;
+            Tex.wsWeatherTex.needsUpdate = true;
+        }
+        if (Tex.sideWeatherCtx && Tex.sideWeatherTex) {
+            _drawEdgeFrost(Tex.sideWeatherCtx, SW_W, SW_H, 0.92);
+            for (let i = 0; i < 420; i++) {
+                const x = Math.random() * SW_W, y = Math.random() * SW_H;
+                const r = (Math.random() < 0.45 ? (2.2 + Math.random() * 2.6) : (1.2 + Math.random() * 1.3)) * 0.76;
+                _drawSnowFlake(Tex.sideWeatherCtx, x, y, r, 0.76);
+                if (i < 42) _swState.snowSpots.push({ x, y, r, age: Math.random() * 2.0, meltAt: 11.0 + Math.random() * 12.0 });
+            }
+            _swState.dirty = true;
+            Tex.sideWeatherTex.needsUpdate = true;
+        }
+    }
+}
+
 function updateWindshieldWeather(dt, weatherMode, wipers) {
     if (!Tex.wsWeatherCtx || !Tex.wsWeatherTex) return;
-    const ctx = Tex.wsWeatherCtx;
 
     if (weatherMode === 0) {
-        if (_wsState.dirty || _wsState.lastMode !== 0) {
+        if (_wsState.dirty || _wsState.lastMode !== 0 || _swState.dirty) {
             clearWindshieldWeather();
             _wsState.lastMode = 0;
+            _swState.lastMode = 0;
         }
         return;
     }
 
     if (_wsState.lastMode !== weatherMode) {
         _wsState.lastMode = weatherMode;
+        _swState.lastMode = weatherMode;
         seedWindshieldWeather(weatherMode);
         _wsState.prevAngles = (wipers || []).map(w => w.rotation.z);
     }
 
     const speedRatio = typeof vehicle !== 'undefined' ? Math.min(1, Math.abs(vehicle.speed || 0) / 12) : 0;
 
-    // 1. Steady gentle evaporation/runoff keeps opacity strictly bounded (NEVER turns opaque white!)
-    _wsState.fadeTimer += dt;
-    if (_wsState.fadeTimer > 0.09) {
-        _wsState.fadeTimer = 0;
-        ctx.save();
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.fillStyle = weatherMode === 1 ? 'rgba(0,0,0,0.045)' : 'rgba(0,0,0,0.055)';
-        ctx.fillRect(0, 0, WS_W, WS_H);
-        ctx.restore();
-        if (weatherMode === 2) _drawEdgeFrost(ctx, 0.08);
-    }
-
-    // 2. Accumulate crisp delicate droplets / thin gravity rivulets OR subtle snow specks (NO full-canvas wash!)
-    if (weatherMode === 1) {
-        const dropCount = Math.max(2, Math.round((16 + speedRatio * 14) * dt * 60 * 0.25));
-        for (let i = 0; i < dropCount; i++) {
-            const x = Math.random() * WS_W;
-            const y = Math.random() * WS_H;
-            const r = 1.0 + Math.random() * 2.0;
-            _drawRainDrop(ctx, x, y, r);
-            if (_wsState.streaks.length < 28 && Math.random() < 0.09) {
-                _wsState.streaks.push({
-                    x, y,
-                    r: 0.9 + Math.random() * 1.1,
-                    vy: 58 + Math.random() * 88 + speedRatio * 35,
-                    vx: (Math.random() - 0.5) * 14
-                });
-            }
-        }
-        // Thin crystal water rivulets sliding down the glass
-        for (let i = _wsState.streaks.length - 1; i >= 0; i--) {
-            const st = _wsState.streaks[i];
-            const ox = st.x, oy = st.y;
-            st.x += (st.vx + (Math.random() - 0.5) * 10) * dt;
-            st.y += st.vy * dt;
-            ctx.strokeStyle = 'rgba(215, 236, 252, 0.22)';
-            ctx.lineWidth = st.r * 0.9;
-            ctx.lineCap = 'round';
-            ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(st.x, st.y); ctx.stroke();
-            _drawRainDrop(ctx, st.x, st.y, st.r * 1.2);
-            if (st.y > WS_H + 8 || st.x < -6 || st.x > WS_W + 6) _wsState.streaks.splice(i, 1);
-        }
-    } else if (weatherMode === 2) {
-        const flakeCount = Math.max(2, Math.round((14 + speedRatio * 10) * dt * 60 * 0.22));
-        for (let i = 0; i < flakeCount; i++) {
-            // Bias slightly toward outer edges so center road stays extra crisp!
-            const raw = Math.random();
-            const x = raw < 0.45 ? (Math.random() < 0.5 ? Math.random() * 260 : WS_W - Math.random() * 260) : Math.random() * WS_W;
-            const y = Math.random() * WS_H;
-            _drawSnowFlake(ctx, x, y, 0.9 + Math.random() * 2.2);
-        }
-    }
-
-    // 3. Soft realistic wiping by the long pantograph wipers (destination-out along swept arc)
+    // Collect active wiper sweeps this frame
+    const activeSweeps = [];
     if (wipers && wipers.length > 0) {
         for (let idx = 0; idx < wipers.length; idx++) {
             const w = wipers[idx];
             const currA = w.rotation.z;
             const prevA = (_wsState.prevAngles[idx] !== undefined) ? _wsState.prevAngles[idx] : currA;
             _wsState.prevAngles[idx] = currA;
-
             const deltaA = Math.abs(currA - prevA);
-            if (deltaA < 0.0008) continue;
-
-            const px = (w.userData && w.userData.pivotX !== undefined) ? w.userData.pivotX : 0;
-            const py = (w.userData && w.userData.pivotY !== undefined) ? w.userData.pivotY : 1.98;
-            const rMin = (w.userData && w.userData.rMin !== undefined) ? w.userData.rMin : 0.16;
-            const rMax = (w.userData && w.userData.rMax !== undefined) ? w.userData.rMax : 0.86;
-
-            const a0 = Math.min(prevA, currA) - 0.025;
-            const a1 = Math.max(prevA, currA) + 0.025;
-            const steps = Math.max(3, Math.ceil(deltaA / 0.04));
-
-            ctx.save();
-            ctx.globalCompositeOperation = 'destination-out';
-            ctx.fillStyle = 'rgba(0,0,0,0.92)';
-            ctx.beginPath();
-            for (let s = 0; s <= steps; s++) {
-                const a = a0 + (a1 - a0) * (s / steps);
-                const cx = _wsToCanvasX(px + rMax * Math.cos(a));
-                const cy = _wsToCanvasY(py + rMax * Math.sin(a));
-                if (s === 0) ctx.moveTo(cx, cy);
-                else ctx.lineTo(cx, cy);
+            if (deltaA >= 0.0008) {
+                activeSweeps.push({
+                    px: (w.userData && w.userData.pivotX !== undefined) ? w.userData.pivotX : 0,
+                    py: (w.userData && w.userData.pivotY !== undefined) ? w.userData.pivotY : 1.70,
+                    rMin: (w.userData && w.userData.rMin !== undefined) ? w.userData.rMin : 0.17,
+                    rMax: (w.userData && w.userData.rMax !== undefined) ? w.userData.rMax : 0.88,
+                    a0: Math.min(prevA, currA) - 0.03,
+                    a1: Math.max(prevA, currA) + 0.03,
+                    deltaA
+                });
             }
-            for (let s = steps; s >= 0; s--) {
-                const a = a0 + (a1 - a0) * (s / steps);
-                const cx = _wsToCanvasX(px + rMin * Math.cos(a));
-                const cy = _wsToCanvasY(py + rMin * Math.sin(a));
-                ctx.lineTo(cx, cy);
-            }
-            ctx.closePath();
-            ctx.fill();
-            ctx.restore();
         }
     }
 
-    _wsState.dirty = true;
-    Tex.wsWeatherTex.needsUpdate = true;
+    const eraseWiperArcOn = (targetCtx, scaleX, scaleY) => {
+        for (let i = 0; i < activeSweeps.length; i++) {
+            const sw = activeSweeps[i];
+            const steps = Math.max(4, Math.ceil(sw.deltaA / 0.035));
+            targetCtx.save();
+            targetCtx.globalCompositeOperation = 'destination-out';
+            targetCtx.fillStyle = 'rgba(0,0,0,0.97)';
+            targetCtx.beginPath();
+            for (let s = 0; s <= steps; s++) {
+                const a = sw.a0 + (sw.a1 - sw.a0) * (s / steps);
+                const cx = _wsToCanvasX(sw.px + sw.rMax * Math.cos(a)) * scaleX;
+                const cy = _wsToCanvasY(sw.py + sw.rMax * Math.sin(a)) * scaleY;
+                if (s === 0) targetCtx.moveTo(cx, cy); else targetCtx.lineTo(cx, cy);
+            }
+            for (let s = steps; s >= 0; s--) {
+                const a = sw.a0 + (sw.a1 - sw.a0) * (s / steps);
+                const cx = _wsToCanvasX(sw.px + sw.rMin * Math.cos(a)) * scaleX;
+                const cy = _wsToCanvasY(sw.py + sw.rMin * Math.sin(a)) * scaleY;
+                targetCtx.lineTo(cx, cy);
+            }
+            targetCtx.closePath();
+            targetCtx.fill();
+            targetCtx.restore();
+        }
+    };
+
+    const purgeSwept = arr => {
+        if (!activeSweeps.length || !arr.length) return;
+        for (let k = arr.length - 1; k >= 0; k--) {
+            const pt = arr[k];
+            const wx = (0.5 - pt.x / WS_W) * _wsGlass.w;
+            const wy = _wsGlass.y0 + (1.0 - pt.y / WS_H) * _wsGlass.h;
+            for (let s = 0; s < activeSweeps.length; s++) {
+                const sw = activeSweeps[s];
+                const ddx = wx - sw.px, ddy = wy - sw.py;
+                const rr = Math.hypot(ddx, ddy);
+                if (rr >= sw.rMin - 0.02 && rr <= sw.rMax + 0.02) {
+                    const ang = Math.atan2(ddy, ddx);
+                    if (ang >= sw.a0 - 0.04 && ang <= sw.a1 + 0.04) {
+                        arr.splice(k, 1);
+                        break;
+                    }
+                }
+            }
+        }
+    };
+
+    // 1. FRONT WINDSHIELD (~24 Hz idle, instant when wipers sweep)
+    let frontDirty = false;
+    _wsState.accumDt += dt;
+    const frontTick = _wsState.accumDt >= 0.042;
+
+    if (weatherMode === 1) {
+        if (activeSweeps.length) {
+            if (_wsState.filmCtx) eraseWiperArcOn(_wsState.filmCtx, FILM_W / WS_W, FILM_H / WS_H);
+            purgeSwept(_wsState.rainDrops);
+            purgeSwept(_wsState.rainSlides);
+        }
+        if (frontTick || activeSweeps.length) {
+            const stepDt = Math.min(0.08, _wsState.accumDt);
+            _wsState.accumDt = 0;
+            _stepAndRenderRain(Tex.wsWeatherCtx, _wsState, WS_W, WS_H, stepDt, speedRatio, false);
+            frontDirty = true;
+        }
+    } else if (weatherMode === 2) {
+        if (frontTick) {
+            const stepDt = Math.min(0.10, _wsState.accumDt);
+            _wsState.accumDt = 0;
+            _stepSnowSurface(Tex.wsWeatherCtx, _wsState, WS_W, WS_H, stepDt, speedRatio, false);
+            frontDirty = true;
+        }
+        if (activeSweeps.length) {
+            eraseWiperArcOn(Tex.wsWeatherCtx, 1.0, 1.0);
+            purgeSwept(_wsState.snowSpots);
+            purgeSwept(_wsState.meltBeads);
+            frontDirty = true;
+        }
+    }
+
+    if (frontDirty) {
+        _wsState.dirty = true;
+        Tex.wsWeatherTex.needsUpdate = true;
+    }
+
+    // 2. LEFT & RIGHT SIDE WINDOWS (~18 Hz, crisp 1024x512!)
+    if (Tex.sideWeatherCtx && Tex.sideWeatherTex) {
+        _swState.accumDt += dt;
+        if (_swState.accumDt >= 0.055) {
+            const sDt = Math.min(0.10, _swState.accumDt);
+            _swState.accumDt = 0;
+            if (weatherMode === 1) {
+                _stepAndRenderRain(Tex.sideWeatherCtx, _swState, SW_W, SW_H, sDt, speedRatio, true);
+            } else {
+                _stepSnowSurface(Tex.sideWeatherCtx, _swState, SW_W, SW_H, sDt, speedRatio, true);
+            }
+            _swState.dirty = true;
+            Tex.sideWeatherTex.needsUpdate = true;
+        }
+    }
 }

@@ -194,10 +194,8 @@ function updateDockUI() {
     const bBtn = document.getElementById('dock-beacon');
     if (bBtn) bBtn.className = state.beaconOn ? 'dock-btn active-amber' : 'dock-btn';
 
-    const dBtn = document.getElementById('dock-damper');
-    if (dBtn) {
-        dBtn.className = state.sweeperDumping ? 'dock-btn active-amber' : 'dock-btn';
-    }
+    const wBtn = document.getElementById('dock-wipers');
+    if (wBtn) wBtn.className = state.wipersOn ? 'dock-btn active-sky' : 'dock-btn';
 }
 
 function setGear(g) {
@@ -214,12 +212,13 @@ function toggleGear() {
 
 function toggleHeadlights() {
     state.lightsOn = !state.lightsOn;
-    // IMPORTANT: Never toggle SpotLight.visible (causes 1-2s WebGL shader recompile stall in Three.js r128!).
-    // Toggle intensity only for instant 0ms switching.
     headlights.forEach(h => h.visible = state.lightsOn);
-    headlightSpots.forEach(s => { s.intensity = state.lightsOn ? 2.2 : 0.0; });
-    headlightCones.forEach(c => c.visible = state.lightsOn);
-    if (typeof syncBlenderHeadlightGlow === 'function') syncBlenderHeadlightGlow();
+    if (typeof syncHeadlightIntensity === 'function') {
+        syncHeadlightIntensity();
+    } else {
+        headlightSpots.forEach(s => { s.intensity = state.lightsOn ? 2.1 : 0.0; });
+        if (typeof syncBlenderHeadlightGlow === 'function') syncBlenderHeadlightGlow();
+    }
     updateDockUI();
 }
 
@@ -247,9 +246,16 @@ function toggleBeacon() {
     updateDockUI();
 }
 
+function toggleWipers() {
+    audio.unlock();
+    state.wipersOn = !state.wipersOn;
+    updateDockUI();
+}
+
 function isMobileTouchDevice() {
-    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-    return !!(coarse && (window.innerHeight <= 620 || window.innerWidth <= 960));
+    return (typeof detectTouchDevice === 'function')
+        ? detectTouchDevice()
+        : (typeof IS_MOBILE_DEVICE !== 'undefined' && IS_MOBILE_DEVICE);
 }
 
 function applyControlPanelMode() {
@@ -299,7 +305,7 @@ function toggleMirrors() {
 }
 
 function selectSettingsTab(tabKey) {
-    ['drive', 'graphics', 'controls'].forEach(k => {
+    ['drive', 'graphics'].forEach(k => {
         const b = document.getElementById('stab-' + k);
         const p = document.getElementById('spanel-' + k);
         const active = k === tabKey;
@@ -553,13 +559,6 @@ function syncSettingsUI() {
             ? 'py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold'
             : 'py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
     }
-    const cbB = document.getElementById('set-curb-btn');
-    if (cbB) {
-        cbB.textContent = state.curbBumpEnabled ? '🛞 Kaldırım: Açık' : '🛞 Kaldırım: Kapalı';
-        cbB.className = state.curbBumpEnabled
-            ? 'py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold'
-            : 'py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
-    }
     const mirB = document.getElementById('set-mirrors-btn');
     if (mirB) {
         mirB.textContent = state.mirrorsEnabled ? '🪞 Aynalar: Açık' : '🪞 Aynalar: Kapalı';
@@ -567,19 +566,6 @@ function syncSettingsUI() {
             ? 'py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold'
             : 'py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
     }
-    const isMob = isMobileTouchDevice();
-    const pcCtrlB = document.getElementById('set-pc-controls-btn');
-    const mobNote = document.getElementById('set-mobile-note');
-    if (pcCtrlB) {
-        pcCtrlB.classList.toggle('hidden', isMob);
-        pcCtrlB.textContent = state.desktopControlsVisible
-            ? '🎮 Masaüstü Kontrol Paneli: Açık'
-            : '🎮 Masaüstü Kontrol Paneli: Kapalı';
-        pcCtrlB.className = (isMob ? 'hidden ' : '') + (state.desktopControlsVisible
-            ? 'w-full py-2.5 rounded-xl bg-amber-500/25 border border-amber-400/60 text-amber-200 font-semibold'
-            : 'w-full py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-200 font-semibold');
-    }
-    if (mobNote) mobNote.classList.toggle('hidden', !isMob);
 }
 
 function toggleSettingsModal(forceOpen) {
@@ -683,6 +669,7 @@ function bindControls() {
         el.addEventListener('touchend', onUp, { passive: false });
         el.addEventListener('touchcancel', onUp, { passive: false });
     }
+    window.addEventListener('blur', () => { input.left = input.right = input.gas = input.brake = false; });
     bindHold('btn-left', 'left');
     bindHold('btn-right', 'right');
     bindHold('btn-gas', 'gas');
@@ -720,11 +707,8 @@ function bindControls() {
     bindClick('dock-hazards', toggleHazards);
     bindClick('dock-sig-r', () => toggleTurnSignal(1));
     bindClick('dock-beacon', toggleBeacon);
+    bindClick('dock-wipers', toggleWipers);
     bindClick('dock-action', triggerContextAction);
-    bindClick('dock-damper', () => {
-        if (state.activeVehicle === 'sweeper' && typeof toggleSweeperDump === 'function') toggleSweeperDump();
-        else if (inDumpZone) runDumpSequence();
-    });
 
     bindClick('btn-action', triggerContextAction);
     bindClick('btn-camera', cycleCamera);
@@ -774,12 +758,10 @@ function bindControls() {
     bindClick('set-fps-btn', () => { state.showFps = !state.showFps; applySettings(); saveSettings(); });
     bindClick('set-traffic-btn', () => { if (typeof toggleTraffic === 'function') toggleTraffic(); saveSettings(); syncSettingsUI(); });
     bindClick('set-peds-btn', () => { if (typeof togglePedestrians === 'function') togglePedestrians(); saveSettings(); syncSettingsUI(); });
-    ['drive', 'graphics', 'controls'].forEach(k => {
+    ['drive', 'graphics'].forEach(k => {
         bindClick('stab-' + k, () => selectSettingsTab(k));
     });
     bindClick('set-mirrors-btn', toggleMirrors);
-    bindClick('set-pc-controls-btn', () => toggleTouchControls());
-    bindClick('set-curb-btn', () => { state.curbBumpEnabled = !state.curbBumpEnabled; saveSettings(); syncSettingsUI(); });
 
     loadSettings();
     applySettings();
@@ -788,7 +770,9 @@ function bindControls() {
     bindClick('btn-sound', e => {
         audio.unlock();
         audio.setMuted(!audio.muted);
-        e.currentTarget.textContent = audio.muted ? '🔇' : '🔊';
+        e.currentTarget.innerHTML = audio.muted
+            ? '<svg class="top-svg text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
+            : '<svg class="top-svg text-slate-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
     });
     bindClick('btn-reset', resetShift);
     bindClick('btn-new-shift', resetShift);
@@ -800,37 +784,38 @@ function bindControls() {
     window.addEventListener('keydown', e => {
         audio.unlock();
         const k = e.key.toLowerCase();
-        if (k === 'w' || e.key === 'ArrowUp') input.gas = true;
-        if (k === 's' || e.key === 'ArrowDown') input.brake = true;
-        if (k === 'a' || e.key === 'ArrowLeft') input.left = true;
-        if (k === 'd' || e.key === 'ArrowRight') input.right = true;
-        if (k === 'e' || e.code === 'Space') { e.preventDefault(); triggerContextAction(); }
-        if (k === 'c') cycleCamera();
-        if (k === 'v' && typeof switchVehicle === 'function') switchVehicle();
-        if (k === 'f' && typeof toggleSweeperDump === 'function') toggleSweeperDump();
-        if (k === 't') cycleTimeOfDay();
-        if (k === 'm' && typeof cycleWeather === 'function') cycleWeather();
-        if (k === 'q') toggleTurnSignal(-1);
-        if (k === 'g') toggleTurnSignal(1);
-        if (k === 'y' && typeof toggleTraffic === 'function') toggleTraffic();
-        if (k === 'l') toggleHeadlights();
-        if (k === 'x') toggleHazards();
-        if (k === 'b') toggleBeacon();
-        if (k === 'o') toggleSettingsModal();
-        if (k === 'escape') toggleSettingsModal(false);
-        if (k === 'h' && !e.repeat) {
+        const c = e.code || '';
+        if (c === 'KeyW' || e.key === 'ArrowUp') input.gas = true;
+        if (c === 'KeyS' || e.key === 'ArrowDown') input.brake = true;
+        if (c === 'KeyA' || e.key === 'ArrowLeft') input.left = true;
+        if (c === 'KeyD' || e.key === 'ArrowRight') input.right = true;
+        if (c === 'Space') { e.preventDefault(); triggerContextAction(); }
+        if (c === 'KeyQ') toggleTurnSignal(-1);
+        if (c === 'KeyE') toggleTurnSignal(1);
+        if (c === 'KeyI' || k === 'i' || k === 'ı') toggleWipers();
+        if (c === 'KeyL') toggleHeadlights();
+        if (c === 'KeyC') cycleCamera();
+        if (c === 'KeyV' && typeof switchVehicle === 'function') switchVehicle();
+        if (c === 'KeyT') cycleTimeOfDay();
+        if (c === 'KeyM' && typeof cycleWeather === 'function') cycleWeather();
+        if (c === 'KeyY' && typeof toggleTraffic === 'function') toggleTraffic();
+        if (c === 'KeyX') toggleHazards();
+        if (c === 'KeyB') toggleBeacon();
+        if (c === 'KeyO') toggleSettingsModal();
+        if (e.key === 'Escape') toggleSettingsModal(false);
+        if (c === 'KeyH' && !e.repeat) {
             if (hornBtn) hornBtn.classList.add('active-amber');
             audio.startHorn();
             if (typeof notifyTrafficHorn === 'function') notifyTrafficHorn();
         }
     });
     window.addEventListener('keyup', e => {
-        const k = e.key.toLowerCase();
-        if (k === 'w' || e.key === 'ArrowUp') input.gas = false;
-        if (k === 's' || e.key === 'ArrowDown') input.brake = false;
-        if (k === 'a' || e.key === 'ArrowLeft') input.left = false;
-        if (k === 'd' || e.key === 'ArrowRight') input.right = false;
-        if (k === 'h') {
+        const c = e.code || '';
+        if (c === 'KeyW' || e.key === 'ArrowUp') input.gas = false;
+        if (c === 'KeyS' || e.key === 'ArrowDown') input.brake = false;
+        if (c === 'KeyA' || e.key === 'ArrowLeft') input.left = false;
+        if (c === 'KeyD' || e.key === 'ArrowRight') input.right = false;
+        if (c === 'KeyH') {
             if (hornBtn) hornBtn.classList.remove('active-amber');
             audio.stopHorn();
         }

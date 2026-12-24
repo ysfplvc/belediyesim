@@ -44,6 +44,7 @@ class DieselTruckAudio {
         this._crunchBusyUntil = 0;
         this._hydraulicBusyUntil = 0;
         this.wasBraking = false;
+        this._lastWiperSfxMs = 0;
     }
 
     unlock() {
@@ -727,6 +728,89 @@ class DieselTruckAudio {
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
         src.connect(f); f.connect(g); g.connect(this.masterGain);
         src.start(now); src.stop(now + 0.44);
+    }
+
+    // Realistic rubber-on-glass wiper sweep + soft blade-flip reversal thump
+    playWiperSweep(isUpstroke = true, weatherMode = 1, inCockpit = true, sweepDur = 0.72) {
+        if (!this.ctx || !this.started || this.muted || !this.whiteBuffer || !this.brownBuffer) return;
+        const nowMs = performance.now();
+        if (nowMs - this._lastWiperSfxMs < 180) return;
+        this._lastWiperSfxMs = nowMs;
+
+        const now = this.ctx.currentTime;
+        const dur = Math.max(0.38, Math.min(1.35, sweepDur * 0.84));
+        const cabScale = inCockpit ? 1.0 : 0.16;
+
+        // 1. Soft blade-reversal flip thump at start of each sweep
+        const thump = this.ctx.createOscillator();
+        thump.type = 'triangle';
+        thump.frequency.setValueAtTime(isUpstroke ? 128 : 104, now);
+        thump.frequency.exponentialRampToValueAtTime(48, now + 0.042);
+        const thG = this.ctx.createGain();
+        thG.gain.setValueAtTime(0.0001, now);
+        thG.gain.linearRampToValueAtTime(0.085 * cabScale, now + 0.008);
+        thG.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
+        thump.connect(thG); thG.connect(this.masterGain);
+        thump.start(now); thump.stop(now + 0.06);
+
+        // 2. Rubber-on-glass glide (wet rain swoosh vs heavy snowy scrape vs subtle dry rubber rub)
+        const src = this.ctx.createBufferSource();
+        src.buffer = weatherMode === 2 ? this.brownBuffer : this.whiteBuffer;
+        src.loop = true;
+
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        let fStart, fPeak, fEnd, qVal, peakGain;
+        if (weatherMode === 1) {
+            // Wet glass: smooth hydrodynamic swoosh
+            fStart = isUpstroke ? 460 : 410;
+            fPeak  = isUpstroke ? 880 : 760;
+            fEnd   = 380;
+            qVal   = 1.35;
+            peakGain = 0.072 * cabScale;
+        } else if (weatherMode === 2) {
+            // Slushy snow: slightly deeper tactile brush
+            fStart = isUpstroke ? 320 : 290;
+            fPeak  = isUpstroke ? 620 : 540;
+            fEnd   = 260;
+            qVal   = 1.65;
+            peakGain = 0.095 * cabScale;
+        } else {
+            // Dry glass: subtle rubber friction rub
+            fStart = isUpstroke ? 780 : 700;
+            fPeak  = isUpstroke ? 1180 : 1020;
+            fEnd   = 640;
+            qVal   = 3.8;
+            peakGain = 0.045 * cabScale;
+        }
+        bp.Q.value = qVal;
+        bp.frequency.setValueAtTime(fStart, now);
+        bp.frequency.linearRampToValueAtTime(fPeak, now + dur * 0.48);
+        bp.frequency.linearRampToValueAtTime(fEnd, now + dur);
+
+        const swG = this.ctx.createGain();
+        swG.gain.setValueAtTime(0.0001, now);
+        swG.gain.linearRampToValueAtTime(peakGain, now + dur * 0.28);
+        swG.gain.linearRampToValueAtTime(peakGain * 0.82, now + dur * 0.68);
+        swG.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+        src.connect(bp); bp.connect(swG); swG.connect(this.masterGain);
+        src.start(now, Math.random() * 0.8, dur + 0.05);
+
+        // 3. Faint electric wiper motor whir inside cab only
+        if (inCockpit) {
+            const mot = this.ctx.createOscillator();
+            mot.type = 'sine';
+            mot.frequency.setValueAtTime(isUpstroke ? 148 : 132, now);
+            mot.frequency.linearRampToValueAtTime(isUpstroke ? 162 : 124, now + dur);
+            const mG = this.ctx.createGain();
+            mG.gain.setValueAtTime(0.0001, now);
+            mG.gain.linearRampToValueAtTime(0.016, now + 0.08);
+            mG.gain.setValueAtTime(0.014, now + dur * 0.78);
+            mG.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+            mot.connect(mG); mG.connect(this.masterGain);
+            mot.start(now); mot.stop(now + dur + 0.04);
+        }
     }
 }
 

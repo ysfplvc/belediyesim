@@ -106,26 +106,37 @@
         </div>
     </div>
 
-    <!-- Free Camera On-Screen Zoom Controls (VISIBLE ONLY in Serbest mode, zero HUD overlap!) -->
-    <div id="free-cam-zoom" class="hidden fixed right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-2 pointer-events-auto">
+    <!-- Free Camera On-Screen Zoom Controls (safe-positioned below top toolbar, zero speedo overlap) -->
+    <div id="free-cam-zoom" class="hidden fixed z-20 flex gap-2 pointer-events-auto">
         <button id="btn-cam-zoom-in" class="cam-zoom-btn hud-icon-btn rounded-xl text-white font-black text-xl flex items-center justify-center shadow-xl" title="Yakınlaştır (+)" aria-label="Yakınlaştır">+</button>
         <button id="btn-cam-zoom-out" class="cam-zoom-btn hud-icon-btn rounded-xl text-white font-black text-xl flex items-center justify-center shadow-xl" title="Uzaklaştır (−)" aria-label="Uzaklaştır">−</button>
     </div>
 
-    <!-- Tablet / Touch Ergonomic Controls Overlay (HIDDEN in PC Mode; bottom corners in Tablet Mode!) -->
-    <div id="touch-controls" class="hidden fixed inset-x-0 bottom-3.5 z-20 pointer-events-none flex items-end justify-between px-4 sm:px-6">
-        <div class="pointer-events-auto flex items-center gap-3">
-            <button id="btn-left" class="ctrl-btn touch-pedal-steer rounded-2xl text-3xl text-white flex items-center justify-center shadow-2xl" aria-label="Sol">◀</button>
-            <button id="btn-right" class="ctrl-btn touch-pedal-steer rounded-2xl text-3xl text-white flex items-center justify-center shadow-2xl" aria-label="Sağ">▶</button>
-        </div>
-        <div class="pointer-events-auto flex items-center gap-3">
-            <button id="btn-brake" class="ctrl-btn touch-pedal-gas rounded-2xl text-xs font-extrabold tracking-wide text-rose-100 border-rose-400/70 bg-rose-950/82 flex flex-col items-center justify-center shadow-2xl" aria-label="Fren">
-                <span class="text-xl leading-none mb-0.5">▼</span>
-                <span>FREN</span>
+    <!-- Mobile / Tablet Ergonomic Controls (Whitepass-style large SVG pedals & steering) -->
+    <div id="touch-controls" class="hidden fixed inset-x-0 bottom-3 z-20 pointer-events-none flex items-end justify-between px-3.5 sm:px-5">
+        <div class="pointer-events-auto flex items-end gap-2.5">
+            <button id="btn-left" class="ctrl-btn touch-pedal-steer rounded-2xl text-white flex items-center justify-center shadow-2xl" aria-label="Sol">
+                <svg viewBox="0 0 24 24" class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
-            <button id="btn-gas" class="ctrl-btn touch-pedal-gas rounded-2xl text-xs font-extrabold tracking-wide text-emerald-100 border-emerald-400/70 bg-emerald-950/82 flex flex-col items-center justify-center shadow-2xl" aria-label="Gaz">
-                <span class="text-xl leading-none mb-0.5">▲</span>
-                <span>GAZ</span>
+            <button id="btn-right" class="ctrl-btn touch-pedal-steer rounded-2xl text-white flex items-center justify-center shadow-2xl" aria-label="Sağ">
+                <svg viewBox="0 0 24 24" class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+        </div>
+        <div class="pointer-events-auto flex items-end gap-2.5">
+            <button id="btn-brake" class="ctrl-btn touch-pedal-brake rounded-2xl flex flex-col items-center justify-center gap-1.5 shadow-2xl" aria-label="Fren">
+                <svg viewBox="0 0 36 24" class="w-8 h-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="3" width="32" height="18" rx="4"/>
+                    <line x1="10" y1="8" x2="10" y2="16"/><line x1="15.3" y1="8" x2="15.3" y2="16"/>
+                    <line x1="20.7" y1="8" x2="20.7" y2="16"/><line x1="26" y1="8" x2="26" y2="16"/>
+                </svg>
+                <span class="pedal-label">FREN</span>
+            </button>
+            <button id="btn-gas" class="ctrl-btn touch-pedal-gas rounded-2xl flex flex-col items-center justify-center gap-1.5 shadow-2xl" aria-label="Gaz">
+                <svg viewBox="0 0 26 42" class="w-7 h-10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="2" width="20" height="38" rx="5"/>
+                    <line x1="10" y1="10" x2="10" y2="32"/><line x1="16" y1="10" x2="16" y2="32"/>
+                </svg>
+                <span class="pedal-label">GAZ</span>
             </button>
         </div>
     </div>
@@ -158,7 +169,7 @@
                 <!-- Non-blocking Contextual Action Pill -->
                 <button id="btn-action" class="hidden pointer-events-auto action-pulse bg-emerald-600/95 hover:bg-emerald-500 border border-emerald-300 text-white font-bold text-xs px-3.5 py-2 rounded-xl flex items-center justify-center gap-2 shadow-xl max-w-[245px]">
                     <span id="action-icon" class="text-sm">🗑️</span>
-                    <span id="action-text">ÇÖPÜ TOPLA (E)</span>
+                    <span id="action-text">ÇÖPÜ TOPLA (BOŞLUK)</span>
                 </button>
             </div>
 
@@ -171,22 +182,35 @@
                 <div id="cam-toast" class="cam-toast" aria-live="polite"></div>
             </div>
 
-            <!-- TOP-RIGHT: Minimal Single-Row Icon Toolbar (Vehicle, Camera, Time, Sound, Tablet, Settings, Reset) -->
-            <div class="pointer-events-auto flex items-center justify-end gap-1.5 flex-nowrap">
-                <button id="btn-vehicle" class="hud-icon-btn rounded-lg px-2 h-9 flex items-center gap-1.5 text-xs font-semibold text-slate-100 whitespace-nowrap" title="Araç Değiştir (V)">
-                    <span id="veh-icon">🚛</span><span id="veh-label" class="hidden md:inline text-emerald-300">Çöp Kamyonu</span>
+            <!-- TOP-RIGHT: Unified Whitepass-Style Monochrome SVG Toolbar -->
+            <div id="top-toolbar" class="pointer-events-auto flex items-center justify-end gap-1.5 flex-nowrap">
+                <button id="btn-vehicle" class="hud-icon-btn rounded-xl px-2.5 h-9 flex items-center gap-1.5 text-xs font-semibold text-slate-100 whitespace-nowrap" title="Araç Değiştir (V)">
+                    <span id="veh-icon" class="text-emerald-300 flex items-center"><svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16V7a2 2 0 0 1 2-2h10v11H2z"/><path d="M14 9h4l3 3.5V16h-7V9z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg></span>
+                    <span id="veh-label" class="hidden md:inline text-emerald-300">Çöp Kamyonu</span>
                 </button>
-                <button id="btn-camera" class="hud-icon-btn rounded-lg px-2 h-9 flex items-center gap-1 text-xs font-semibold text-slate-100 whitespace-nowrap" title="Kamera (C)">
-                    <span>📷</span><span id="cam-label" class="hidden md:inline text-amber-300">Dış</span>
+                <button id="btn-camera" class="hud-icon-btn rounded-xl px-2.5 h-9 flex items-center gap-1.5 text-xs font-semibold text-slate-100 whitespace-nowrap" title="Kamera (C)">
+                    <svg class="top-svg text-slate-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                    <span id="cam-label" class="hidden md:inline text-amber-300">Dış</span>
                 </button>
-                <button id="btn-time" class="hud-icon-btn rounded-lg w-9 h-9 flex items-center justify-center text-sm shrink-0" title="Zaman: Gündüz (T)">☀️</button>
-                <button id="btn-weather" class="hud-icon-btn rounded-lg w-9 h-9 flex items-center justify-center text-sm shrink-0" title="Hava: Güneşli (M)">🌤️</button>
-                <button id="btn-sound" class="hud-icon-btn rounded-lg w-9 h-9 flex items-center justify-center text-sm shrink-0" title="Sesi Aç/Kapat">🔊</button>
-                <button id="btn-touch-toggle" class="hud-icon-btn rounded-lg px-2 h-9 flex items-center gap-1 text-xs font-semibold text-slate-100 whitespace-nowrap shrink-0" title="Masaüstü Kontrol Panelini Aç/Kapat">
-                    <span>🎮</span><span id="tablet-label" class="hidden lg:inline text-slate-200">Kontroller</span>
+                <button id="btn-time" class="hud-icon-btn rounded-xl w-9 h-9 flex items-center justify-center text-amber-300 shrink-0" title="Zaman: Gündüz (T)" aria-label="Zaman">
+                    <svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
                 </button>
-                <button id="btn-settings" class="hud-icon-btn rounded-lg w-9 h-9 flex items-center justify-center text-sm shrink-0" title="Ayarlar (O)">⚙️</button>
-                <button id="btn-reset" class="hud-icon-btn rounded-lg w-9 h-9 flex items-center justify-center text-sm shrink-0 hover:border-rose-400/50" title="Vardiyayı Sıfırla">🔄</button>
+                <button id="btn-weather" class="hud-icon-btn rounded-xl w-9 h-9 flex items-center justify-center text-sky-300 shrink-0" title="Hava: Güneşli (M)" aria-label="Hava Durumu">
+                    <svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2M4.93 4.93l1.41 1.41M20 12h2M17.66 6.34l1.41-1.41"/><path d="M16 12a4 4 0 0 0-7.4-2.1"/><path d="M7 19h10a4 4 0 0 0 .5-7.97A5 5 0 0 0 7.6 10.5 3.5 3.5 0 0 0 7 19z"/></svg>
+                </button>
+                <button id="btn-sound" class="hud-icon-btn rounded-xl w-9 h-9 flex items-center justify-center text-slate-100 shrink-0" title="Sesi Aç/Kapat" aria-label="Ses">
+                    <svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                </button>
+                <button id="btn-touch-toggle" class="hud-icon-btn rounded-xl px-2.5 h-9 flex items-center gap-1.5 text-xs font-semibold text-slate-100 whitespace-nowrap shrink-0" title="Masaüstü Kontrol Panelini Aç/Kapat">
+                    <svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="3"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15.5" cy="11" r="0.9" fill="currentColor"/><circle cx="18" cy="13" r="0.9" fill="currentColor"/></svg>
+                    <span id="tablet-label" class="hidden lg:inline text-slate-200">Kontroller</span>
+                </button>
+                <button id="btn-settings" class="hud-icon-btn rounded-xl w-9 h-9 flex items-center justify-center text-slate-100 shrink-0" title="Ayarlar (O)" aria-label="Ayarlar">
+                    <svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </button>
+                <button id="btn-reset" class="hud-icon-btn rounded-xl w-9 h-9 flex items-center justify-center text-slate-200 hover:text-rose-300 hover:border-rose-400/50 shrink-0" title="Vardiyayı Sıfırla" aria-label="Sıfırla">
+                    <svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+                </button>
             </div>
         </div>
 
@@ -206,60 +230,62 @@
                 </div>
             </div>
 
-            <!-- BOTTOM-CENTER: Minimal Keycap Hints + Whitepass-Style 7-Button Icon Dock -->
+            <!-- BOTTOM-CENTER: Minimal Keycap Hints + Whitepass-Style 9-Button SVG Icon Dock -->
             <div id="dock-wrap" class="pointer-events-auto flex flex-col items-center gap-1.5">
-                <div id="keycap-hints" class="hidden md:flex items-center gap-3 text-[11px] text-slate-200/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
-                    <span class="flex items-center gap-1"><kbd class="keycap">W</kbd><kbd class="keycap">S</kbd> <span class="text-slate-300">İleri / Geri</span></span>
-                    <span class="flex items-center gap-1"><kbd class="keycap">A</kbd><kbd class="keycap">D</kbd> <span class="text-slate-300">Direksiyon</span></span>
-                    <span class="flex items-center gap-1"><kbd class="keycap">E</kbd> <span class="text-slate-300">Topla/Süpür</span></span>
-                    <span class="flex items-center gap-1"><kbd class="keycap">C</kbd> <span class="text-slate-300">Kamera</span></span>
-                    <span class="flex items-center gap-1"><kbd class="keycap">V</kbd> <span class="text-slate-300">Araç</span></span>
+                <div id="keycap-hints" class="hidden md:flex items-center gap-2.5 text-[11px] text-slate-200/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                    <span class="flex items-center gap-1"><kbd class="keycap">W</kbd><kbd class="keycap">S</kbd> <span class="text-slate-300">Sürüş</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">A</kbd><kbd class="keycap">D</kbd> <span class="text-slate-300">Yön</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">Q</kbd><kbd class="keycap">E</kbd> <span class="text-slate-300">Sinyal</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">BOŞLUK</kbd> <span class="text-slate-300">Eylem</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">I</kbd> <span class="text-slate-300">Silecek</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">L</kbd> <span class="text-slate-300">Far</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">H</kbd> <span class="text-slate-300">Korna</span></span>
                 </div>
                 <div class="dock-bar flex items-center gap-0.5">
                     <button id="dock-traffic" class="dock-btn active-green" title="Trafiği Aç/Kapat (Y)">
                         <span class="dock-dot"></span>
-                        <span class="text-sm leading-none">🚗</span>
-                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">TRAFİK</span>
+                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6 17v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6l2.2-5A2 2 0 0 1 7 6.8h10a2 2 0 0 1 1.8 1.2L21 13v6a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-2"/><circle cx="7.5" cy="13.5" r="1"/><circle cx="16.5" cy="13.5" r="1"/></svg>
+                        <span class="dock-lbl">TRAFİK</span>
                     </button>
                     <button id="dock-lights" class="dock-btn active-amber" title="Farlar (L)">
                         <span class="dock-dot"></span>
-                        <span class="text-sm leading-none">💡</span>
-                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">FAR</span>
+                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 6c3.8 0 7 2.7 7 6s-3.2 6-7 6c-1.1 0-2-2.7-2-6s.9-6 2-6z"/><line x1="3" y1="8" x2="8" y2="9"/><line x1="3" y1="12" x2="8" y2="12"/><line x1="3" y1="16" x2="8" y2="15"/></svg>
+                        <span class="dock-lbl">FAR</span>
                     </button>
                     <button id="dock-sig-l" class="dock-btn" title="Sol Sinyal (Q)">
                         <span class="dock-dot"></span>
-                        <span class="text-sm leading-none">⬅️</span>
-                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">SOL</span>
+                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="11 6 5 12 11 18"/></svg>
+                        <span class="dock-lbl">SOL</span>
                     </button>
                     <button id="dock-hazards" class="dock-btn" title="Dörtlü Flaşör (X)">
                         <span class="dock-dot"></span>
-                        <span class="text-sm leading-none">⚠️</span>
-                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">DÖRTLÜ</span>
+                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 22 20 2 20"/><polygon points="12 8.5 17.5 17.5 6.5 17.5"/></svg>
+                        <span class="dock-lbl">DÖRTLÜ</span>
                     </button>
-                    <button id="dock-sig-r" class="dock-btn" title="Sağ Sinyal (G)">
+                    <button id="dock-sig-r" class="dock-btn" title="Sağ Sinyal (E)">
                         <span class="dock-dot"></span>
-                        <span class="text-sm leading-none">➡️</span>
-                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">SAĞ</span>
+                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="13 6 19 12 13 18"/></svg>
+                        <span class="dock-lbl">SAĞ</span>
                     </button>
                     <button id="dock-beacon" class="dock-btn active-amber" title="Tepe İkaz Lambası (B)">
                         <span class="dock-dot"></span>
-                        <span class="text-sm leading-none">🚨</span>
-                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">İKAZ</span>
+                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18v-5a5 5 0 0 1 10 0v5"/><path d="M5 18h14"/><line x1="12" y1="3" x2="12" y2="5"/><line x1="4.6" y1="6.6" x2="6.2" y2="8.2"/><line x1="19.4" y1="6.6" x2="17.8" y2="8.2"/></svg>
+                        <span class="dock-lbl">İKAZ</span>
                     </button>
-                    <button id="dock-action" class="dock-btn" title="Topla / Boşalt / Süpür (E)">
+                    <button id="dock-wipers" class="dock-btn" title="Silecekler (I)">
                         <span class="dock-dot"></span>
-                        <span id="dock-action-icon" class="text-sm leading-none">🗑️</span>
-                        <span id="dock-action-label" class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">EYLEM</span>
+                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14a11 11 0 0 1 18 0l-3 5H6l-3-5z"/><line x1="12" y1="18" x2="16.5" y2="8.5"/><circle cx="12" cy="18" r="1.2" fill="currentColor"/></svg>
+                        <span class="dock-lbl">SİLECEK</span>
                     </button>
-                    <button id="dock-damper" class="dock-btn" title="Damper / Boşalt (F)">
+                    <button id="dock-action" class="dock-btn" title="Topla / Boşalt / Süpür / Yakıt (BOŞLUK)">
                         <span class="dock-dot"></span>
-                        <span class="text-sm leading-none">⏫</span>
-                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">DAMPER</span>
+                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                        <span id="dock-action-label" class="dock-lbl">EYLEM</span>
                     </button>
                     <button id="dock-horn" class="dock-btn" title="Havalı Korna (H - Basılı Tut)">
                         <span class="dock-dot"></span>
-                        <span class="text-sm leading-none">📢</span>
-                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-90">KORNA</span>
+                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+                        <span class="dock-lbl">KORNA</span>
                     </button>
                 </div>
             </div>
@@ -291,29 +317,22 @@
                             </radialGradient>
                         </defs>
                         <circle cx="80" cy="80" r="74" fill="url(#dialBg)" stroke="rgba(255,255,255,0.18)" stroke-width="2.5"/>
-                        <!-- RPM / Speed Background Arc -->
                         <path d="M 32 119 A 61 61 0 1 1 128 119" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="6" stroke-linecap="round"/>
-                        <!-- Active Speed/RPM Arc -->
                         <path id="speedo-arc" d="M 32 119 A 61 61 0 1 1 128 119" fill="none" stroke="#f59e0b" stroke-width="6" stroke-linecap="round" stroke-dasharray="286" stroke-dashoffset="286"/>
-                        <!-- Tick Marks generated by JS -->
                         <g id="speedo-ticks"></g>
-                        <!-- Rotating Needle -->
                         <g id="speedo-needle" transform="rotate(-128 80 80)">
-                            <polygon points="80,22 77,80 83,80" fill="#fbbf24"/>
-                            <circle cx="80" cy="80" r="6" fill="#0f172a" stroke="#fbbf24" stroke-width="2"/>
+                            <polygon points="80,22 77.6,78 82.4,78" fill="#fbbf24"/>
+                            <circle cx="80" cy="80" r="4.5" fill="#0f172a" stroke="#fbbf24" stroke-width="1.8"/>
                         </g>
                     </svg>
-                    <!-- Digital Center Readouts (arranged cleanly around the needle pivot, zero overlap) -->
+                    <!-- Cleanly spaced digital readouts -->
                     <div class="absolute inset-0 pointer-events-none">
-                        <div class="absolute inset-x-0 top-[23%] flex justify-center">
-                            <span id="speedo-gear-pill" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/70 text-[10px] font-black mono text-emerald-300 leading-none">D</span>
+                        <div class="absolute inset-x-0 top-[20%] flex justify-center">
+                            <span id="speedo-gear-pill" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/70 text-[10px] font-black mono text-emerald-300 leading-none">D1</span>
                         </div>
-                        <div class="absolute inset-x-0 top-[56%] flex flex-col items-center">
+                        <div class="absolute inset-x-0 top-[53%] flex flex-col items-center">
                             <span id="speed-display" class="mono text-xl sm:text-2xl font-black text-white leading-none tracking-tight">0</span>
-                            <span class="text-[8px] font-bold tracking-widest text-slate-400 mt-0.5">KM/SA</span>
-                        </div>
-                        <div class="absolute inset-x-0 bottom-[-2px] flex justify-center">
-                            <span id="speedo-veh-badge" class="px-2.5 py-0.5 rounded-full bg-slate-900/95 border border-white/15 text-[8px] font-bold tracking-wider text-amber-200 whitespace-nowrap">BELEDİYE</span>
+                            <span class="speedo-unit text-[8px] font-bold tracking-widest text-slate-400 mt-1 leading-none">KM/SA</span>
                         </div>
                     </div>
                 </div>
@@ -321,115 +340,106 @@
         </div>
     </div>
 
-    <!-- Tabbed Settings Modal (Sürüş | Görüntü | Kontrol & Ses) -->
-    <div id="settings-modal" class="hidden fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-        <div class="hud-glass rounded-2xl p-4 sm:p-5 max-w-sm w-full shadow-2xl border border-white/15 text-slate-100">
-            <div class="flex items-center justify-between mb-3">
-                <h2 class="text-base font-bold flex items-center gap-2">⚙️ <span>Oyun Ayarları</span></h2>
-                <button id="btn-settings-close" class="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-sm font-bold">✕</button>
+    <!-- 2-Tab Responsive Settings Modal (Single-Screen 2-Column in Landscape) -->
+    <div id="settings-modal" class="hidden fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4">
+        <div class="settings-modal-card hud-glass rounded-2xl p-3.5 sm:p-5 w-full shadow-2xl border border-white/15 text-slate-100">
+            <div class="flex items-center justify-between mb-2.5">
+                <h2 class="text-sm sm:text-base font-bold flex items-center gap-2">⚙️ <span>Oyun Ayarları</span></h2>
+                <button id="btn-settings-close" class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-sm font-bold">✕</button>
             </div>
-            <!-- Settings Tab Bar -->
-            <div class="grid grid-cols-3 gap-1.5 mb-3.5 p-1 rounded-xl bg-slate-950/60 border border-white/10 text-[11px] font-bold">
+
+            <!-- 2-Tab Settings Bar -->
+            <div class="grid grid-cols-2 gap-1.5 mb-3 p-1 rounded-xl bg-slate-950/60 border border-white/10 text-[11px] font-bold">
                 <button id="stab-drive" data-tab="drive" class="settings-tab-btn active py-1.5 rounded-lg">🚛 Sürüş</button>
                 <button id="stab-graphics" data-tab="graphics" class="settings-tab-btn py-1.5 rounded-lg">🖥️ Görüntü</button>
-                <button id="stab-controls" data-tab="controls" class="settings-tab-btn py-1.5 rounded-lg">🎮 Kontrol</button>
             </div>
 
-            <!-- TAB 1: SÜRÜŞ -->
-            <div id="spanel-drive" class="settings-panel flex flex-col gap-3 text-xs">
-                <div>
-                    <div class="flex justify-between mb-1 font-semibold">
-                        <span>Maksimum Hız Limiti</span>
-                        <span id="set-speed-val" class="mono text-amber-300">44 km/sa</span>
+            <!-- TAB 1: SÜRÜŞ (Sol: 1-5 Kaydırıcılar | Sağ: Trafik, Yayalar, Park Alanı) -->
+            <div id="spanel-drive" class="settings-panel settings-drive-grid text-xs">
+                <div class="settings-col-sliders flex flex-col gap-2">
+                    <div>
+                        <div class="flex justify-between mb-0.5 font-semibold">
+                            <span>Ana Ses Seviyesi</span>
+                            <span id="set-vol-val" class="mono text-emerald-300">100%</span>
+                        </div>
+                        <input id="set-vol" type="range" min="0" max="100" step="5" value="100" class="w-full accent-emerald-400 cursor-pointer">
                     </div>
-                    <input id="set-speed" type="range" min="25" max="75" step="1" value="44" class="w-full accent-amber-400 cursor-pointer">
-                </div>
-                <div>
-                    <div class="flex justify-between mb-1 font-semibold">
-                        <span>Direksiyon Hassasiyeti</span>
-                        <span id="set-steer-val" class="mono text-amber-300">1.0×</span>
+                    <div>
+                        <div class="flex justify-between mb-0.5 font-semibold">
+                            <span>Görüş Açısı (FOV)</span>
+                            <span id="set-fov-val" class="mono text-sky-300">62°</span>
+                        </div>
+                        <input id="set-fov" type="range" min="54" max="82" step="1" value="62" class="w-full accent-sky-400 cursor-pointer">
                     </div>
-                    <input id="set-steer" type="range" min="0.6" max="1.6" step="0.1" value="1.0" class="w-full accent-amber-400 cursor-pointer">
+                    <div>
+                        <div class="flex justify-between items-center mb-0.5 font-semibold">
+                            <span>Kamera / Koltuk Yüksekliği</span>
+                            <div class="flex items-center gap-1.5">
+                                <span id="set-height-val" class="mono text-emerald-300">+18 cm</span>
+                                <button id="set-height-reset" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 border border-white/15 text-slate-300 hover:text-white">Sıfırla</button>
+                            </div>
+                        </div>
+                        <input id="set-height" type="range" min="-0.20" max="0.45" step="0.01" value="0.18" class="w-full accent-emerald-400 cursor-pointer">
+                    </div>
+                    <div>
+                        <div class="flex justify-between mb-0.5 font-semibold">
+                            <span>Maksimum Hız Limiti</span>
+                            <span id="set-speed-val" class="mono text-amber-300">44 km/sa</span>
+                        </div>
+                        <input id="set-speed" type="range" min="25" max="75" step="1" value="44" class="w-full accent-amber-400 cursor-pointer">
+                    </div>
+                    <div>
+                        <div class="flex justify-between mb-0.5 font-semibold">
+                            <span>Direksiyon Hassasiyeti</span>
+                            <span id="set-steer-val" class="mono text-amber-300">1.0×</span>
+                        </div>
+                        <input id="set-steer" type="range" min="0.6" max="1.6" step="0.1" value="1.0" class="w-full accent-amber-400 cursor-pointer">
+                    </div>
                 </div>
-                <div class="grid grid-cols-2 gap-2 pt-1">
-                    <button id="set-traffic-btn" class="py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🚗 Trafik: Açık</button>
-                    <button id="set-peds-btn" class="py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🚶 Yayalar: Açık</button>
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                    <button id="set-curb-btn" class="py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🛞 Kaldırım: Açık</button>
-                    <button id="set-goto-depot" class="py-2 rounded-xl bg-blue-600/25 border border-blue-400/50 text-blue-200 font-semibold">🅿️ Park Alanı</button>
+
+                <div class="settings-col-actions flex flex-col justify-center gap-2">
+                    <button id="set-traffic-btn" class="w-full py-2.5 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🚗 Trafik: Açık</button>
+                    <button id="set-peds-btn" class="w-full py-2.5 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🚶 Yayalar: Açık</button>
+                    <button id="set-goto-depot" class="w-full py-2.5 rounded-xl bg-blue-600/25 border border-blue-400/50 text-blue-200 font-semibold">🅿️ Park Alanına Git</button>
+                    <button id="btn-pwa-install" class="hidden w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-white font-bold text-xs shadow-lg">📲 Uygulama Olarak Yükle</button>
                 </div>
             </div>
 
-            <!-- TAB 2: GÖRÜNTÜ (Aynalar, Grafik, FOV, Yükseklik, Hava, FPS) -->
-            <div id="spanel-graphics" class="settings-panel hidden flex flex-col gap-3 text-xs">
-                <div>
-                    <div class="mb-1 font-semibold">Grafik Kalitesi</div>
-                    <div class="grid grid-cols-4 gap-1.5 text-[11px]">
-                        <button id="set-gfx-low" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">Düşük</button>
-                        <button id="set-gfx-medium" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">Orta</button>
-                        <button id="set-gfx-high" class="py-1.5 rounded-lg bg-emerald-600/30 border border-emerald-400/70 text-emerald-200 font-bold">Yüksek</button>
-                        <button id="set-gfx-ultra" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">Ultra</button>
-                    </div>
-                </div>
-                <div>
-                    <div class="flex justify-between mb-1 font-semibold">
-                        <span>FPS Sınırı (Pil & Isı)</span>
-                        <span id="set-fps-limit-val" class="mono text-emerald-300">40 FPS</span>
-                    </div>
-                    <div class="grid grid-cols-4 gap-1.5 text-[11px]">
-                        <button id="set-fpslim-30" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">30</button>
-                        <button id="set-fpslim-40" class="py-1.5 rounded-lg bg-emerald-600/30 border border-emerald-400/70 text-emerald-200 font-bold">40</button>
-                        <button id="set-fpslim-45" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">45</button>
-                        <button id="set-fpslim-60" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">60</button>
-                    </div>
-                </div>
-                <div>
-                    <div class="flex justify-between mb-1 font-semibold">
-                        <span>Görüş Açısı (FOV)</span>
-                        <span id="set-fov-val" class="mono text-sky-300">62°</span>
-                    </div>
-                    <input id="set-fov" type="range" min="54" max="82" step="1" value="62" class="w-full accent-sky-400 cursor-pointer">
-                </div>
-                <div>
-                    <div class="flex justify-between items-center mb-1 font-semibold">
-                        <span>Kamera / Koltuk Yüksekliği</span>
-                        <div class="flex items-center gap-2">
-                            <span id="set-height-val" class="mono text-emerald-300">+18 cm</span>
-                            <button id="set-height-reset" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 border border-white/15 text-slate-300 hover:text-white">Sıfırla</button>
+            <!-- TAB 2: GÖRÜNTÜ -->
+            <div id="spanel-graphics" class="settings-panel settings-gfx-grid hidden text-xs">
+                <div class="flex flex-col gap-3">
+                    <div>
+                        <div class="mb-1 font-semibold">Grafik Kalitesi</div>
+                        <div class="grid grid-cols-4 gap-1.5 text-[11px]">
+                            <button id="set-gfx-low" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">Düşük</button>
+                            <button id="set-gfx-medium" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">Orta</button>
+                            <button id="set-gfx-high" class="py-1.5 rounded-lg bg-emerald-600/30 border border-emerald-400/70 text-emerald-200 font-bold">Yüksek</button>
+                            <button id="set-gfx-ultra" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">Ultra</button>
                         </div>
                     </div>
-                    <input id="set-height" type="range" min="-0.20" max="0.45" step="0.01" value="0.18" class="w-full accent-emerald-400 cursor-pointer">
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                    <button id="set-mirrors-btn" class="py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">🪞 Aynalar: Kapalı</button>
-                    <button id="set-weather-btn" class="py-2 rounded-xl bg-sky-600/25 border border-sky-400/50 text-sky-200 font-semibold">🌤️ Hava: Güneşli</button>
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                    <button id="set-bloom-btn" class="py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">✨ Bloom: Kapalı</button>
-                    <button id="set-fps-btn" class="py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">📊 FPS: Kapalı</button>
-                </div>
-            </div>
-
-            <!-- TAB 3: KONTROL & SES -->
-            <div id="spanel-controls" class="settings-panel hidden flex flex-col gap-3 text-xs">
-                <div>
-                    <div class="flex justify-between mb-1 font-semibold">
-                        <span>Ana Ses Seviyesi</span>
-                        <span id="set-vol-val" class="mono text-emerald-300">100%</span>
+                    <div>
+                        <div class="flex justify-between mb-1 font-semibold">
+                            <span>FPS Sınırı</span>
+                            <span id="set-fps-limit-val" class="mono text-emerald-300">40 FPS</span>
+                        </div>
+                        <div class="grid grid-cols-4 gap-1.5 text-[11px]">
+                            <button id="set-fpslim-30" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">30</button>
+                            <button id="set-fpslim-40" class="py-1.5 rounded-lg bg-emerald-600/30 border border-emerald-400/70 text-emerald-200 font-bold">40</button>
+                            <button id="set-fpslim-45" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">45</button>
+                            <button id="set-fpslim-60" class="py-1.5 rounded-lg bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">60</button>
+                        </div>
                     </div>
-                    <input id="set-vol" type="range" min="0" max="100" step="5" value="100" class="w-full accent-emerald-400 cursor-pointer">
                 </div>
-                <button id="set-pc-controls-btn" class="w-full py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-200 font-semibold">🎮 Masaüstü Kontrol Paneli: Kapalı</button>
-                <div id="set-mobile-note" class="hidden text-[11px] text-emerald-300/90 bg-emerald-950/40 border border-emerald-500/30 rounded-xl px-3 py-2">
-                    📱 Mobil dokunmatik kontroller ekranınızda sabit ve her zaman aktiftir.
+
+                <div class="grid grid-cols-2 gap-2 content-center">
+                    <button id="set-mirrors-btn" class="py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">🪞 Aynalar: Kapalı</button>
+                    <button id="set-weather-btn" class="py-2.5 rounded-xl bg-sky-600/25 border border-sky-400/50 text-sky-200 font-semibold">🌤️ Hava: Güneşli</button>
+                    <button id="set-bloom-btn" class="py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">✨ Bloom: Kapalı</button>
+                    <button id="set-fps-btn" class="py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">📊 FPS: Kapalı</button>
                 </div>
-                <button id="btn-pwa-install" class="hidden w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-white font-bold text-xs shadow-lg">
-                    📲 Uygulama Olarak Telefona Yükle
-                </button>
             </div>
 
-            <div class="mt-3.5 pt-2 border-t border-white/10 text-center text-[10px] mono text-slate-400">
+            <div class="settings-footer mt-2.5 pt-2 border-t border-white/10 text-center text-[10px] mono text-slate-400">
                 BelediyeSim • <span class="text-slate-300 font-semibold">v1.9.1</span>
             </div>
         </div>

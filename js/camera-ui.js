@@ -30,6 +30,7 @@ const _camTransLook = new THREE.Vector3();
 const _cockpitEye = new THREE.Vector3();
 const _cockpitLook = new THREE.Vector3();
 const _camSurfOut = { height: 0.032, surface: null };
+const _checkRearPos = new THREE.Vector3();
 
 function _sampleCameraMinY(cx, cz) {
     let groundH = 0.032;
@@ -79,7 +80,6 @@ function checkInteractions() {
     const icon = document.getElementById('action-icon');
     const text = document.getElementById('action-text');
     const dockAct = document.getElementById('dock-action');
-    const dockActIcon = document.getElementById('dock-action-icon');
     const dockActLabel = document.getElementById('dock-action-label');
 
     const stopped = Math.abs(vehicle.speed) < 1.3;
@@ -92,13 +92,9 @@ function checkInteractions() {
     const fFill = document.getElementById('fuel-v-fill');
     if (fFill) {
         fFill.style.height = fPct + '%';
-        if (fPct < 20) {
-            fFill.style.background = 'linear-gradient(to top, #b91c1c, #ef4444)';
-        } else if (fPct < 40) {
-            fFill.style.background = 'linear-gradient(to top, #d97706, #fbbf24)';
-        } else {
-            fFill.style.background = 'linear-gradient(to top, #15803d, #22c55e, #4ade80)';
-        }
+        if (fPct < 20) fFill.style.background = 'linear-gradient(to top, #b91c1c, #ef4444)';
+        else if (fPct < 40) fFill.style.background = 'linear-gradient(to top, #d97706, #fbbf24)';
+        else fFill.style.background = 'linear-gradient(to top, #15803d, #22c55e, #4ade80)';
     }
     if (fWidget) {
         fWidget.title = 'Dizel Yakıt: ' + fPct + '%';
@@ -108,75 +104,74 @@ function checkInteractions() {
 
     if (state.activeVehicle === 'sweeper') {
         nearbyBin = null;
-        inDumpZone = vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18.0 && state.sweeperCargo > 1;
+        inDumpZone = vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18.0 && (state.sweeperCargo > 1 || state.sweeperDumping);
         if (inFuelZone && stopped && state.fuel < 98) {
             icon.textContent = '⛽';
-            text.textContent = state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (E)';
+            text.textContent = state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (BOŞLUK)';
+            if (dockActLabel) dockActLabel.textContent = 'YAKIT';
         } else if (inDepotZone && stopped) {
             icon.textContent = '🅿️';
-            text.textContent = 'ARAÇ DEĞİŞTİR (V / E)';
-        } else if (inDumpZone && stopped) {
+            text.textContent = 'ARAÇ DEĞİŞTİR (BOŞLUK)';
+            if (dockActLabel) dockActLabel.textContent = 'DEĞİŞ';
+        } else if ((inDumpZone && stopped) || state.sweeperDumping) {
             icon.textContent = '🚛';
-            text.textContent = state.sweeperDumping ? 'DAMPERİ KAPAT (E)' : 'DAMPERİ BOŞALT (E)';
-            if (dockActIcon) dockActIcon.textContent = '🚛';
-            if (dockActLabel) dockActLabel.textContent = 'BOŞALT';
+            text.textContent = state.sweeperDumping ? 'DAMPERİ KAPAT (BOŞLUK)' : 'DAMPERİ BOŞALT (BOŞLUK)';
+            if (dockActLabel) dockActLabel.textContent = state.sweeperDumping ? 'KAPAT' : 'BOŞALT';
         } else {
             icon.textContent = state.sweeperActive ? '🛑' : '🧹';
-            text.textContent = state.sweeperActive ? 'SÜPÜRMEYİ DURDUR (E)' : 'SÜPÜRMEYİ BAŞLAT (E)';
-            if (dockActIcon) dockActIcon.textContent = '🧹';
+            text.textContent = state.sweeperActive ? 'SÜPÜRMEYİ DURDUR (BOŞLUK)' : 'SÜPÜRMEYİ BAŞLAT (BOŞLUK)';
             if (dockActLabel) dockActLabel.textContent = state.sweeperActive ? 'DURDUR' : 'SÜPÜR';
         }
         btn.classList.remove('hidden');
         if (dockAct) {
             dockAct.classList.toggle('active-sky', !!state.sweeperActive);
-            dockAct.classList.toggle('active-amber', inDumpZone && stopped);
+            dockAct.classList.toggle('active-amber', (inDumpZone && stopped) || !!state.sweeperDumping || (inFuelZone && stopped && state.fuel < 98));
+            dockAct.classList.remove('active-green');
         }
         return;
     }
 
-    const rearPos = vehicle.pos.clone().add(new THREE.Vector3(
-        -Math.sin(vehicle.heading) * 3.4, 0, -Math.cos(vehicle.heading) * 3.4
-    ));
+    _checkRearPos.set(
+        vehicle.pos.x - Math.sin(vehicle.heading) * 3.4,
+        vehicle.pos.y,
+        vehicle.pos.z - Math.cos(vehicle.heading) * 3.4
+    );
 
     nearbyBin = null;
     let bestDist = 7.8;
     for (let i = 0; i < bins.length; i++) {
         const b = bins[i];
         if (b.state !== 'full') continue;
-        const d = Math.min(rearPos.distanceTo(b.homePos), vehicle.pos.distanceTo(b.homePos));
+        const d = Math.min(_checkRearPos.distanceTo(b.homePos), vehicle.pos.distanceTo(b.homePos));
         if (d < bestDist) { bestDist = d; nearbyBin = b; }
     }
 
     inDumpZone = vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18.0 && state.cargoCount > 0;
-
-    if (dockActIcon) dockActIcon.textContent = inFuelZone ? '⛽' : (inDepotZone ? '🅿️' : (inDumpZone ? '🚛' : '🗑️'));
     if (dockActLabel) dockActLabel.textContent = inFuelZone ? 'YAKIT' : (inDepotZone ? 'DEĞİŞ' : (inDumpZone ? 'BOŞALT' : 'TOPLA'));
 
     if (nearbyBin && stopped) {
         icon.textContent = '🗑️';
-        text.textContent = 'ÇÖPÜ TOPLA (E)';
+        text.textContent = 'ÇÖPÜ TOPLA (BOŞLUK)';
         btn.classList.remove('hidden');
-        if (dockAct) dockAct.classList.add('active-green');
+        if (dockAct) { dockAct.classList.add('active-green'); dockAct.classList.remove('active-amber', 'active-sky'); }
     } else if (inDumpZone && stopped) {
         icon.textContent = '🚛';
-        text.textContent = 'ÇÖPÜ BOŞALT (E)';
+        text.textContent = 'ÇÖPÜ BOŞALT (BOŞLUK)';
         btn.classList.remove('hidden');
-        if (dockAct) dockAct.classList.add('active-amber');
+        if (dockAct) { dockAct.classList.add('active-amber'); dockAct.classList.remove('active-green', 'active-sky'); }
     } else if (inFuelZone && stopped && state.fuel < 98) {
         icon.textContent = '⛽';
-        text.textContent = state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (E)';
+        text.textContent = state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (BOŞLUK)';
         btn.classList.remove('hidden');
-        if (dockAct) dockAct.classList.add('active-amber');
+        if (dockAct) { dockAct.classList.add('active-amber'); dockAct.classList.remove('active-green', 'active-sky'); }
     } else if (inDepotZone && stopped) {
         icon.textContent = '🅿️';
-        text.textContent = 'ARAÇ DEĞİŞTİR (V / E)';
+        text.textContent = 'ARAÇ DEĞİŞTİR (BOŞLUK)';
         btn.classList.remove('hidden');
-        if (dockAct) dockAct.classList.add('active-sky');
+        if (dockAct) { dockAct.classList.add('active-sky'); dockAct.classList.remove('active-green', 'active-amber'); }
     } else {
         btn.classList.add('hidden');
-        if (dockAct) {
-            dockAct.classList.remove('active-green', 'active-amber', 'active-sky');
-        }
+        if (dockAct) dockAct.classList.remove('active-green', 'active-amber', 'active-sky');
     }
 }
 
@@ -200,12 +195,12 @@ function triggerContextAction() {
         return;
     }
     if (state.activeVehicle === 'sweeper') {
-        if (inDumpZone && stopped) toggleSweeperDump();
+        if ((inDumpZone && stopped) || state.sweeperDumping) toggleSweeperDump();
         else toggleSweeperMode();
         return;
     }
-    if (nearbyBin) runCollectionSequence(nearbyBin);
-    else if (inDumpZone) runDumpSequence();
+    if (nearbyBin && stopped) runCollectionSequence(nearbyBin);
+    else if (inDumpZone && stopped) runDumpSequence();
 }
 
 function buildMissionSegments() {
@@ -238,9 +233,9 @@ function updateMissionUI() {
         if (barEl) barEl.style.width = pct + '%';
         if (cargoPill) cargoPill.title = 'Hazne Doluluğu: ' + pct + '%';
         if (status) {
-            if (state.sweeperDumping) status.textContent = 'Vakumlu hazne açık. Kapatmak için F tuşuna basın.';
-            else if (state.sweeperActive) status.textContent = 'Fırçalar aktif! Kenardaki yaprak ve çöpleri süpürün (F: Damper).';
-            else status.textContent = 'Yol Süpürme Aracı hazır. Fırçalar: E • Damper: F';
+            if (state.sweeperDumping) status.textContent = 'Vakumlu hazne açık. Kapatmak için BOŞLUK tuşuna basın.';
+            else if (state.sweeperActive) status.textContent = 'Fırçalar aktif! Kenardaki yaprak ve çöpleri süpürün (Döküm alanında BOŞLUK: Damper).';
+            else status.textContent = 'Yol Süpürme Aracı hazır. Başlatmak için BOŞLUK tuşuna basın.';
         }
         buildMissionSegments();
         return;
@@ -308,6 +303,7 @@ function updateWaypointMarker() {
     }
     sx = Math.max(46, Math.min(w - 46, sx));
     sy = Math.max(96, Math.min(h - 150, sy));
+    if (sx < 265 && sy < 138) sy = 138;
 
     el.classList.remove('hidden');
     el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
@@ -488,7 +484,10 @@ function updateCamera(dt, elapsed = 0) {
         const aspect = window.innerWidth / Math.max(1, window.innerHeight);
         const isShortMobile = window.innerHeight <= 540 || aspect > 1.85;
         const userFov = state.baseFov || 62;
-        const baseFov = isShortMobile ? Math.max(66, userFov + 5) : Math.max(62, userFov + 4);
+        const isPortrait = aspect < 0.95;
+        const baseFov = isPortrait
+            ? Math.max(68, userFov + 6)
+            : (isShortMobile ? Math.max(66, userFov + 5) : Math.max(62, userFov + 4));
         const seatH = (typeof state.cameraHeightOffset === 'number') ? state.cameraHeightOffset : 0.18;
         const freeLook = typeof cockpitGLB !== 'undefined' && cockpitGLB.loaded;
         if (freeLook && modeChanged) resetCockpitLook(true);
@@ -535,7 +534,10 @@ function updateCamera(dt, elapsed = 0) {
     // Mode 6: Serbest Kamera (360° Free Orbit + Clamped Pitch [8°..78°] + Smooth Zoom [5.5..30 m])
     if (state.cameraMode === 6 && typeof freeCam !== 'undefined') {
         const userFov = state.baseFov || 62;
-        setCockpitVisibility(false, userFov + 2);
+        const aspectF = window.innerWidth / Math.max(1, window.innerHeight);
+        const isPortraitF = aspectF < 0.95;
+        const pDistF = isPortraitF ? Math.min(1.42, 1.0 + (1.0 - aspectF) * 0.9) : 1.0;
+        setCockpitVisibility(false, userFov + (isPortraitF ? 8 : 2));
         if (modeChanged) {
             camera.fov = userFov + 2;
             camera.updateProjectionMatrix();
@@ -569,7 +571,7 @@ function updateCamera(dt, elapsed = 0) {
         const pivotZ = camVehPos.z;
         const cosP = Math.cos(freeCam.currentPitch);
         const sinP = Math.sin(freeCam.currentPitch);
-        const dist = freeCam.currentDistance;
+        const dist = freeCam.currentDistance * pDistF;
         const rawCx = pivotX + Math.sin(freeCam.currentYaw) * cosP * dist;
         const rawCz = pivotZ + Math.cos(freeCam.currentYaw) * cosP * dist;
         const rawCy = Math.max(_sampleCameraMinY(rawCx, rawCz), pivotY + sinP * dist);
@@ -612,6 +614,10 @@ function updateCamera(dt, elapsed = 0) {
     // 0: Dış | 1: Geniş | 2: Yüksek | 4: Yan (curb-right) | 5: Arka Çapraz (3/4 rear-right)
     const userFov = state.baseFov || 62;
     const hOff = (typeof state.cameraHeightOffset === 'number') ? state.cameraHeightOffset * 2.4 : 0;
+    const aspectE = window.innerWidth / Math.max(1, window.innerHeight);
+    const isPortraitE = aspectE < 0.95;
+    const pMult = isPortraitE ? Math.min(1.60, Math.max(1.18, 1.0 + (1.0 - aspectE) * 1.12)) : 1.0;
+    const pFov = isPortraitE ? 7 : 0;
     let backDist = 10.2, sideCurbOff = 0, camHeight = 3.35 + hOff, baseFov = userFov, lookAhead = 6.2, lookSide = 0, lookY = 2.05;
     if (state.cameraMode === 2) {
         backDist = 21.5; camHeight = 15.8 + hOff * 2.0; baseFov = userFov + 4; lookAhead = 3.5; lookY = 1.0;
@@ -625,6 +631,13 @@ function updateCamera(dt, elapsed = 0) {
         // Arka Çapraz: classic 3/4 rear-right diagonal framing hopper, workers, curbside bins & road ahead
         backDist = 9.2; sideCurbOff = 5.4; camHeight = 4.15 + hOff * 0.85; baseFov = userFov + 4;
         lookAhead = 2.8; lookSide = 0.35; lookY = 1.75;
+    }
+    if (isPortraitE) {
+        const dScale = state.cameraMode === 2 ? Math.min(1.22, pMult) : pMult;
+        backDist *= dScale;
+        sideCurbOff *= dScale;
+        camHeight *= (1.0 + (dScale - 1.0) * 0.65);
+        baseFov += pFov;
     }
     setCockpitVisibility(false, baseFov + speedFrac * 4.0);
     if (modeChanged) {

@@ -133,8 +133,9 @@ function buildCity() {
     interGeo.rotateX(-Math.PI / 2);
     const zebraGeo = new THREE.PlaneGeometry(2.4, 0.72);
     zebraGeo.rotateX(-Math.PI / 2);
-    const zebraMat = new THREE.MeshBasicMaterial({
-        color: 0xd8dcd8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
+    const zebraMat = new THREE.MeshStandardMaterial({
+        color: 0x9aa09c, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.32,
+        polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
     });
     const zebraTransforms = [];
     const interTransforms = [];
@@ -153,6 +154,7 @@ function buildCity() {
     });
     if (zebraTransforms.length > 0) {
         const zebraIM = new THREE.InstancedMesh(zebraGeo, zebraMat, zebraTransforms.length);
+        zebraIM.receiveShadow = true;
         zebraTransforms.forEach((zt, i) => {
             _zDummy.position.set(zt.x, 0.052, zt.z);
             _zDummy.rotation.set(0, zt.ry, 0);
@@ -1144,8 +1146,6 @@ function buildCity() {
 
     // 4. LARGE AUTOMATED GATED LANDFILL (80m x 72m: X = 112..192, Z = -84..-12)
     buildLargeLandfill(fencePostPositions, bulbMat);
-    // 4B. Realistic Yellow-Black Municipal Speed Bumps (exact 1:1 cosine profile with sampleSpeedBumpHeight!)
-    buildSpeedBumps();
     // 5. Winter Snow Blanket Layer & Curb Snow Banks (visible in Karlı mode, ready for Snow Plow!)
     buildSnowWorld(roadCoords, blockCenters, shopSnowLips);
 

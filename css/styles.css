@@ -58,6 +58,12 @@ html, body {
     background: rgba(245, 158, 11, 0.22);
     border-color: rgba(251, 191, 36, 0.65);
 }
+.top-svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+    flex-shrink: 0;
+}
 
 /* Auto-fading camera mode toast pill (never blocks viewport) */
 .cam-toast {
@@ -84,10 +90,15 @@ html, body {
     transform: translateY(0);
 }
 
-/* Compact touch-friendly Free Camera Zoom buttons (+ / -) */
+/* Free Camera Zoom controls: safe-positioned below top-right toolbar (zero speedo overlap) */
+#free-cam-zoom {
+    top: 60px;
+    right: 14px;
+    flex-direction: row;
+}
 .cam-zoom-btn {
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
     line-height: 1;
     touch-action: none;
     cursor: pointer;
@@ -133,48 +144,51 @@ html, body {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Whitepass-style bottom icon dock */
+/* Whitepass-style bottom SVG icon dock */
 .dock-bar {
-    background: rgba(12, 19, 28, 0.82);
+    background: rgba(12, 19, 28, 0.84);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 15px;
     padding: 4px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
     max-width: calc(100vw - 260px);
     overflow-x: auto;
     scrollbar-width: none;
 }
-.dock-bar::-webkit-scrollbar {
-    display: none;
-}
-@media (max-width: 720px) {
-    .dock-bar { max-width: 68vw; }
-    .dock-btn { min-width: 42px; height: 42px; padding: 0 4px; }
-}
+.dock-bar::-webkit-scrollbar { display: none; }
 .dock-btn {
     position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    min-width: 50px;
-    height: 46px;
-    padding: 0 7px;
+    gap: 2px;
+    min-width: 52px;
+    height: 48px;
+    padding: 0 6px;
     border-radius: 10px;
     border: 1px solid transparent;
     color: #cbd5e1;
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.08s ease;
     cursor: pointer;
+    flex-shrink: 0;
 }
-.dock-btn:hover {
-    background: rgba(255, 255, 255, 0.08);
-    color: #ffffff;
+.dock-svg {
+    width: 19px;
+    height: 19px;
+    display: block;
 }
-.dock-btn:active, .dock-btn.pressed {
-    transform: scale(0.94);
+.dock-lbl {
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    opacity: 0.92;
 }
+.dock-btn:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
+.dock-btn:active, .dock-btn.pressed { transform: scale(0.94); }
 .dock-btn .dock-dot {
     position: absolute;
     top: 4px;
@@ -186,31 +200,22 @@ html, body {
 }
 .dock-btn.active-amber {
     background: rgba(245, 158, 11, 0.18);
-    border-color: rgba(251, 191, 36, 0.55);
+    border-color: rgba(251, 191, 36, 0.58);
     color: #fde68a;
 }
-.dock-btn.active-amber .dock-dot {
-    background: #fbbf24;
-    box-shadow: 0 0 6px #fbbf24;
-}
+.dock-btn.active-amber .dock-dot { background: #fbbf24; box-shadow: 0 0 6px #fbbf24; }
 .dock-btn.active-green {
     background: rgba(34, 197, 94, 0.18);
-    border-color: rgba(74, 222, 128, 0.55);
+    border-color: rgba(74, 222, 128, 0.58);
     color: #bbf7d0;
 }
-.dock-btn.active-green .dock-dot {
-    background: #4ade80;
-    box-shadow: 0 0 6px #4ade80;
-}
+.dock-btn.active-green .dock-dot { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
 .dock-btn.active-sky {
     background: rgba(14, 165, 233, 0.22);
-    border-color: rgba(56, 189, 248, 0.55);
+    border-color: rgba(56, 189, 248, 0.58);
     color: #bae6fd;
 }
-.dock-btn.active-sky .dock-dot {
-    background: #38bdf8;
-    box-shadow: 0 0 6px #38bdf8;
-}
+.dock-btn.active-sky .dock-dot { background: #38bdf8; box-shadow: 0 0 6px #38bdf8; }
 
 /* Circular Radar Mini-Map bezel */
 .radar-frame {
@@ -235,68 +240,24 @@ html, body {
     box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48), inset 0 0 10px rgba(0, 0, 0, 0.35);
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-.fuel-v-label {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 9px;
-    font-weight: 800;
-    line-height: 1;
-    letter-spacing: 0.02em;
-}
-.fuel-v-f {
-    color: #86efac;
-}
-.fuel-v-e {
-    color: #fca5a5;
-}
+.fuel-v-label { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 9px; font-weight: 800; line-height: 1; }
+.fuel-v-f { color: #86efac; }
+.fuel-v-e { color: #fca5a5; }
 .fuel-vertical-track {
-    position: relative;
-    flex: 1 1 auto;
-    width: 10px;
-    margin: 4px 0;
-    border-radius: 9999px;
-    background: rgba(15, 23, 35, 0.92);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    overflow: hidden;
-    display: flex;
-    align-items: flex-end;
+    position: relative; flex: 1 1 auto; width: 10px; margin: 4px 0;
+    border-radius: 9999px; background: rgba(15, 23, 35, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.16); overflow: hidden; display: flex; align-items: flex-end;
 }
 .fuel-vertical-fill {
-    width: 100%;
-    border-radius: 9999px;
-    background: linear-gradient(to top, #15803d, #22c55e, #4ade80);
-    transition: height 0.28s ease, background 0.25s ease;
-    box-shadow: 0 0 8px rgba(34, 197, 94, 0.45);
+    width: 100%; border-radius: 9999px; background: linear-gradient(to top, #15803d, #22c55e, #4ade80);
+    transition: height 0.28s ease, background 0.25s ease; box-shadow: 0 0 8px rgba(34, 197, 94, 0.45);
 }
-.fuel-v-ticks {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-evenly;
-    pointer-events: none;
-}
-.fuel-v-ticks span {
-    display: block;
-    width: 100%;
-    height: 1px;
-    background: rgba(255, 255, 255, 0.24);
-}
-.fuel-v-icon {
-    font-size: 11px;
-    line-height: 1;
-    margin-top: 3px;
-}
-.fuel-vertical-widget.fuel-low-pulse {
-    border-color: rgba(248, 113, 113, 0.85);
-    animation: pulseFuelLow 1.05s ease-in-out infinite;
-}
-.fuel-vertical-widget.fuel-low-pulse .fuel-vertical-fill {
-    box-shadow: 0 0 10px rgba(239, 68, 68, 0.75);
-}
-.fuel-vertical-widget.fuel-refueling {
-    border-color: rgba(251, 191, 36, 0.85);
-    box-shadow: 0 0 16px rgba(251, 191, 36, 0.42), 0 8px 22px rgba(0, 0, 0, 0.48);
-}
+.fuel-v-ticks { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-evenly; pointer-events: none; }
+.fuel-v-ticks span { display: block; width: 100%; height: 1px; background: rgba(255, 255, 255, 0.24); }
+.fuel-v-icon { font-size: 11px; line-height: 1; margin-top: 3px; }
+.fuel-vertical-widget.fuel-low-pulse { border-color: rgba(248, 113, 113, 0.85); animation: pulseFuelLow 1.05s ease-in-out infinite; }
+.fuel-vertical-widget.fuel-low-pulse .fuel-vertical-fill { box-shadow: 0 0 10px rgba(239, 68, 68, 0.75); }
+.fuel-vertical-widget.fuel-refueling { border-color: rgba(251, 191, 36, 0.85); box-shadow: 0 0 16px rgba(251, 191, 36, 0.42), 0 8px 22px rgba(0, 0, 0, 0.48); }
 @keyframes pulseFuelLow {
     0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65), 0 8px 22px rgba(0, 0, 0, 0.48); }
     50% { box-shadow: 0 0 14px 3px rgba(239, 68, 68, 0.45), 0 8px 22px rgba(0, 0, 0, 0.48); }
@@ -304,272 +265,257 @@ html, body {
 
 /* 3D World-Space Waypoint Marker */
 #waypoint-marker {
-    position: fixed;
-    top: 0;
-    left: 0;
-    transform: translate(-50%, -100%);
-    pointer-events: none;
-    z-index: 9;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    position: fixed; top: 0; left: 0; transform: translate(-50%, -100%);
+    pointer-events: none; z-index: 9; display: flex; flex-direction: column; align-items: center;
     will-change: transform, opacity;
 }
 .wp-diamond {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    transform: rotate(45deg);
-    background: linear-gradient(135deg, #fbbf24, #f59e0b);
-    border: 2px solid #fef3c7;
-    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.55);
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    width: 30px; height: 30px; border-radius: 8px; transform: rotate(45deg);
+    background: linear-gradient(135deg, #fbbf24, #f59e0b); border: 2px solid #fef3c7;
+    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.55); display: flex; align-items: center; justify-content: center;
 }
 .wp-diamond.wp-landfill {
-    background: linear-gradient(135deg, #fb923c, #ea580c);
-    border-color: #ffedd5;
+    background: linear-gradient(135deg, #fb923c, #ea580c); border-color: #ffedd5;
     box-shadow: 0 4px 14px rgba(234, 88, 12, 0.6);
 }
-.wp-diamond span {
-    transform: rotate(-45deg);
-    font-size: 13px;
-    line-height: 1;
-}
+.wp-diamond span { transform: rotate(-45deg); font-size: 13px; line-height: 1; }
 .wp-dist {
-    margin-top: 7px;
-    padding: 1px 7px;
-    border-radius: 9999px;
-    background: rgba(10, 16, 24, 0.85);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    color: #f8fafc;
-    font-size: 11px;
-    font-weight: 700;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    margin-top: 7px; padding: 1px 7px; border-radius: 9999px; background: rgba(10, 16, 24, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.18); color: #f8fafc; font-size: 11px; font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
-/* Ergonomic Tablet Mode Thumb Pedals (bottom corners) */
-.touch-pedal-steer {
-    width: 88px;
-    height: 82px;
-}
-.touch-pedal-gas {
-    width: 92px;
-    height: 82px;
-}
+/* Whitepass-style Large Ergonomic Thumb Pedals & Steering */
 .ctrl-btn {
-    background: rgba(12, 19, 28, 0.84);
-    border: 1.5px solid rgba(255, 255, 255, 0.26);
+    background: rgba(18, 26, 38, 0.82);
+    border: 1.5px solid rgba(255, 255, 255, 0.24);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
-    transition: transform 0.08s ease, background-color 0.1s ease;
+    color: #f8fafc;
+    touch-action: none;
+    transition: transform 0.08s ease, background-color 0.1s ease, filter 0.1s ease;
+}
+.touch-pedal-steer {
+    width: 84px;
+    height: 82px;
+}
+.touch-pedal-brake {
+    width: 84px;
+    height: 84px;
+    background: rgba(20, 28, 40, 0.88);
+    border-color: rgba(255, 255, 255, 0.28);
+    color: #f1f5f9;
+}
+.touch-pedal-gas {
+    width: 84px;
+    height: 112px;
+    background: linear-gradient(180deg, #facc15 0%, #eab308 100%);
+    border: 2px solid #fef08a;
+    color: #1e242b;
+    box-shadow: 0 10px 26px rgba(234, 179, 8, 0.36);
+}
+.pedal-label {
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    line-height: 1;
 }
 .ctrl-btn:active, .ctrl-btn.pressed {
-    background: rgba(44, 168, 58, 0.90);
     transform: scale(0.94);
 }
+.touch-pedal-steer.pressed { background: rgba(56, 189, 248, 0.35); border-color: rgba(125, 211, 252, 0.85); }
+.touch-pedal-brake.pressed { background: rgba(225, 29, 72, 0.78); border-color: rgba(253, 164, 175, 0.9); color: #ffffff; }
+.touch-pedal-gas.pressed { filter: brightness(1.08); background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%); }
 
-/* TABLET VIEW: Big steering/gas/brake anchored at bottom corners;
-   Navigation radar & speedometer cleanly elevated above the thumb pedals! */
-body.tablet-mode #keycap-hints {
-    display: none !important;
-}
-body.tablet-mode #dock-wrap {
-    margin: 0 auto 2px auto;
-}
-body.tablet-mode .dock-bar {
-    max-width: calc(100vw - 440px);
-}
+/* TABLET / MOBILE LANDSCAPE LAYOUT */
+body.tablet-mode #keycap-hints { display: none !important; }
+body.tablet-mode #dock-wrap { margin: 0 auto 2px auto; }
+body.tablet-mode .dock-bar { max-width: calc(100vw - 410px); }
 body.tablet-mode #radar-widget {
     position: fixed;
-    left: 16px;
-    bottom: 112px;
+    left: max(14px, env(safe-area-inset-left));
+    bottom: 106px;
     z-index: 15;
 }
 body.tablet-mode #speedo-cluster {
     position: fixed;
-    right: 16px;
-    bottom: 112px;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: 134px;
     z-index: 15;
 }
-@media (max-width: 960px) {
-    .touch-pedal-steer { width: 72px; height: 70px; }
-    .touch-pedal-gas { width: 76px; height: 70px; }
-    body.tablet-mode #radar-widget { bottom: 98px; }
-    body.tablet-mode #speedo-cluster { bottom: 98px; gap: 6px; }
-    body.tablet-mode #speedo-widget { width: 116px; height: 116px; }
-    body.tablet-mode .fuel-vertical-widget { width: 26px; height: 102px; padding: 4px 3px; margin-bottom: 3px; }
-    body.tablet-mode .dock-bar { max-width: calc(100vw - 340px); }
-    body.tablet-mode .dock-btn { min-width: 40px; height: 42px; padding: 0 4px; }
-}
 
-/* MOBILE LANDSCAPE (short screens like 844x390 / 915x412):
-   Zero overlap, all 7 top-right buttons visible, compact radar/speedo/dock,
-   and clean bottom margin so cockpit steering wheel & dials stay visible! */
-@media (max-height: 540px) {
+/* SHORT MOBILE LANDSCAPE (e.g. 844x390 / 915x412) */
+@media (max-height: 540px) and (orientation: landscape) {
     #hud {
         padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)) !important;
     }
     #hud .hud-icon-btn {
-        height: 32px !important;
-        min-width: 32px !important;
-        width: 32px !important;
-        padding: 0 !important;
-        justify-content: center !important;
+        height: 32px !important; min-width: 32px !important; width: 32px !important;
+        padding: 0 !important; justify-content: center !important;
     }
-    #veh-label, #cam-label, #tablet-label {
-        display: none !important;
-    }
-    #mission-segments {
-        width: 132px !important;
-        gap: 2px !important;
-    }
-    #mission-segments > div {
-        height: 4px !important;
-    }
-    #status-msg {
-        display: none !important;
-    }
-    #btn-action {
-        padding: 5px 10px !important;
-        font-size: 11px !important;
-        margin-top: 2px !important;
-    }
-    .compass-wrap {
-        width: 140px !important;
-        height: 20px !important;
-    }
-    body.cockpit-mode #compass-outer {
-        opacity: 0;
-        pointer-events: none;
-    }
-    #keycap-hints {
-        display: none !important;
-    }
+    .top-svg { width: 15px; height: 15px; }
+    #veh-label, #cam-label, #tablet-label, #status-msg, #keycap-hints { display: none !important; }
+    #mission-segments { width: 132px !important; gap: 2px !important; }
+    #mission-segments > div { height: 4px !important; }
+    #btn-action { padding: 5px 10px !important; font-size: 11px !important; margin-top: 2px !important; }
+    .compass-wrap { width: 140px !important; height: 20px !important; }
+    body.cockpit-mode #compass-outer { opacity: 0; pointer-events: none; }
+    #free-cam-zoom { top: 44px; right: max(10px, env(safe-area-inset-right)); }
+    .cam-zoom-btn { width: 34px; height: 34px; font-size: 16px !important; }
+    #fps-badge { top: 44px !important; }
+
     #touch-controls {
         bottom: 8px !important;
         padding-left: max(10px, env(safe-area-inset-left)) !important;
         padding-right: max(10px, env(safe-area-inset-right)) !important;
     }
-    .touch-pedal-steer {
-        width: 58px !important;
-        height: 54px !important;
-        font-size: 20px !important;
-        border-radius: 12px !important;
+    .touch-pedal-steer { width: 68px !important; height: 64px !important; border-radius: 14px !important; }
+    .touch-pedal-brake { width: 70px !important; height: 68px !important; border-radius: 14px !important; }
+    .touch-pedal-gas { width: 70px !important; height: 92px !important; border-radius: 16px !important; }
+    .touch-pedal-gas svg { width: 22px; height: 32px; }
+    .touch-pedal-brake svg { width: 26px; height: 18px; }
+    .pedal-label { font-size: 9.5px; }
+
+    body.tablet-mode #radar-widget, #radar-widget {
+        position: fixed !important; left: max(10px, env(safe-area-inset-left)) !important;
+        bottom: 80px !important; gap: 4px !important; z-index: 15 !important;
     }
-    .touch-pedal-gas {
-        width: 62px !important;
-        height: 54px !important;
-        font-size: 10px !important;
-        border-radius: 12px !important;
+    #radar-widget .hud-glass { padding: 2px 6px !important; gap: 4px !important; }
+    #radar-widget .cargo-bar-track { width: 54px !important; height: 4px !important; }
+    #minimap { width: 78px !important; height: 78px !important; }
+    .radar-frame { padding: 2px !important; }
+
+    body.tablet-mode #speedo-cluster, #speedo-cluster {
+        position: fixed !important; right: max(10px, env(safe-area-inset-right)) !important;
+        bottom: 112px !important; gap: 5px !important; z-index: 15 !important;
     }
-    .touch-pedal-gas span:first-child {
-        font-size: 14px !important;
-        margin-bottom: 0 !important;
+    body.tablet-mode .fuel-vertical-widget, .fuel-vertical-widget {
+        width: 22px !important; height: 76px !important; padding: 3px 2px !important; border-radius: 10px !important; margin-bottom: 2px !important;
     }
-    body.tablet-mode #radar-widget,
-    #radar-widget {
-        position: fixed !important;
-        left: max(10px, env(safe-area-inset-left)) !important;
-        bottom: 70px !important;
-        gap: 4px !important;
-        z-index: 15 !important;
+    .fuel-v-label { font-size: 7px !important; }
+    .fuel-vertical-track { width: 7px !important; margin: 2px 0 !important; }
+    .fuel-v-icon { font-size: 8.5px !important; margin-top: 2px !important; }
+    body.tablet-mode #speedo-widget, #speedo-widget { width: 84px !important; height: 84px !important; }
+    #speedo-gear-pill { font-size: 8px !important; padding: 1px 5px !important; }
+    #speed-display { font-size: 15px !important; }
+    #speedo-widget span.tracking-widest { font-size: 6px !important; margin-top: 0 !important; }
+
+    #dock-wrap { margin: 0 auto 0 auto !important; }
+    .dock-bar, body.tablet-mode .dock-bar {
+        padding: 3px !important; border-radius: 12px !important;
+        max-width: calc(100vw - 320px) !important;
     }
-    #radar-widget .hud-glass {
-        padding: 2px 6px !important;
-        gap: 4px !important;
+    .dock-btn, body.tablet-mode .dock-btn {
+        min-width: 40px !important; height: 40px !important; padding: 0 4px !important; border-radius: 8px !important;
     }
-    #radar-widget .cargo-bar-track {
-        width: 52px !important;
-        height: 4px !important;
+    .dock-svg { width: 16px; height: 16px; }
+    .dock-lbl { font-size: 7px; }
+}
+
+/* PORTRAIT (DİKEY) MOBILE & TABLET LAYOUT — Whitepass 3-Tier Stack (Zero Overlap!) */
+@media (orientation: portrait) {
+    #hud {
+        padding: max(10px, env(safe-area-inset-top)) 10px 10px 10px !important;
     }
-    #radar-widget #cargo-pill > span:first-child {
-        font-size: 9px !important;
+    #hud > div:first-child {
+        display: flex !important;
+        justify-content: space-between !important;
+        align-items: flex-start !important;
+        gap: 6px !important;
     }
-    #minimap {
-        width: 78px !important;
-        height: 78px !important;
-    }
-    .radar-frame {
-        padding: 2px !important;
-    }
-    body.tablet-mode #speedo-cluster,
-    #speedo-cluster {
-        position: fixed !important;
-        right: max(10px, env(safe-area-inset-right)) !important;
-        bottom: 70px !important;
+    #top-toolbar {
+        flex-wrap: wrap !important;
+        max-width: 172px !important;
         gap: 5px !important;
-        z-index: 15 !important;
+        justify-content: flex-end !important;
     }
-    body.tablet-mode .fuel-vertical-widget,
-    .fuel-vertical-widget {
-        width: 22px !important;
-        height: 78px !important;
-        padding: 3px 2px !important;
-        border-radius: 10px !important;
-        margin-bottom: 2px !important;
-    }
-    .fuel-v-label {
-        font-size: 7px !important;
-    }
-    .fuel-vertical-track {
-        width: 7px !important;
-        margin: 2px 0 !important;
-    }
-    .fuel-v-icon {
-        font-size: 8.5px !important;
-        margin-top: 2px !important;
-    }
-    body.tablet-mode #speedo-widget,
-    #speedo-widget {
-        width: 86px !important;
-        height: 86px !important;
-    }
-    #speedo-gear-pill {
-        font-size: 8px !important;
-        padding: 1px 5px !important;
-    }
-    #speed-display {
-        font-size: 15px !important;
-    }
-    #speedo-widget span.tracking-widest {
-        font-size: 6px !important;
-        margin-top: 0 !important;
-    }
-    #speedo-veh-badge {
-        font-size: 6.5px !important;
-        padding: 1px 5px !important;
-    }
-    #dock-wrap {
-        margin: 0 auto 0 auto !important;
-    }
-    .dock-bar,
-    body.tablet-mode .dock-bar {
-        padding: 3px !important;
+    #hud .hud-icon-btn {
+        width: 38px !important; min-width: 38px !important; height: 38px !important;
+        padding: 0 !important; justify-content: center !important;
         border-radius: 11px !important;
-        max-width: calc(100vw - 296px) !important;
     }
-    .dock-btn,
-    body.tablet-mode .dock-btn {
-        min-width: 36px !important;
-        height: 36px !important;
-        padding: 0 3px !important;
-        border-radius: 8px !important;
+    .top-svg { width: 18px; height: 18px; }
+    #veh-label, #cam-label, #tablet-label, #keycap-hints { display: none !important; }
+    #mission-segments { width: 148px !important; gap: 2px !important; }
+    #status-msg { display: none !important; }
+
+    #compass-outer {
+        position: fixed;
+        top: calc(max(10px, env(safe-area-inset-top)) + 78px);
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 12;
+        pointer-events: none;
     }
-    .dock-btn > span:nth-child(2) {
-        font-size: 13px !important;
+    .compass-wrap { width: 170px !important; height: 22px !important; }
+    #fps-badge { top: calc(max(10px, env(safe-area-inset-top)) + 88px) !important; right: 10px !important; font-size: 10px !important; }
+    #free-cam-zoom { top: calc(max(10px, env(safe-area-inset-top)) + 120px); right: 10px; flex-direction: column; }
+
+    /* Tier 3: Large Whitepass Pedals & Steering at Bottom */
+    #touch-controls {
+        bottom: max(12px, env(safe-area-inset-bottom)) !important;
+        padding-left: 12px !important;
+        padding-right: 12px !important;
     }
-    .dock-btn > span:nth-child(3) {
-        font-size: 7px !important;
-        margin-top: 1px !important;
-        letter-spacing: 0.02em !important;
+    .touch-pedal-steer { width: 72px !important; height: 72px !important; border-radius: 16px !important; }
+    .touch-pedal-brake { width: 74px !important; height: 76px !important; border-radius: 16px !important; }
+    .touch-pedal-gas { width: 76px !important; height: 104px !important; border-radius: 18px !important; }
+
+    /* Tier 2: Full-width Dock cleanly ABOVE the Pedals */
+    #dock-wrap, body.tablet-mode #dock-wrap {
+        position: fixed !important;
+        left: 8px !important;
+        right: 8px !important;
+        bottom: calc(max(12px, env(safe-area-inset-bottom)) + 114px) !important;
+        margin: 0 !important;
+        z-index: 18 !important;
     }
-    #settings-modal > div {
-        max-height: 92dvh;
-        overflow-y: auto;
-        padding: 14px !important;
+    .dock-bar, body.tablet-mode .dock-bar {
+        width: 100% !important;
+        max-width: 100% !important;
+        padding: 3px !important;
+        gap: 2px !important;
+        justify-content: space-between !important;
+    }
+    .dock-btn, body.tablet-mode .dock-btn {
+        min-width: 0 !important;
+        flex: 1 1 0 !important;
+        height: 46px !important;
+        padding: 0 1px !important;
+        border-radius: 9px !important;
+    }
+    .dock-svg { width: 16px; height: 16px; }
+    .dock-lbl { font-size: 6.8px; letter-spacing: 0.01em; }
+
+    /* Tier 1: Radar & Speedometer with clean breathing room above the Dock */
+    #radar-widget, body.tablet-mode #radar-widget {
+        position: fixed !important;
+        left: 10px !important;
+        bottom: calc(max(12px, env(safe-area-inset-bottom)) + 184px) !important;
+        z-index: 15 !important;
+        gap: 5px !important;
+    }
+    #minimap { width: 96px !important; height: 96px !important; }
+    #radar-widget .cargo-bar-track { width: 64px !important; }
+
+    #speedo-cluster, body.tablet-mode #speedo-cluster {
+        position: fixed !important;
+        right: 10px !important;
+        bottom: calc(max(12px, env(safe-area-inset-bottom)) + 188px) !important;
+        z-index: 15 !important;
+        gap: 6px !important;
+    }
+    #speedo-widget, body.tablet-mode #speedo-widget {
+        width: 112px !important;
+        height: 112px !important;
+    }
+    #speed-display { font-size: 19px !important; }
+    .speedo-unit { font-size: 7px !important; margin-top: 2px !important; }
+    .fuel-vertical-widget, body.tablet-mode .fuel-vertical-widget {
+        width: 24px !important;
+        height: 98px !important;
+        padding: 4px 2px !important;
+        margin-bottom: 4px !important;
     }
 }
 
@@ -579,14 +525,63 @@ body.tablet-mode #speedo-cluster {
     transition: background-color 0.14s ease, color 0.14s ease;
     cursor: pointer;
 }
-.settings-tab-btn:hover {
-    color: #f8fafc;
-    background: rgba(255, 255, 255, 0.06);
-}
+.settings-tab-btn:hover { color: #f8fafc; background: rgba(255, 255, 255, 0.06); }
 .settings-tab-btn.active {
     color: #fef3c7;
     background: rgba(245, 158, 11, 0.24);
     box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.55);
+}
+.settings-modal-card {
+    max-width: 390px;
+    max-height: 92dvh;
+    overflow-y: auto;
+}
+.settings-drive-grid,
+.settings-gfx-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+}
+.settings-drive-grid.hidden,
+.settings-gfx-grid.hidden {
+    display: none !important;
+}
+
+/* Yatay (Landscape) Mod: Tek ekranda kaydırmasız 2 sütunlu ayar menüsü */
+@media (orientation: landscape) and (min-width: 560px) {
+    .settings-modal-card {
+        max-width: min(670px, 94vw) !important;
+        padding: 12px 16px !important;
+        overflow-y: visible !important;
+    }
+    .settings-drive-grid {
+        grid-template-columns: 1.38fr 1fr;
+        gap: 16px;
+        align-items: center;
+    }
+    .settings-gfx-grid {
+        grid-template-columns: 1.15fr 1fr;
+        gap: 16px;
+        align-items: center;
+    }
+    .settings-col-sliders {
+        gap: 6px !important;
+    }
+    .settings-col-sliders input[type="range"] {
+        height: 14px;
+        margin: 0;
+    }
+    .settings-col-actions {
+        gap: 8px !important;
+    }
+    .settings-col-actions button {
+        padding-top: 8px !important;
+        padding-bottom: 8px !important;
+    }
+    .settings-footer {
+        margin-top: 8px !important;
+        padding-top: 6px !important;
+    }
 }
 
 @keyframes pulseAction {

@@ -77,7 +77,8 @@ function _attachHazardBlinkers(bodyGrp, isSweeper) {
 }
 
 function syncBlenderHeadlightGlow() {
-    blenderHazardState.frontGlowMat.emissiveIntensity = state.lightsOn ? 2.1 : 0.0;
+    const isSnow = (typeof state !== 'undefined' && state.weather === 2);
+    blenderHazardState.frontGlowMat.emissiveIntensity = state.lightsOn ? (isSnow ? 1.25 : 2.0) : 0.0;
     blenderHazardState.frontGlowMat.color.setHex(state.lightsOn ? 0xfff3cc : 0x7c8694);
 }
 
@@ -263,6 +264,36 @@ function _prepGLBMeshes(root) {
     });
 }
 
+// Kabin camlari: yari saydam koyu fume. Yansima & gunes parlamasi olan yerde cam opaklasir (gercek cam gibi),
+// boylece dusuk alpha parlakligi soldurmaz. Ic mekan (Mat_Inner_View) gokyuzu isigini daha az alir.
+function _setupCabGlass(root) {
+    root.traverse(obj => {
+        if (!obj.isMesh || !obj.material || Array.isArray(obj.material)) return;
+        const m = obj.material;
+        const mn = m.name || '';
+        if (mn.indexOf('Mat_Cab_Glass') === 0) {
+            obj.castShadow = false;      // gunes isigi camdan iceri girebilsin
+            obj.receiveShadow = false;
+            m.transparent = true;
+            m.depthWrite = false;
+            m.envMapIntensity = 1.7;
+            m.onBeforeCompile = shader => {
+                shader.fragmentShader = shader.fragmentShader.replace(
+                    'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+                    `vec3 glassSpec = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+                    float glassShine = clamp( max( glassSpec.r, max( glassSpec.g, glassSpec.b ) ), 0.0, 1.0 );
+                    gl_FragColor = vec4( outgoingLight, mix( diffuseColor.a, 1.0, glassShine * 0.85 ) );`
+                );
+            };
+            m.customProgramCacheKey = () => 'cab_glass_v1';
+            m.needsUpdate = true;
+        } else if (mn.indexOf('Mat_Inner_View') === 0 || mn.indexOf('Mat_Driver_View') === 0) {
+            obj.castShadow = false;
+            m.envMapIntensity = mn.indexOf('Mat_Driver') === 0 ? 0.85 : 0.55;
+        }
+    });
+}
+
 function _collectMatByName(root, matName) {
     const found = new Set();
     root.traverse(obj => {
@@ -365,11 +396,17 @@ function loadBlenderVehicles() {
 
     // 1. Load Blender Garbage Truck (assets/garbage_truck.glb)
     loader.load(
-        'assets/garbage_truck.glb',
+        'assets/garbage_truck.glb?m=4', // model degisince artir: tarayici onbellegi eski kamyonu gostermesin
         gltf => {
             const root = gltf.scene;
             _prepGLBMeshes(root);
             _applyTruckWeathering(root, 'garbage');
+            _setupCabGlass(root);
+            blenderGarbage.driver = root.getObjectByName('Cab_Driver');
+            blenderGarbage.wipers = [['Wiper_Ext_R', 1.42], ['Wiper_Ext_L', 1.55]].map(([n, max]) => {
+                const node = root.getObjectByName(n);
+                return node ? { node, max, base: node.quaternion.clone() } : null;
+            }).filter(Boolean);
 
             const glbTruckRoot = root.getObjectByName('Truck_Root') || root;
 
@@ -421,7 +458,8 @@ function loadBlenderVehicles() {
                 tailgateBody = glbTailgateHinge;
                 // Position workers cleanly on the outer center of Footboard_L/R (zero tailgate clipping!)
                 workers.forEach(w => {
-                    w.mountLocal.set(w.side * 1.36, -2.34, -1.16);
+                    w.mountLocal.set(w.side * 1.46, -2.34, -1.16);
+                    w.railGrip = new THREE.Vector3(w.side * 1.33, -1.31, -0.85); // GrabRail uzerinde elin tuttugu nokta
                     if (!state.isAnimating) {
                         tailgateBody.add(w.group);
                         w.group.position.copy(w.mountLocal);
@@ -479,7 +517,6 @@ function loadBlenderVehicles() {
                 keepLightsGrp.add(s);
                 if (s.target) keepLightsGrp.add(s.target);
             });
-            headlightCones.forEach(c => keepLightsGrp.add(c));
             if (beaconPointLight) {
                 beaconPointLight.position.set(0, 3.35, -2.55);
                 keepLightsGrp.add(beaconPointLight);
@@ -610,37 +647,42 @@ function loadBlenderVehicles() {
 
     // 3. Load Blender Articulated Sanitation Worker (assets/worker/sanitation_worker.glb)
     loader.load(
-        'assets/worker/sanitation_worker.glb',
+        'assets/worker/sanitation_worker.glb?m=2', // model degisince artir (tarayici onbellegi)
         gltf => {
             const templateRoot = gltf.scene;
             _prepGLBMeshes(templateRoot);
 
             const sharedWMatCache = new Map();
+            // 2. gorevli: ayni model, farkli yuz + sari sapka (yalnizca renk dokusu degisir)
+            const workerBTex = new THREE.TextureLoader().load('assets/worker/worker_b_color.jpg?m=2');
+            workerBTex.encoding = THREE.sRGBEncoding;
+            workerBTex.flipY = false;
             workers.forEach((w, idx) => {
                 const clone = templateRoot.clone(true);
                 const workerRoot = clone.getObjectByName('Worker_Root') || clone;
+
+                // Iskeletli tek parca govde: her kopya kendi kemiklerine baglanir
+                workerRoot.traverse(obj => {
+                    if (!obj.isSkinnedMesh) return;
+                    const bones = obj.skeleton.bones.map(b => workerRoot.getObjectByName(b.name));
+                    obj.bind(new THREE.Skeleton(bones, obj.skeleton.boneInverses), obj.bindMatrix);
+                    obj.frustumCulled = false; // kemikler hareket edince eski sinir kutusu gecersiz kalir
+                });
 
                 workerRoot.traverse(obj => {
                     if (!obj.isMesh || !obj.material) return;
                     const patchW = m => {
                         if (!m) return m;
                         const mn = (m.name || '').toLowerCase();
-                        const isUniqueCap = (idx === 1 && mn.indexOf('mat_worker_cap') === 0);
-                        const cacheK = m.uuid + (isUniqueCap ? ':cap1' : ':shared');
+                        const isSecond = (idx === 1 && mn.indexOf('mat_worker_body') === 0);
+                        const cacheK = m.uuid + (isSecond ? ':b' : ':a');
                         if (sharedWMatCache.has(cacheK)) return sharedWMatCache.get(cacheK);
                         const wm = m.clone();
-                        if (isUniqueCap) wm.color.setHex(0xeab308);
-                        if (mn.includes('vest')) {
-                            registerSnowMaterial(wm, {
-                                label: 'workerVest (Kış Işığı Uyumu)',
-                                snowColor: 0x9fb08a, snowBlend: 0.24, snowRoughness: 0.72
-                            });
-                        }
-                        if (!mn.includes('skin') && !mn.includes('eye')) {
-                            attachWinterWeatheringShader(wm, {
-                                splashMaxY: 0.42, splashStrength: 0.28, snowTopStrength: 0.06, isWorker: true, tag: 'worker_win'
-                            });
-                        }
+                        if (isSecond) wm.map = workerBTex;
+                        wm.envMapIntensity = 0.85;
+                        attachWinterWeatheringShader(wm, {
+                            splashMaxY: 0.42, splashStrength: 0.28, snowTopStrength: 0.06, isWorker: true, tag: 'worker_win'
+                        });
                         sharedWMatCache.set(cacheK, wm);
                         return wm;
                     };
@@ -750,6 +792,9 @@ function applyActiveVehicleVisuals() {
         suspWheelNodes = blenderSweeper.wheelNodes;
     }
 
+    // Surucu silueti sadece cop kamyonu kullanilirken direksiyonda (park halindeyken kabin bos)
+    if (blenderGarbage.driver) blenderGarbage.driver.visible = isGarbage;
+
     // Workers remain physically mounted on the Garbage Truck at all times!
     workers.forEach(w => {
         if (w && w.group) w.group.visible = true;
@@ -758,20 +803,18 @@ function applyActiveVehicleVisuals() {
     // Update HUD Vehicle Switcher label & speedometer badge
     const iconEl = document.getElementById('veh-icon');
     const labelEl = document.getElementById('veh-label');
-    const speedoBadge = document.getElementById('speedo-veh-badge');
     if (iconEl && labelEl) {
         if (isGarbage) {
-            iconEl.textContent = '🚛';
+            iconEl.className = 'text-emerald-300 flex items-center';
+            iconEl.innerHTML = '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16V7a2 2 0 0 1 2-2h10v11H2z"/><path d="M14 9h4l3 3.5V16h-7V9z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg>';
             labelEl.textContent = 'Çöp Kamyonu';
             labelEl.className = 'hidden md:inline text-emerald-300';
         } else {
-            iconEl.textContent = '🧹';
+            iconEl.className = 'text-sky-300 flex items-center';
+            iconEl.innerHTML = '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16V8a2 2 0 0 1 2-2h9v10H3z"/><path d="M14 10h4l3 3v3h-7v-6z"/><circle cx="7" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/><path d="M10 20h5"/></svg>';
             labelEl.textContent = 'Yol Süpürme';
             labelEl.className = 'hidden md:inline text-sky-300';
         }
-    }
-    if (speedoBadge) {
-        speedoBadge.textContent = isGarbage ? 'BELEDİYE' : 'SÜPÜRME';
     }
     // Keep Shared_Vehicle_Lights & cockpitInteriorGroup attached to the active vehicle root!
     const targetSusp = (!isGarbage && sweeperWorldSusp) ? sweeperWorldSusp : truckSuspensionGroup;
@@ -914,7 +957,26 @@ function toggleSweeperDump() {
 
 const _sweeperMistPos = new THREE.Vector3();
 const _sweeperUpAxis = new THREE.Vector3(0, 1, 0);
+// Dis silecekler: kokpittekiyle ayni hareket (I tusu / state.wipersOn). Parkta alt kenarda yatarlar.
+const _extWiper = { phase: 0, zAxis: new THREE.Vector3(0, 0, 1), q: new THREE.Quaternion() };
+function updateExteriorWipers(dt) {
+    const list = blenderGarbage.wipers;
+    if (!list || !list.length) return;
+    const on = state.wipersOn && state.activeVehicle === 'garbage';
+    if (!on && _extWiper.phase === 0) return;
+    const spd = state.weather === 2 ? 2.6 : 4.4;
+    const full = Math.PI * 2;
+    let next = _extWiper.phase + dt * spd;
+    if (!on && next >= full) next = 0;          // kapatilinca turu tamamlayip park et
+    _extWiper.phase = next % full;
+    const sweep = 0.5 - 0.5 * Math.cos(_extWiper.phase);
+    list.forEach(w => {
+        w.node.quaternion.copy(w.base).multiply(_extWiper.q.setFromAxisAngle(_extWiper.zAxis, sweep * w.max));
+    });
+}
+
 function updateBlenderVehicles(dt, elapsed) {
+    updateExteriorWipers(dt);
     // 1. Pulse amber beacon emissive on Blender models (controlled independently by state.beaconOn!)
     const pulse = state.beaconOn ? (0.85 + 1.85 * Math.max(0, Math.sin(elapsed * 9.0))) : 0.0;
     if (beaconPointLight) {
