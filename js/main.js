@@ -52,7 +52,18 @@ function bootGame() {
     // Selective UnrealBloomPass + exact ACES/sRGB output pass (prevents r128 linear-darkening when Bloom is ON!)
     try {
         if (THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass) {
-            composer = new THREE.EffectComposer(renderer);
+            // Bloom acikken sahne ara hedefe cizilir; 4x MSAA olmazsa ince cerceve/ayna kenarlari titrer
+            let aaTarget;
+            if (renderer.capabilities.isWebGL2 && THREE.WebGLMultisampleRenderTarget && !_isSlowMsaaGpu) {
+                const px = renderer.getDrawingBufferSize(new THREE.Vector2());
+                aaTarget = new THREE.WebGLMultisampleRenderTarget(px.x, px.y, {
+                    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat
+                });
+                aaTarget.samples = 4;
+            }
+            composer = new THREE.EffectComposer(renderer, aaTarget);
+            composer.setPixelRatio(renderer.getPixelRatio());
+            composer.setSize(window.innerWidth, window.innerHeight);
             const renderPass = new THREE.RenderPass(scene, camera);
             bloomPass = new THREE.UnrealBloomPass(
                 new THREE.Vector2(window.innerWidth, window.innerHeight),
@@ -192,8 +203,7 @@ function bootGame() {
 }
 
 let _fpsFrames = 0, _fpsAccum = 0;
-let _wiperPhase = 0;
-let _lastWiperHalfCycle = -1;
+let _wiperGlassKey = '';
 let _nextRenderTime = 0;
 let _miniMapAccum = 1.0;
 let _lampPoolAccum = 1.0;
@@ -226,6 +236,8 @@ function animate(now) {
         updateDumpFallingTrash(dt);
         updateParticles(dt);
         if (typeof updateWeather === 'function') updateWeather(dt, elapsed);
+        if (typeof StreamWorld !== 'undefined' && typeof StreamWorld.update === 'function') StreamWorld.update(dt);
+        if (typeof TrainWorld !== 'undefined' && typeof TrainWorld.update === 'function') TrainWorld.update(dt, elapsed);
         checkInteractions();
         updateCamera(dt, elapsed);
 
@@ -273,7 +285,8 @@ function animate(now) {
         }
         if (typeof updateRoadLitter === 'function') updateRoadLitter(dt, elapsed);
         if (typeof audio.updateSweeperAudio === 'function') {
-            audio.updateSweeperAudio(state.activeVehicle === 'sweeper' && state.sweeperActive, Math.abs(vehicle.speed));
+            const scraping = state.activeVehicle === 'snowplow' && blenderPlow.up < 0.15 && vehicle.speed > 0.5;
+            audio.updateSweeperAudio(scraping || (state.activeVehicle === 'sweeper' && state.sweeperActive), Math.abs(vehicle.speed));
         }
 
         bins.forEach(b => {
@@ -303,47 +316,20 @@ function animate(now) {
             cockpitSwitchMats.lights.color.setHex(state.lightsOn ? 0x38bdf8 : 0x163144);
         }
 
-        if (state.cameraMode === 3 && typeof cockpitWipers !== 'undefined' && cockpitWipers.length > 0) {
-            if (state.wipersOn) {
-                const spd = state.weather === 2 ? 2.6 : 4.4;
-                _wiperPhase += dt * spd;
-                const halfCycle = Math.floor(_wiperPhase / Math.PI);
-                if (halfCycle !== _lastWiperHalfCycle) {
-                    _lastWiperHalfCycle = halfCycle;
-                    if (typeof audio !== 'undefined' && typeof audio.playWiperSweep === 'function') {
-                        audio.playWiperSweep(halfCycle % 2 === 0, state.weather, true, Math.PI / spd);
-                    }
-                }
-                const sweep = 0.5 - 0.5 * Math.cos(_wiperPhase);
-                cockpitWipers.forEach(w => {
-                    const base = w.userData.baseZ || 0.04;
-                    const maxSw = w.userData.sweepMax || 1.52;
-                    w.rotation.z = base + sweep * maxSw;
-                });
-            } else {
-                let allParked = true;
-                cockpitWipers.forEach(w => {
-                    const target = w.userData.baseZ || 0.04;
-                    const diff = target - w.rotation.z;
-                    if (Math.abs(diff) > 0.004) {
-                        w.rotation.z += diff * Math.min(1, dt * 7);
-                        allParked = false;
-                    } else {
-                        w.rotation.z = target;
-                    }
-                });
-                if (allParked) {
-                    _wiperPhase = 0;
-                    _lastWiperHalfCycle = -1;
-                }
+        if (typeof cockpitWipers !== 'undefined' && cockpitWipers.length > 0) {
+            // Silecekler ve cam kirlenmesi/temizlenmesi tum kameralarda senkron ilerler;
+            // yalnizca arac degistiginde eski aracin silecek aci izi sifirlanir.
+            if (_wiperGlassKey !== state.activeVehicle) {
+                _wiperGlassKey = state.activeVehicle;
+                if (typeof resetWindshieldWiperTrail === 'function') resetWindshieldWiperTrail();
             }
+            const showCockpitGlass = (state.cameraMode === 3 && state.weather > 0);
             if (typeof windshieldWeatherMesh !== 'undefined' && windshieldWeatherMesh) {
-                windshieldWeatherMesh.visible = (state.weather > 0);
+                windshieldWeatherMesh.visible = showCockpitGlass;
             }
             if (typeof sideWindowWeatherMeshes !== 'undefined' && sideWindowWeatherMeshes.length > 0) {
-                const showW = (state.weather > 0);
                 for (let i = 0; i < sideWindowWeatherMeshes.length; i++) {
-                    if (sideWindowWeatherMeshes[i]) sideWindowWeatherMeshes[i].visible = showW;
+                    if (sideWindowWeatherMeshes[i]) sideWindowWeatherMeshes[i].visible = showCockpitGlass;
                 }
             }
             if (state.weather > 0 && typeof updateWindshieldWeather === 'function') {
@@ -356,8 +342,7 @@ function animate(now) {
         // Live 3-Mirror Round-Robin Render Pass (zero per-frame allocation)
         if (state.mirrorsEnabled && state.cameraMode === 3 && !state.isAnimating && rearMirrorRT && rearMirrorCamera) {
             animate._mf = ((animate._mf || 0) + 1) % 3;
-            const activeRootM = (state.activeVehicle === 'sweeper' && typeof sweeperWorldRoot !== 'undefined' && sweeperWorldRoot)
-                ? sweeperWorldRoot : truckRoot;
+            const activeRootM = getActiveVehicleRoot();
             if (activeRootM) activeRootM.updateMatrixWorld(true);
             _animMirFwd.set(Math.sin(vehicle.heading), 0, Math.cos(vehicle.heading));
             _animMirRight.set(Math.cos(vehicle.heading), 0, -Math.sin(vehicle.heading));

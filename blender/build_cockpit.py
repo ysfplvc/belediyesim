@@ -617,7 +617,10 @@ def build_center():
 # =============================================================================================
 # 4) DIREKSIYON
 # =============================================================================================
-WHEEL_M = T(0.50, 1.775, 2.925) @ R('X', math.degrees(0.58))
+# Teleskopik kolon surucuye dogru 16 cm uzatildi: kollar saat 9-3 tutusta her aciya yetisir (build_driver.py WHEEL_C)
+COLUMN = 0.16
+WHEEL_M = T(0.50, 1.775, 2.925) @ R('X', math.degrees(0.58)) @ T(0, 0, -COLUMN)
+DRIVER_LOC = (0.50, 0.030, 0.050)            # Blender ekseni: build_driver.py WHEEL_C -> WHEEL_M
 
 
 def build_wheel():
@@ -650,7 +653,8 @@ def build_wheel():
     # Sabit parca: kolon + kumanda kollari
     M = WHEEL_M
     S.box(M @ T(0, -0.006, 0.120), (0.150, 0.120, 0.120), "CK_Dark", 0.022, 2)
-    S.cyl(M @ T(0, -0.02, 0.270), 0.062, 0.050, 0.22, "CK_Rubber", 14)
+    S.cyl(M @ T(0, -0.02, 0.270 + COLUMN / 2), 0.062, 0.050, 0.22 + COLUMN, "CK_Rubber", 14)
+    S.cyl(M @ T(0, -0.02, 0.190), 0.066, 0.066, 0.022, "CK_Dark", 14, bevel=0.004)
     for s in (-1, 1):
         a = M @ Vector((s * 0.060, 0.012, 0.085))
         b = M @ Vector((s * 0.150, 0.026, 0.078))
@@ -663,19 +667,21 @@ def build_wheel():
 # 5) KOLTUKLAR, PEDALLAR, ARA KONSOL
 # =============================================================================================
 def build_seat(cx, driver):
+    # Surucu koltugu rayda ileride ve daha dik: sirt/oturma yuzeyi surucunun govdesine oturur
+    dz, lean = (0.14, -3) if driver else (0.0, -11)
     # Ayak + koruk
-    S.wbox((cx, 1.180, 2.16), (0.44, 0.080, 0.46), "CK_Dark", 0.016)
+    S.wbox((cx, 1.180, 2.16 + dz), (0.44, 0.080, 0.46), "CK_Dark", 0.016)
     for k in range(3):
-        S.wbox((cx, 1.245 + k * 0.045, 2.16), (0.36 - (k % 2) * 0.03, 0.044, 0.38), "CK_Rubber", 0.014)
-    S.wbox((cx, 1.405, 2.17), (0.47, 0.070, 0.50), "CK_Dark", 0.020)
+        S.wbox((cx, 1.245 + k * 0.045, 2.16 + dz), (0.36 - (k % 2) * 0.03, 0.044, 0.38), "CK_Rubber", 0.014)
+    S.wbox((cx, 1.405, 2.17 + dz), (0.47, 0.070, 0.50), "CK_Dark", 0.020)
     # Minder
-    M = T(cx, 1.492, 2.20) @ R('X', -5)
+    M = T(cx, 1.492, 2.20 + dz) @ R('X', -5)
     S.box(M, (0.50, 0.125, 0.56), "CK_Fabric", 0.045, 3)
     S.box(M @ T(0, 0.052, 0.012), (0.30, 0.048, 0.49), "CK_FabricLight", 0.020, 2)
     for s in (-1, 1):
         S.box(M @ T(s * 0.205, 0.046, 0.0) @ R('Z', s * 14), (0.105, 0.078, 0.52), "CK_Fabric", 0.034, 2)
     # Sirtlik
-    B = T(cx, 1.555, 1.945) @ R('X', -11)
+    B = T(cx, 1.555, 1.945 + dz) @ R('X', lean)
     S.box(B @ T(0, 0.330, -0.045), (0.48, 0.700, 0.115), "CK_Fabric", 0.045, 3, taper=(0.86, 0.9))
     S.box(B @ T(0, 0.300, 0.010), (0.275, 0.560, 0.050), "CK_FabricLight", 0.020, 2, taper=(0.92, 1))
     for s in (-1, 1):
@@ -688,17 +694,20 @@ def build_seat(cx, driver):
     S.box(B @ T(0, 0.795, 0.008) @ R('X', 5), (0.180, 0.115, 0.022), "CK_FabricLight", 0.010, 1)
     # Kol dayama (ic taraf)
     s = -1 if cx > 0 else 1
-    S.box(B @ T(s * 0.285, 0.185, 0.150) @ R('X', 9), (0.062, 0.060, 0.340), "CK_Fabric", 0.024, 2)
+    if driver:                                     # yukari katli: sag dirsegin yolunda durmaz
+        S.box(B @ T(s * 0.285, 0.325, -0.030), (0.062, 0.330, 0.060), "CK_Fabric", 0.024, 2)
+    else:
+        S.box(B @ T(s * 0.285, 0.185, 0.150) @ R('X', 9), (0.062, 0.060, 0.340), "CK_Fabric", 0.024, 2)
     S.cyl(B @ T(s * 0.262, 0.180, 0.000) @ R('Y', 90), 0.034, 0.034, 0.036, "CK_Dark", 12)
     # Kemer tokasi
-    S.wbox((cx + s * 0.268, 1.505, 2.02), (0.026, 0.130, 0.042), "CK_Rubber", 0.007, 1, R('X', 10))
-    S.wbox((cx + s * 0.268, 1.572, 2.032), (0.022, 0.016, 0.034), "CK_Red", 0.004, 1, R('X', 10))
+    S.wbox((cx + s * 0.268, 1.505, 2.02 + dz), (0.026, 0.130, 0.042), "CK_Rubber", 0.007, 1, R('X', 10))
+    S.wbox((cx + s * 0.268, 1.572, 2.032 + dz), (0.022, 0.016, 0.034), "CK_Red", 0.004, 1, R('X', 10))
     # Yan ayar kolu
-    S.wbox((cx - s * 0.245, 1.415, 2.28), (0.024, 0.034, 0.15), "CK_Rubber", 0.008)
+    S.wbox((cx - s * 0.245, 1.415, 2.28 + dz), (0.024, 0.034, 0.15), "CK_Rubber", 0.008)
 
 
 def build_misc():
-    build_seat(0.55, True)
+    build_seat(0.50, True)
     build_seat(-0.55, False)
     # Koltuk arasi konsol + el freni + dosya gozu
     S.wbox((0, 1.415, 1.88), (0.30, 0.170, 0.52), "CK_Dark", 0.024, 2)
@@ -933,6 +942,8 @@ VIEWS = {
     "yolcu": (EYE, (-0.75, 1.75, 3.1)),
     "sol": (EYE, (1.45, 2.05, 3.05)),
     "arka": ((0.30, 2.40, 2.75), (-0.25, 1.85, 1.6)),
+    "asagi": ((0.50, 2.30, 2.45), (0.42, 1.55, 2.95)),
+    "sagyan": ((-0.55, 2.25, 2.60), (0.45, 1.75, 2.45)),
     "genel": ((0.0, 2.52, 1.75), (0.0, 1.75, 3.2)),
 }
 
@@ -1034,6 +1045,54 @@ def bake(joined, res=2048, samples=2048):
 LIGHT_RANGE = 3.0
 
 
+def load_driver():
+    """Bassiz kokpit surucusu (build_driver.py). Isik islenirken yerinde durur: koltuga/zemine dogal golge duser."""
+    with bpy.data.libraries.load(os.path.join(ROOT, "assets", "driver", "cockpit_driver.blend"), link=False) as (src, dst):
+        dst.objects = ["Driver_Rig", "Driver_Cockpit"]
+    rig, mesh = dst.objects
+    for o in (rig, mesh):
+        bpy.context.scene.collection.objects.link(o)
+    rig.location = DRIVER_LOC
+    sc = bpy.context.scene
+    sc.frame_start, sc.frame_end = 0, 50
+    sc.frame_set(25)                               # 25 = direksiyon duz
+    return rig, mesh
+
+
+def bake_driver_light(mesh, samples):
+    """Kabin isigini surucunun koselerine isler (COLOR_0, karekok kodlu; oyunda js/cockpit.js LIT_VERTEX)."""
+    import numpy as np
+    setup_cycles(samples)
+    me = mesh.data
+    while me.color_attributes:
+        me.color_attributes.remove(me.color_attributes[0])
+    at = me.color_attributes.new("Light", 'FLOAT_COLOR', 'POINT')
+    me.color_attributes.active_color = at
+    me.color_attributes.render_color_index = 0
+    bpy.ops.object.select_all(action='DESELECT')
+    mesh.select_set(True)
+    bpy.context.view_layer.objects.active = mesh
+    b = bpy.context.scene.render.bake
+    b.use_pass_direct = b.use_pass_indirect = True
+    b.use_pass_color = False
+    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, target='VERTEX_COLORS')
+    n = len(me.vertices)
+    c = np.empty(n * 4, np.float32)
+    at.data.foreach_get("color", c)
+    c = c.reshape(n, 4)
+    ed = np.empty(len(me.edges) * 2, np.int32)
+    me.edges.foreach_get("vertices", ed)
+    ed = ed.reshape(-1, 2)
+    for _ in range(2):                             # gurultuyu ve sivri golge kenarini yumusat
+        a, k = c.copy(), np.ones((n, 1), np.float32)
+        np.add.at(a, ed[:, 0], c[ed[:, 1]]); np.add.at(a, ed[:, 1], c[ed[:, 0]]); np.add.at(k, ed.ravel(), 1)
+        c = a / k
+    print("SURUCU ISIK p5/p50/p95:", [round(float(np.percentile(c[:, :3].mean(1), q)), 3) for q in (5, 50, 95)])
+    c[:, :3] = np.sqrt(np.clip(c[:, :3] / LIGHT_RANGE, 0, 1))
+    c[:, 3] = 1
+    at.data.foreach_set("color", c.ravel())
+
+
 def main():
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o, do_unlink=True)
@@ -1057,6 +1116,7 @@ def main():
     n = {o.name: tris(o) for o in [static, wheel] + wipers}
     print("UCGEN:", n, "toplam", sum(n.values()) + 2 * (len(QUADS) + len(DECALS)))
 
+    rig, driver = load_driver()
     helpers = bake_helpers()
     if "--preview" in ARGS or not ARGS:
         setup_cycles(48)
@@ -1092,8 +1152,12 @@ def main():
         bpy.ops.uv.select_all(action='SELECT')
         bpy.ops.uv.pack_islands(rotate=True, margin_method='FRACTION', margin=0.0018)
         bpy.ops.object.mode_set(mode='OBJECT')
-        bake(static)
+        bake(static, samples=256 if "--hizli" in ARGS else 2048)
+        bake_driver_light(driver, 128 if "--hizli" in ARGS else 512)
         # Direksiyonu geri ayir
+        bpy.ops.object.select_all(action='DESELECT')
+        static.select_set(True)
+        bpy.context.view_layer.objects.active = static
         me = static.data
         bpy.ops.object.mode_set(mode='EDIT')
         bpy.ops.mesh.select_all(action='DESELECT')
@@ -1121,6 +1185,14 @@ def main():
         bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "cockpit.glb"), export_format='GLB', use_selection=True,
                                   export_yup=True, export_apply=False, export_normals=True, export_texcoords=True,
                                   export_animations=False, export_materials='EXPORT', export_image_format='NONE')
+        bpy.ops.object.select_all(action='DESELECT')
+        rig.select_set(True)
+        driver.select_set(True)
+        bpy.context.view_layer.objects.active = driver
+        bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "cockpit_driver.glb"), export_format='GLB', use_selection=True, export_yup=True,
+                                  export_normals=True, export_texcoords=True, export_skins=True, export_animations=True,
+                                  export_animation_mode='ACTIVE_ACTIONS', export_force_sampling=False, export_optimize_animation_size=False,
+                                  export_def_bones=False, export_influence_nb=4, export_vertex_color='ACTIVE', export_image_format='AUTO')
         bpy.context.preferences.filepaths.save_version = 0
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "cockpit.blend"), compress=True)
         print("KAYDEDILDI:", OUT, os.path.getsize(os.path.join(OUT, "cockpit.glb")) // 1024, "KB")

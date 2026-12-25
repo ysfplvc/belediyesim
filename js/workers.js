@@ -225,29 +225,111 @@ function enforceWorkerTruckExclusion(pos) {
     }
 }
 
-// Multi-waypoint exterior path builder around truck perimeter
+// Multi-waypoint exterior path builder with smooth rounded corners around truck perimeter
 function buildExteriorPath(startW, endW) {
     const s = worldToTruckLocalXZ(startW);
     const e = worldToTruckLocalXZ(endW);
-    const pts = [];
+    const locPts = [{ x: s.x, z: s.z }];
 
-    const sameSide = (s.x * e.x > 0) && Math.abs(s.x) > 1.5 && Math.abs(e.x) > 1.5;
-    const bothBehind = s.z <= -4.3 && e.z <= -4.3;
+    const SAFE_X = 2.08;
+    const SAFE_REAR_Z = -4.88;
+    const sameSide = (s.x * e.x > 0) && Math.abs(s.x) > 1.62 && Math.abs(e.x) > 1.62;
+    const bothBehind = s.z <= -4.40 && e.z <= -4.40;
 
     if (!sameSide && !bothBehind) {
-        if (s.z > -4.3) {
-            const sSide = s.x >= 0 ? 1.95 : -1.95;
-            pts.push(truckLocalToWorldXZ(sSide, Math.min(s.z, -3.15)));
-            pts.push(truckLocalToWorldXZ(sSide, -4.65));
+        if (s.z > -4.45) {
+            const sSide = s.x >= 0 ? SAFE_X : -SAFE_X;
+            if (Math.abs(s.x) < SAFE_X - 0.15) locPts.push({ x: sSide, z: s.z });
+            locPts.push({ x: sSide, z: SAFE_REAR_Z });
         }
-        if (e.z > -4.3) {
-            const eSide = e.x >= 0 ? 1.95 : -1.95;
-            pts.push(truckLocalToWorldXZ(eSide, -4.65));
-            pts.push(truckLocalToWorldXZ(eSide, e.z));
+        if (e.z > -4.45) {
+            const eSide = e.x >= 0 ? SAFE_X : -SAFE_X;
+            locPts.push({ x: eSide, z: SAFE_REAR_Z });
+            locPts.push({ x: eSide, z: e.z });
         }
     }
-    pts.push(endW.clone());
-    return pts;
+    locPts.push({ x: e.x, z: e.z });
+
+    // 1. Deduplicate near-identical local control knots
+    const clean = [locPts[0]];
+    for (let i = 1; i < locPts.length; i++) {
+        const prev = clean[clean.length - 1];
+        if (Math.hypot(locPts[i].x - prev.x, locPts[i].z - prev.z) > 0.28) {
+            clean.push(locPts[i]);
+        }
+    }
+
+    // 2. Round sharp turns (>25 deg) with quadratic Bezier arc samples -> zero abrupt 90-deg snaps!
+    const smoothLoc = [];
+    for (let i = 1; i < clean.length; i++) {
+        if (i < clean.length - 1) {
+            const a = clean[i - 1], b = clean[i], c = clean[i + 1];
+            const d1 = Math.hypot(b.x - a.x, b.z - a.z);
+            const d2 = Math.hypot(c.x - b.x, c.z - b.z);
+            if (d1 > 0.45 && d2 > 0.45) {
+                const rad = Math.min(0.85, d1 * 0.42, d2 * 0.42);
+                const pIn  = { x: b.x - ((b.x - a.x) / d1) * rad, z: b.z - ((b.z - a.z) / d1) * rad };
+                const pOut = { x: b.x + ((c.x - b.x) / d2) * rad, z: b.z + ((c.z - b.z) / d2) * rad };
+                for (let k = 0; k <= 3; k++) {
+                    const t = k / 3, inv = 1 - t;
+                    smoothLoc.push({
+                        x: inv * inv * pIn.x + 2 * inv * t * b.x + t * t * pOut.x,
+                        z: inv * inv * pIn.z + 2 * inv * t * b.z + t * t * pOut.z
+                    });
+                }
+                continue;
+            }
+        }
+        smoothLoc.push(clean[i]);
+    }
+
+    const out = [];
+    for (let i = 0; i < smoothLoc.length; i++) {
+        const wPt = (i === smoothLoc.length - 1)
+            ? endW.clone()
+            : truckLocalToWorldXZ(smoothLoc[i].x, smoothLoc[i].z);
+        if (out.length === 0 || out[out.length - 1].distanceTo(wPt) > 0.18) {
+            out.push(wPt);
+        }
+    }
+    return out.length ? out : [endW.clone()];
+}
+
+// Konteynerin (veya baska bir noktanin) icinden gecmemek icin yol segmentini disindan dolandirir
+function avoidPointInPath(startW, pathPts, obstacleW, clearR = 1.18) {
+    if (!pathPts || !pathPts.length || !obstacleW) return pathPts;
+    const out = [];
+    let prev = startW;
+    for (let i = 0; i < pathPts.length; i++) {
+        const cur = pathPts[i];
+        const dx = cur.x - prev.x, dz = cur.z - prev.z;
+        const len2 = dx * dx + dz * dz;
+        if (len2 > 0.04) {
+            const t = Math.max(0.05, Math.min(0.95, ((obstacleW.x - prev.x) * dx + (obstacleW.z - prev.z) * dz) / len2));
+            const px = prev.x + dx * t, pz = prev.z + dz * t;
+            const ox = px - obstacleW.x, oz = pz - obstacleW.z;
+            const dObs = Math.hypot(ox, oz);
+            if (dObs < clearR) {
+                const len = Math.sqrt(len2);
+                const nx = -dz / len, nz = dx / len;
+                // Kamyonun arka/yol tarafina daha yakin olan yana dolan
+                const c1 = new THREE.Vector3(obstacleW.x + nx * (clearR + 0.16), 0.05, obstacleW.z + nz * (clearR + 0.16));
+                const c2 = new THREE.Vector3(obstacleW.x - nx * (clearR + 0.16), 0.05, obstacleW.z - nz * (clearR + 0.16));
+                const l1 = worldToTruckLocalXZ(c1), l2 = worldToTruckLocalXZ(c2);
+                const inTruck1 = Math.abs(l1.x) < 1.65 && l1.z > -4.35 && l1.z < 4.0;
+                const inTruck2 = Math.abs(l2.x) < 1.65 && l2.z > -4.35 && l2.z < 4.0;
+                let detour;
+                if (inTruck1 && !inTruck2) detour = c2;
+                else if (inTruck2 && !inTruck1) detour = c1;
+                else detour = (c1.distanceTo(vehicle.pos) >= c2.distanceTo(vehicle.pos)) ? c1 : c2;
+                enforceWorkerTruckExclusion(detour);
+                out.push(detour);
+            }
+        }
+        out.push(cur);
+        prev = cur;
+    }
+    return out;
 }
 
 // Smooth per-joint rotation & scalar interpolation helpers for lifelike animation blending
@@ -317,7 +399,8 @@ function stepWorkerAlongPath(w, path, speed, dt, isPushing) {
     const dz = target.z - w.group.position.z;
     const dist = Math.hypot(dx, dz);
 
-    if (dist < 0.08) {
+    const arriveR = path.length > 1 ? 0.22 : 0.09;
+    if (dist < arriveR) {
         path.shift();
         return path.length === 0;
     }

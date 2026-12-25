@@ -812,6 +812,72 @@ class DieselTruckAudio {
             mot.start(now); mot.stop(now + dur + 0.04);
         }
     }
+
+    // Classic Turkish level-crossing metallic ding-ding bell (distance-attenuated)
+    playCrossingBell(dist = 10, inCockpit = false) {
+        if (!this.ctx || !this.started || this.muted) return;
+        const att = Math.max(0, 1.0 - dist / 56.0);
+        if (att <= 0.01) return;
+        const gain = att * att * (inCockpit ? 0.11 : 0.18);
+        const now = this.ctx.currentTime;
+        [784, 1595].forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            osc.type = idx === 0 ? 'sine' : 'triangle';
+            osc.frequency.setValueAtTime(freq, now);
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.linearRampToValueAtTime(gain * (idx === 0 ? 1.0 : 0.35), now + 0.006);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + (idx === 0 ? 0.38 : 0.18));
+            osc.connect(g); g.connect(this.masterGain);
+            osc.start(now); osc.stop(now + 0.42);
+        });
+    }
+
+    // Mellow dual-tone regional train air horn
+    playTrainHorn(dist = 40) {
+        if (!this.ctx || !this.started || this.muted) return;
+        const att = Math.max(0, 1.0 - dist / 135.0);
+        if (att <= 0.02) return;
+        const vol = att * att * 0.16;
+        const now = this.ctx.currentTime;
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass'; lp.frequency.value = 920;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(vol, now + 0.12);
+        g.gain.setValueAtTime(vol * 0.92, now + 0.85);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 1.25);
+        [277, 349].forEach(freq => {
+            const osc = this.ctx.createOscillator();
+            osc.type = 'sawtooth';
+            osc.frequency.value = freq;
+            osc.connect(lp);
+            osc.start(now); osc.stop(now + 1.30);
+        });
+        lp.connect(g); g.connect(this.masterGain);
+    }
+
+    // Smooth passing rail rumble when train is nearby
+    updateTrainRumble(active, dist = 999) {
+        if (!this.ctx || !this.started || !this.brownBuffer) return;
+        const now = this.ctx.currentTime;
+        if (!this.trainRumbleGain) {
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.brownBuffer; src.loop = true;
+            const lp = this.ctx.createBiquadFilter();
+            lp.type = 'lowpass'; lp.frequency.value = 185;
+            this.trainRumbleGain = this.ctx.createGain();
+            this.trainRumbleGain.gain.value = 0.0001;
+            src.connect(lp); lp.connect(this.trainRumbleGain); this.trainRumbleGain.connect(this.masterGain);
+            src.start(now);
+        }
+        if (this.muted || !active || dist >= 72) {
+            this.trainRumbleGain.gain.setTargetAtTime(0.0001, now, 0.25);
+        } else {
+            const att = Math.max(0, 1.0 - dist / 72.0);
+            this.trainRumbleGain.gain.setTargetAtTime(att * att * 0.19, now, 0.14);
+        }
+    }
 }
 
 const audio = new DieselTruckAudio();

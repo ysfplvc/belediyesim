@@ -58,6 +58,24 @@ html, body {
     background: rgba(245, 158, 11, 0.22);
     border-color: rgba(251, 191, 36, 0.65);
 }
+.cam-shortcut-group {
+    background: rgba(12, 19, 28, 0.78);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.cam-sc-btn {
+    border: 1px solid transparent;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.08s ease;
+    cursor: pointer;
+}
+.cam-sc-btn:hover { background: rgba(255, 255, 255, 0.09); color: #ffffff; }
+.cam-sc-btn:active { transform: scale(0.94); }
+.cam-sc-btn.is-active {
+    background: rgba(245, 158, 11, 0.24);
+    border-color: rgba(251, 191, 36, 0.65);
+    color: #fde68a;
+}
 .top-svg {
     width: 18px;
     height: 18px;
@@ -187,6 +205,9 @@ html, body {
     line-height: 1;
     opacity: 0.92;
 }
+.dock-btn.hidden { display: none; }
+.plow-hint { display: none; }                 /* F ipucu yalnizca karla mucadele aracinda */
+.plow-hint.plow-hint-on { display: flex; align-items: center; gap: 4px; }
 .dock-btn:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
 .dock-btn:active, .dock-btn.pressed { transform: scale(0.94); }
 .dock-btn .dock-dot {
@@ -269,6 +290,7 @@ html, body {
     pointer-events: none; z-index: 9; display: flex; flex-direction: column; align-items: center;
     will-change: transform, opacity;
 }
+#waypoint-marker.hidden { display: none; }
 .wp-diamond {
     width: 30px; height: 30px; border-radius: 8px; transform: rotate(45deg);
     background: linear-gradient(135deg, #fbbf24, #f59e0b); border: 2px solid #fef3c7;
@@ -354,6 +376,8 @@ body.tablet-mode #speedo-cluster {
         padding: 0 !important; justify-content: center !important;
     }
     .top-svg { width: 15px; height: 15px; }
+    .cam-sc-btn { height: 28px !important; padding: 0 6px !important; font-size: 9.5px !important; }
+    .cam-sc-lbl { display: inline !important; }
     #veh-label, #cam-label, #tablet-label, #status-msg, #keycap-hints { display: none !important; }
     #mission-segments { width: 132px !important; gap: 2px !important; }
     #mission-segments > div { height: 4px !important; }
@@ -425,10 +449,12 @@ body.tablet-mode #speedo-cluster {
     }
     #top-toolbar {
         flex-wrap: wrap !important;
-        max-width: 172px !important;
+        max-width: 215px !important;
         gap: 5px !important;
         justify-content: flex-end !important;
     }
+    .cam-sc-btn { height: 32px !important; padding: 0 6px !important; font-size: 9.5px !important; }
+    .cam-sc-lbl { display: inline !important; }
     #hud .hud-icon-btn {
         width: 38px !important; min-width: 38px !important; height: 38px !important;
         padding: 0 !important; justify-content: center !important;

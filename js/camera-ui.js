@@ -83,7 +83,7 @@ function checkInteractions() {
     const dockActLabel = document.getElementById('dock-action-label');
 
     const stopped = Math.abs(vehicle.speed) < 1.3;
-    inFuelZone = typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 14.5;
+    inFuelZone = typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 15.5;
     inDepotZone = typeof DEPOT_POS !== 'undefined' && vehicle.pos.distanceTo(DEPOT_POS) < 20.0;
 
     // Vertical fuel gauge readout beside speedometer
@@ -105,14 +105,10 @@ function checkInteractions() {
     if (state.activeVehicle === 'sweeper') {
         nearbyBin = null;
         inDumpZone = vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18.0 && (state.sweeperCargo > 1 || state.sweeperDumping);
-        if (inFuelZone && stopped && state.fuel < 98) {
+        if (inFuelZone && stopped && state.fuel < 99.5) {
             icon.textContent = '⛽';
             text.textContent = state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (BOŞLUK)';
             if (dockActLabel) dockActLabel.textContent = 'YAKIT';
-        } else if (inDepotZone && stopped) {
-            icon.textContent = '🅿️';
-            text.textContent = 'ARAÇ DEĞİŞTİR (BOŞLUK)';
-            if (dockActLabel) dockActLabel.textContent = 'DEĞİŞ';
         } else if ((inDumpZone && stopped) || state.sweeperDumping) {
             icon.textContent = '🚛';
             text.textContent = state.sweeperDumping ? 'DAMPERİ KAPAT (BOŞLUK)' : 'DAMPERİ BOŞALT (BOŞLUK)';
@@ -125,7 +121,27 @@ function checkInteractions() {
         btn.classList.remove('hidden');
         if (dockAct) {
             dockAct.classList.toggle('active-sky', !!state.sweeperActive);
-            dockAct.classList.toggle('active-amber', (inDumpZone && stopped) || !!state.sweeperDumping || (inFuelZone && stopped && state.fuel < 98));
+            dockAct.classList.toggle('active-amber', (inDumpZone && stopped) || !!state.sweeperDumping || (inFuelZone && stopped && state.fuel < 99.5));
+            dockAct.classList.remove('active-green');
+        }
+        return;
+    }
+
+    if (state.activeVehicle === 'snowplow') {
+        // BOSLUK her zaman bicagi yonetir (arac degistirme: V); yalnizca akaryakitta yakit alir
+        nearbyBin = null;
+        inDumpZone = false;
+        inDepotZone = false;
+        const canFuel = inFuelZone && stopped && state.fuel < 99.5;
+        icon.textContent = canFuel ? '⛽' : (state.plowDown ? '⬆️' : '⬇️');
+        text.textContent = canFuel
+            ? (state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (BOŞLUK)')
+            : (state.plowDown ? 'BIÇAĞI KALDIR (BOŞLUK)' : 'BIÇAĞI İNDİR (BOŞLUK)');
+        if (dockActLabel) dockActLabel.textContent = canFuel ? 'YAKIT' : (state.plowDown ? 'KALDIR' : 'İNDİR');
+        btn.classList.remove('hidden');
+        if (dockAct) {
+            dockAct.classList.toggle('active-sky', !canFuel && state.plowDown);
+            dockAct.classList.toggle('active-amber', canFuel);
             dockAct.classList.remove('active-green');
         }
         return;
@@ -147,7 +163,7 @@ function checkInteractions() {
     }
 
     inDumpZone = vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18.0 && state.cargoCount > 0;
-    if (dockActLabel) dockActLabel.textContent = inFuelZone ? 'YAKIT' : (inDepotZone ? 'DEĞİŞ' : (inDumpZone ? 'BOŞALT' : 'TOPLA'));
+    if (dockActLabel) dockActLabel.textContent = inFuelZone ? 'YAKIT' : (inDumpZone ? 'BOŞALT' : 'TOPLA');
 
     if (nearbyBin && stopped) {
         icon.textContent = '🗑️';
@@ -159,16 +175,11 @@ function checkInteractions() {
         text.textContent = 'ÇÖPÜ BOŞALT (BOŞLUK)';
         btn.classList.remove('hidden');
         if (dockAct) { dockAct.classList.add('active-amber'); dockAct.classList.remove('active-green', 'active-sky'); }
-    } else if (inFuelZone && stopped && state.fuel < 98) {
+    } else if (inFuelZone && stopped && state.fuel < 99.5) {
         icon.textContent = '⛽';
         text.textContent = state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (BOŞLUK)';
         btn.classList.remove('hidden');
         if (dockAct) { dockAct.classList.add('active-amber'); dockAct.classList.remove('active-green', 'active-sky'); }
-    } else if (inDepotZone && stopped) {
-        icon.textContent = '🅿️';
-        text.textContent = 'ARAÇ DEĞİŞTİR (BOŞLUK)';
-        btn.classList.remove('hidden');
-        if (dockAct) { dockAct.classList.add('active-sky'); dockAct.classList.remove('active-green', 'active-amber'); }
     } else {
         btn.classList.add('hidden');
         if (dockAct) dockAct.classList.remove('active-green', 'active-amber', 'active-sky');
@@ -179,7 +190,7 @@ function triggerContextAction() {
     if (state.isAnimating) return;
     audio.unlock();
     const stopped = Math.abs(vehicle.speed) < 1.3;
-    if (inFuelZone && stopped && state.fuel < 99) {
+    if (inFuelZone && stopped && state.fuel < 99.5) {
         state.isRefueling = true;
         if (typeof fuelAttendant !== 'undefined' && fuelAttendant) {
             fuelAttendant.phase = 'walkToTruck';
@@ -190,13 +201,13 @@ function triggerContextAction() {
         if (statusEl) statusEl.textContent = '⛽ İstasyon görevlisi yakıt doldurmaya geliyor...';
         return;
     }
-    if (inDepotZone && stopped && typeof switchVehicle === 'function') {
-        switchVehicle();
-        return;
-    }
     if (state.activeVehicle === 'sweeper') {
         if ((inDumpZone && stopped) || state.sweeperDumping) toggleSweeperDump();
         else toggleSweeperMode();
+        return;
+    }
+    if (state.activeVehicle === 'snowplow') {
+        togglePlowBlade();
         return;
     }
     if (nearbyBin && stopped) runCollectionSequence(nearbyBin);
@@ -207,9 +218,12 @@ function buildMissionSegments() {
     const wrap = document.getElementById('mission-segments');
     if (!wrap) return;
     wrap.innerHTML = '';
+    const doneCount = state.activeVehicle === 'snowplow'
+        ? Math.floor(state.plowedMeters / PLOW.goalM * state.totalBins)
+        : state.collectedCount;
     for (let i = 0; i < state.totalBins; i++) {
         const seg = document.createElement('div');
-        const done = i < state.collectedCount;
+        const done = i < doneCount;
         seg.className = done
             ? 'h-1.5 flex-1 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.65)]'
             : 'h-1.5 flex-1 rounded-full bg-slate-200/25';
@@ -222,6 +236,7 @@ function updateMissionUI() {
     const lbl = document.getElementById('mission-label');
     const cargoPill = document.getElementById('cargo-pill');
     const barEl = document.getElementById('cargo-bar');
+    if (cargoPill) cargoPill.style.visibility = state.activeVehicle === 'snowplow' ? 'hidden' : '';   // yuk tasimaz
 
     if (state.activeVehicle === 'sweeper') {
         const pct = Math.round(state.sweeperCargo);
@@ -237,6 +252,12 @@ function updateMissionUI() {
             else if (state.sweeperActive) status.textContent = 'Fırçalar aktif! Kenardaki yaprak ve çöpleri süpürün (Döküm alanında BOŞLUK: Damper).';
             else status.textContent = 'Yol Süpürme Aracı hazır. Başlatmak için BOŞLUK tuşuna basın.';
         }
+        buildMissionSegments();
+        return;
+    }
+
+    if (state.activeVehicle === 'snowplow') {
+        updatePlowMissionUI();
         buildMissionSegments();
         return;
     }
@@ -266,6 +287,7 @@ function getActiveWaypoint() {
         }
         return null;
     }
+    if (state.activeVehicle === 'snowplow') return null;    // kendi rotasini surucu secer
     let nearest = null;
     let bestD = Infinity;
     for (let i = 0; i < bins.length; i++) {
@@ -421,13 +443,10 @@ function updateCamera(dt, elapsed = 0) {
         document.body.classList.toggle('cockpit-mode', !!inCockpit);
         if (cockpitInteriorGroup) cockpitInteriorGroup.visible = inCockpit;
         const isGarbage = state.activeVehicle === 'garbage';
-        if (blenderGarbage && blenderGarbage.loaded && blenderGarbage.bodyGroup) {
-            const gCab = blenderGarbage.bodyGroup.getObjectByName('Cab_Body');
-            if (gCab) gCab.visible = !(inCockpit && isGarbage);
-        }
-        if (blenderSweeper && blenderSweeper.loaded && blenderSweeper.bodyGroup) {
-            const sCab = blenderSweeper.bodyGroup.getObjectByName('Cab_Body');
-            if (sCab) sCab.visible = !(inCockpit && !isGarbage);
+        for (let i = 0; i < VEHICLE_KEYS.length; i++) {
+            const st = getVehicleStore(VEHICLE_KEYS[i]);
+            const cab = st.loaded && st.bodyGroup ? st.bodyGroup.getObjectByName('Cab_Body') : null;
+            if (cab) cab.visible = !(inCockpit && VEHICLE_KEYS[i] === state.activeVehicle);
         }
         const outerCab = cabBody ? cabBody.getObjectByName('Cab_Shell_Outer') : null;
         const wsGasket = cabBody ? cabBody.getObjectByName('Windshield_Gasket') : null;
@@ -438,7 +457,7 @@ function updateCamera(dt, elapsed = 0) {
             camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
             camera.updateProjectionMatrix();
         }
-        const wantNear = inCockpit ? 0.10 : 0.35;
+        const wantNear = inCockpit ? cockpitLook.near : 0.35;
         if (Math.abs(camera.near - wantNear) > 0.01) {
             camera.near = wantNear;
             camera.updateProjectionMatrix();
@@ -456,15 +475,21 @@ function updateCamera(dt, elapsed = 0) {
         _syncFreeCamZoomUI(false);
         setCockpitVisibility(false, 54);
         if (!actionCamPos) {
-            const sideSign = state.animType === 'dump' ? -1 : 1;
+            const sideSign = (state.animType === 'collect' && typeof state.animCamSide === 'number')
+                ? state.animCamSide
+                : (state.animType === 'dump' ? -1 : 1);
             const dist = state.animType === 'dump' ? 14.5 : 10.6;
-            actionCamPos = camVehPos.clone()
-                .addScaledVector(forward, -dist * 0.68)
-                .addScaledVector(right, sideSign * dist * 0.56)
-                .add(new THREE.Vector3(0, 4.1, 0));
             actionCamLook = camVehPos.clone()
                 .addScaledVector(forward, -2.5)
                 .add(new THREE.Vector3(0, 1.65, 0));
+            const rawAct = camVehPos.clone()
+                .addScaledVector(forward, -dist * 0.68)
+                .addScaledVector(right, sideSign * dist * 0.56)
+                .add(new THREE.Vector3(0, 4.1, 0));
+            const hitT = _sampleCameraObstacleScale(actionCamLook, rawAct, true);
+            const safeScale = hitT < 0.999 ? Math.max(0.55, hitT * 0.88) : 1.0;
+            actionCamPos = actionCamLook.clone().lerp(rawAct, safeScale);
+            actionCamPos.y = Math.max(_sampleCameraMinY(actionCamPos.x, actionCamPos.z), actionCamPos.y);
         }
         camera.position.lerp(actionCamPos, Math.min(1, dt * 6.0));
         camera.lookAt(actionCamLook);
@@ -495,7 +520,7 @@ function updateCamera(dt, elapsed = 0) {
         setCockpitVisibility(true, (baseFov + speedFrac * 1.5) * lookZoom);
         if (modeChanged) {
             camera.fov = baseFov;
-            camera.near = 0.10;
+            camera.near = cockpitLook.near;
             camera.updateProjectionMatrix();
         }
         const cabShakeY = vehicle.renderCabShakeY || 0;
@@ -504,8 +529,8 @@ function updateCamera(dt, elapsed = 0) {
         _cockpitLook.set(0.22, (isShortMobile ? 1.00 - seatH * 0.85 : 1.06 - seatH * 0.90) + cabShakeY * 0.5, 14.0);
         // Blender kokpiti: ETS2 tarzi serbest bakis (js/cockpit.js)
         if (freeLook) computeCockpitView(dt, _cockpitEye, _cockpitLook, cabShakeY);
-        const activeSusp = (state.activeVehicle === 'sweeper' && sweeperWorldSusp) ? sweeperWorldSusp : truckSuspensionGroup;
-        const activeRoot = (state.activeVehicle === 'sweeper' && sweeperWorldRoot) ? sweeperWorldRoot : truckRoot;
+        const activeSusp = getActiveVehicleSusp();
+        const activeRoot = getActiveVehicleRoot();
         if (activeRoot && activeSusp) {
             activeRoot.updateMatrixWorld(true);
             _cockpitEye.applyMatrix4(activeSusp.matrixWorld);
@@ -735,24 +760,54 @@ function drawMiniMap() {
         ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
     });
 
-    // Roads
-    ctx.fillStyle = 'rgba(100, 116, 139, 0.65)';
-    [-96, -48, 0, 48, 96].forEach(r => {
-        ctx.fillRect(toMX(r) - 3.5, toMZ(-112), 7, 224 * scale);
-        ctx.fillRect(toMX(-112), toMZ(r) - 3.5, 224 * scale, 7);
-    });
+    // Stream (x = -48): flowing blue or winter ice-blue
+    ctx.fillStyle = state.weather === 2 ? 'rgba(147, 197, 253, 0.72)' : 'rgba(14, 165, 233, 0.68)';
+    ctx.fillRect(toMX(-48) - 4.5, toMZ(-120), 9, 240 * scale);
 
-    // Large Landfill Zone
+    // Rail corridor (z = -48): dashed track line
+    ctx.save();
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.75)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(toMX(-112), toMZ(-48));
+    ctx.lineTo(toMX(112), toMZ(-48));
+    ctx.stroke();
+    ctx.restore();
+    if (typeof TrainWorld !== 'undefined' && typeof TrainWorld.getMapInfo === 'function') {
+        const ti = TrainWorld.getMapInfo();
+        for (let i = 0; i < ti.crossings.length; i++) {
+            const c = ti.crossings[i];
+            if (!c.warnActive && c.closeAmt < 0.08) continue;
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath(); ctx.arc(toMX(c.x), toMZ(ti.z), 3.2, 0, Math.PI * 2); ctx.fill();
+        }
+        if (ti.active) {
+            ctx.fillStyle = '#f87171';
+            ctx.fillRect(toMX(ti.x - 21), toMZ(ti.z) - 2.5, 42 * scale, 5);
+        }
+    }
+
+    // 4x4 Asphalt Roads + 4 Bridges
+    ctx.fillStyle = 'rgba(100, 116, 139, 0.72)';
+    [-96, 0, 48, 96].forEach(r => {
+        ctx.fillRect(toMX(r) - 3.5, toMZ(-102), 7, 204 * scale);
+        ctx.fillRect(toMX(-102), toMZ(r) - 3.5, 204 * scale, 7);
+    });
+    // Landfill access road (z = -96)
+    ctx.fillRect(toMX(96), toMZ(-96) - 3.5, 16 * scale, 7);
+
+    // Large Landfill Zone (80x52m: X=112..192, Z=-108..-56)
     ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
     ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 1.5;
-    const lx = toMX(112), lz = toMZ(-84);
-    ctx.fillRect(lx, lz, 80 * scale, 72 * scale);
-    ctx.strokeRect(lx, lz, 80 * scale, 72 * scale);
+    const lx = toMX(112), lz = toMZ(-108);
+    ctx.fillRect(lx, lz, 80 * scale, 52 * scale);
+    ctx.strokeRect(lx, lz, 80 * scale, 52 * scale);
 
-    // Gate Status
+    // Gate Status (z = -96)
     ctx.fillStyle = gateObj.isOpen ? '#22c55e' : '#ef4444';
-    ctx.fillRect(toMX(111), toMZ(-55), 3, 14 * scale);
+    ctx.fillRect(toMX(111), toMZ(-103), 3, 14 * scale);
 
     // Fuel Station Icon (red/amber badge 'F') & Municipal Depot Icon (blue badge 'P')
     if (typeof FUEL_STATION_POS !== 'undefined') {
@@ -774,11 +829,13 @@ function drawMiniMap() {
 
     // Show parked other vehicle position on radar!
     if (typeof vehiclesState !== 'undefined') {
-        const otherKey = state.activeVehicle === 'garbage' ? 'sweeper' : 'garbage';
-        const op = vehiclesState[otherKey].pos;
-        ctx.fillStyle = otherKey === 'sweeper' ? '#38bdf8' : '#22c55e';
-        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.arc(toMX(op.x), toMZ(op.z), 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        VEHICLE_KEYS.forEach(otherKey => {
+            if (otherKey === state.activeVehicle) return;
+            const op = vehiclesState[otherKey].pos;
+            ctx.fillStyle = otherKey === 'sweeper' ? '#38bdf8' : (otherKey === 'snowplow' ? '#fb923c' : '#22c55e');
+            ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.2;
+            ctx.beginPath(); ctx.arc(toMX(op.x), toMZ(op.z), 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        });
     }
 
     // Guide line to active waypoint
@@ -859,18 +916,37 @@ function updateCockpitGPS() {
         });
     });
 
-    // Roads
+    // Stream (x = -48)
+    ctx.fillStyle = state.weather === 2 ? '#7db7e8' : '#0284c7';
+    ctx.fillRect(toX(-48) - 12, 0, 24, h);
+
+    // Rail corridor (z = -48)
+    ctx.save();
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 5;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath(); ctx.moveTo(0, toZ(-48)); ctx.lineTo(w, toZ(-48)); ctx.stroke();
+    ctx.restore();
+    if (typeof TrainWorld !== 'undefined' && typeof TrainWorld.getMapInfo === 'function') {
+        const ti = TrainWorld.getMapInfo();
+        if (ti.active) {
+            ctx.fillStyle = '#f87171';
+            ctx.fillRect(toX(ti.x - 21), toZ(ti.z) - 5, 42 * scale, 10);
+        }
+    }
+
+    // 4x4 Roads + Landfill access
     ctx.fillStyle = '#28384c';
-    [-96, -48, 0, 48, 96].forEach(r => {
+    [-96, 0, 48, 96].forEach(r => {
         ctx.fillRect(toX(r) - 10, 0, 20, h);
         ctx.fillRect(0, toZ(r) - 10, w, 20);
     });
 
-    // Landfill highlight
+    // Landfill highlight (80x52m: Z=-108..-56)
     ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
     ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3;
-    ctx.fillRect(toX(112), toZ(-84), 80 * scale, 72 * scale);
-    ctx.strokeRect(toX(112), toZ(-84), 80 * scale, 72 * scale);
+    ctx.fillRect(toX(112), toZ(-108), 80 * scale, 52 * scale);
+    ctx.strokeRect(toX(112), toZ(-108), 80 * scale, 52 * scale);
 
     // Fuel Station & Municipal Depot badges on cockpit NAV screen
     if (typeof FUEL_STATION_POS !== 'undefined') {
@@ -927,7 +1003,7 @@ function updateCockpitGPS() {
     ctx.fillStyle = '#94a3b8';
     ctx.textAlign = 'right';
     ctx.font = 'bold 18px ui-monospace, monospace';
-    ctx.fillText(state.activeVehicle === 'sweeper' ? 'SÜPÜRME' : 'ÇÖP ARACI', w - 16, 24);
+    ctx.fillText(state.activeVehicle === 'sweeper' ? 'SÜPÜRME' : (state.activeVehicle === 'snowplow' ? 'KAR KÜREME' : 'ÇÖP ARACI'), w - 16, 24);
 
     // Bottom Status Pill Bar (Distance | Speed | Progress)
     ctx.fillStyle = 'rgba(8, 13, 20, 0.90)';
@@ -935,7 +1011,9 @@ function updateCockpitGPS() {
     ctx.fillStyle = '#1e293b'; ctx.fillRect(0, h - 52, w, 2);
     const dStr = wp ? Math.round(vehicle.pos.distanceTo(wp.pos)) + ' m' : 'HAZIR';
     const kmhStr = Math.round(Math.abs(vehicle.speed) * 3.6) + ' km/s';
-    const progStr = state.activeVehicle === 'sweeper'
+    const progStr = state.activeVehicle === 'snowplow'
+        ? Math.round(state.plowedMeters) + ' m'
+        : state.activeVehicle === 'sweeper'
         ? (state.sweptCount || 0) + ' / ' + roadLitterItems.length
         : state.collectedCount + ' / ' + state.totalBins;
     ctx.font = 'bold 22px ui-monospace, monospace';

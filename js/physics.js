@@ -69,7 +69,17 @@ function resolveTruckCollisionsSAT() {
     const fwdZ = Math.cos(vehicle.heading);
     const rightX = Math.cos(vehicle.heading);
     const rightZ = -Math.sin(vehicle.heading);
-    const ohx = 1.24, ohz = 3.60;
+    const isPlow = state.activeVehicle === 'snowplow';
+    const ohx = 1.24, ohz = isPlow ? 3.75 : 3.60;
+
+    // Karla mucadele aracinda ikinci kutu: on bicak (kendi acisiyla doner)
+    let bOff = 0, bFx = 0, bFz = 0, bRx = 0, bRz = 0;
+    if (isPlow && blenderPlow.rig) {
+        const w = PLOW.yawRad * blenderPlow.yaw, c = Math.cos(w), s = Math.sin(w);
+        bOff = blenderPlow.rig.pivot.z;
+        bFx = fwdX * c + rightX * s; bFz = fwdZ * c + rightZ * s;
+        bRx = rightX * c - fwdX * s; bRz = rightZ * c - fwdZ * s;
+    }
 
     let hitNx = 0, hitNz = 0, collided = false;
 
@@ -81,6 +91,13 @@ function resolveTruckCollisionsSAT() {
             res = satOBBvsAABB(vehicle.pos.x, vehicle.pos.z, ohx, ohz, fwdX, fwdZ, rightX, rightZ, c.cx, c.cz, c.hx, c.hz);
         } else {
             res = satOBBvsCircle(vehicle.pos.x, vehicle.pos.z, ohx, ohz, fwdX, fwdZ, rightX, rightZ, c.cx, c.cz, c.r);
+        }
+        if (!res && bOff > 0) {
+            // Bicak, mafsal noktasinin 0,51 m onune kadar uzanir
+            const bx = vehicle.pos.x + fwdX * bOff + bFx * 0.16, bz = vehicle.pos.z + fwdZ * bOff + bFz * 0.16;
+            res = c.type === 'aabb'
+                ? satOBBvsAABB(bx, bz, PLOW.halfWidth, 0.36, bFx, bFz, bRx, bRz, c.cx, c.cz, c.hx, c.hz)
+                : satOBBvsCircle(bx, bz, PLOW.halfWidth, 0.36, bFx, bFz, bRx, bRz, c.cx, c.cz, c.r);
         }
         if (res) {
             vehicle.pos.x += res.nx * res.pen;
@@ -283,20 +300,22 @@ function sampleVisualSnowSurfaceY(wx, wz) {
     }
     let minRd = 999;
     if (wx >= -102.5 && wx <= 102.5 && wz >= -102.5 && wz <= 102.5) {
-        for (let i = 0; i < 5; i++) {
-            const dX = Math.abs(wx - _ROAD_COORDS[i]);
+        for (let i = 0; i < _ROAD_COORDS_X.length; i++) {
+            const dX = Math.abs(wx - _ROAD_COORDS_X[i]);
             if (dX < minRd) minRd = dX;
-            const dZ = Math.abs(wz - _ROAD_COORDS[i]);
+        }
+        for (let i = 0; i < _ROAD_COORDS_Z.length; i++) {
+            const dZ = Math.abs(wz - _ROAD_COORDS_Z[i]);
             if (dZ < minRd) minRd = dZ;
         }
     }
-    if (wx >= 96 && wx <= 114 && Math.abs(wz + 48) <= 6.2) {
-        const dLf = Math.abs(wz + 48);
+    if (wx >= 96 && wx <= 114 && Math.abs(wz + 96) <= 6.2) {
+        const dLf = Math.abs(wz + 96);
         if (dLf < minRd) minRd = dLf;
     }
     if (minRd <= 6.2) return Math.max(0.079 + roadDrift + bankH * 0.16, outerCurbH + 0.014);
     if (outerCurbH > 0.01) return outerCurbH + 0.014;
-    if (wx >= 112 && wx <= 192 && wz >= -84 && wz <= -12) return 0.036 + relH;
+    if (wx >= 112 && wx <= 192 && wz >= -108 && wz <= -56) return 0.036 + relH;
     return 0.008 + relH;
 }
 
@@ -809,17 +828,25 @@ function clearSnowSprayPool() {
 }
 
 function updateInteractiveSnowBanks(dt, elapsed) {
-    if (state.weather !== 2 || typeof SnowField === 'undefined' || !SnowField.ready) return 0;
     const absSpd = Math.abs(vehicle.speed || 0);
-    if (Math.abs(SnowField.liveSidePull) > 0.02 && absSpd > 0.5) {
-        vehicle.lateralSlip -= SnowField.liveSidePull * Math.min(1.0, absSpd / 8.0) * 0.42 * dt;
+    const isPlow = state.activeVehicle === 'snowplow' && typeof blenderPlow !== 'undefined';
+    const bladeDrag = isPlow ? (blenderPlow.dragN || 0) : 0;
+    const bladePull = isPlow ? (blenderPlow.sidePull || 0) : 0;
+
+    if (state.weather !== 2 || typeof SnowField === 'undefined' || !SnowField.ready) {
+        return bladeDrag;
     }
-    return SnowField.liveExtraDragN || 0;
+    const totalPull = (SnowField.liveSidePull || 0) + bladePull;
+    if (Math.abs(totalPull) > 0.02 && absSpd > 0.5) {
+        vehicle.lateralSlip -= totalPull * Math.min(1.0, absSpd / 8.0) * 0.42 * dt;
+    }
+    return (SnowField.liveExtraDragN || 0) + bladeDrag;
 }
 
 // Pure-math Unified Ground Surface & Micro-Undulation Sampler (Phase 1 — zero per-frame allocations!)
 const _SUSP_BLOCKS = [-72, -24, 24, 72];
-const _ROAD_COORDS = [-96, -48, 0, 48, 96];
+const _ROAD_COORDS_X = [-96, 0, 48, 96];
+const _ROAD_COORDS_Z = [-96, 0, 48, 96];
 const _CORNER_OFFSETS = [
     [ 1.06,  2.35], // FL (+X left, +Z forward)
     [-1.06,  2.35], // FR (-X right, +Z forward)
@@ -874,31 +901,39 @@ function getSurfaceAt(wx, wz, weatherMode) {
         return isSnow ? SURFACES.snow_packed : SURFACES.curb;
     }
 
-    // 2. Check main asphalt road grid (N-S & E-W corridors, half-width 6.0m) + East Landfill access & pad
+    // 2. Check main asphalt road grid (4 N-S + 4 E-W incl. 4 stream bridges) + East Landfill access (z=-96)
     let minRoadDist = 999;
+    const onStreamX = Math.abs(wx + 48.0) <= 6.0;
     if (wx >= -102 && wx <= 102 && wz >= -102 && wz <= 102) {
-        for (let i = 0; i < 5; i++) {
-            const dX = Math.abs(wx - _ROAD_COORDS[i]);
+        for (let i = 0; i < _ROAD_COORDS_X.length; i++) {
+            const dX = Math.abs(wx - _ROAD_COORDS_X[i]);
             if (dX < minRoadDist) minRoadDist = dX;
-            const dZ = Math.abs(wz - _ROAD_COORDS[i]);
+        }
+        for (let i = 0; i < _ROAD_COORDS_Z.length; i++) {
+            const dZ = Math.abs(wz - _ROAD_COORDS_Z[i]);
             if (dZ < minRoadDist) minRoadDist = dZ;
         }
     }
-    const onLandfillAccess = (wx >= 96 && wx <= 114 && Math.abs(wz + 48) <= 6.0);
+    const onLandfillAccess = (wx >= 96 && wx <= 114 && Math.abs(wz + 96) <= 6.0);
     if (onLandfillAccess) {
-        const dLf = Math.abs(wz + 48);
+        const dLf = Math.abs(wz + 96);
         if (dLf < minRoadDist) minRoadDist = dLf;
     }
     if (minRoadDist <= 6.0) {
         if (isSnow) {
-            // Central driving lanes = darker slushy asphalt; outer curb gutters (4.2..6.0m) = packed snow!
             return minRoadDist > 4.2 ? SURFACES.snow_packed : SURFACES.asphalt_slush;
         }
         return isRain ? SURFACES.asphalt_wet : SURFACES.asphalt_dry;
     }
+    if (onStreamX) {
+        return isSnow ? SURFACES.stream_ice : SURFACES.stream_water;
+    }
+    if (wx >= -102 && wx <= 102 && Math.abs(wz + 48.0) <= 6.0) {
+        return isSnow ? SURFACES.snow_packed : SURFACES.rail_ballast;
+    }
 
-    // 3. East Landfill dirt/gravel compound (X = 112..192, Z = -84..-12)
-    if (wx >= 112 && wx <= 192 && wz >= -84 && wz <= -12) {
+    // 3. East Landfill dirt/gravel compound (X = 112..192, Z = -108..-56)
+    if (wx >= 112 && wx <= 192 && wz >= -108 && wz <= -56) {
         return isSnow ? SURFACES.snow_packed : SURFACES.grass_dirt;
     }
 
@@ -942,22 +977,24 @@ function sampleSurfaceAndHeight(wx, wz, weatherMode, outObj) {
     } else if (bestEdge < 18.24) {
         const t = (18.24 - bestEdge) / 0.32;
         baseH = 0.032 + (t * t * (3 - 2 * t)) * (0.24 - 0.032);
-    } else if (wx >= 112 && wx <= 192 && wz >= -84 && wz <= -12) {
+    } else if (wx >= 112 && wx <= 192 && wz >= -108 && wz <= -56) {
         // 3D sculpted rutted landfill ground
         baseH = 0.032 + relH;
     } else {
         // City road grid (crown + speed bumps + snow road drifts) vs outer sculpted off-road terrain
         let minRd = 999;
         if (wx >= -102 && wx <= 102 && wz >= -102 && wz <= 102) {
-            for (let i = 0; i < 5; i++) {
-                const dX = Math.abs(wx - _ROAD_COORDS[i]);
+            for (let i = 0; i < _ROAD_COORDS_X.length; i++) {
+                const dX = Math.abs(wx - _ROAD_COORDS_X[i]);
                 if (dX < minRd) minRd = dX;
-                const dZ = Math.abs(wz - _ROAD_COORDS[i]);
+            }
+            for (let i = 0; i < _ROAD_COORDS_Z.length; i++) {
+                const dZ = Math.abs(wz - _ROAD_COORDS_Z[i]);
                 if (dZ < minRd) minRd = dZ;
             }
         }
-        if (wx >= 96 && wx <= 114 && Math.abs(wz + 48) <= 6.0) {
-            const dLf = Math.abs(wz + 48);
+        if (wx >= 96 && wx <= 114 && Math.abs(wz + 96) <= 6.0) {
+            const dLf = Math.abs(wz + 96);
             if (dLf < minRd) minRd = dLf;
         }
         if (minRd < 6.0) {
@@ -977,7 +1014,7 @@ function sampleSurfaceAndHeight(wx, wz, weatherMode, outObj) {
             baseH += sf.depth * (0.30 + sf.compaction * 0.45);
         }
         // Dynamic grip/drag straight from live snow depth (plowed road -> wet asphalt, deep drift -> off-road snow!)
-        if (sf.isRoad > 0.5 && sf.depth < 0.025) {
+        if (sf.isRoad > 0.5 && (sf.depth < 0.025 || (sf.depth < 0.045 && sf.compaction < 0.60))) {   // kurenmis yol: ince kar
             out.surface = SURFACES.asphalt_wet;
         } else if (sf.depth > 0.22) {
             out.surface = SURFACES.snow_deep_offroad;
@@ -1027,6 +1064,7 @@ function getCargoLoadFraction() {
     if (state.activeVehicle === 'sweeper') {
         return Math.max(0, Math.min(1, (state.sweeperCargo || 0) / 100));
     }
+    if (state.activeVehicle === 'snowplow') return 0.35;    // dolu tuz kasasi + bicak: sabit agirlik
     const maxBins = Math.max(1, state.totalBins || 15);
     return Math.max(0, Math.min(1, (state.cargoCount || 0) / maxBins));
 }
@@ -1327,10 +1365,10 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
         vehicle.wheelspin = 0;
         vehicle.absActive = false;
         const attReady = (typeof fuelAttendant === 'undefined' || !fuelAttendant || fuelAttendant.phase === 'fueling');
-        if (typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 15.0) {
+        if (typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 16.0) {
             if (attReady) {
-                state.fuel = Math.min(100, state.fuel + dt * 28);
-                if (Math.random() < dt * 2.5 && typeof audio.playFuelPump === 'function') audio.playFuelPump();
+                state.fuel = Math.min(100, state.fuel + dt * 9.2);
+                if (Math.random() < dt * 2.2 && typeof audio.playFuelPump === 'function') audio.playFuelPump();
                 const st = document.getElementById('status-msg');
                 if (st) st.textContent = '⛽ Görevli yakıt dolduruyor... %' + Math.round(state.fuel);
                 if (state.fuel >= 100) {
@@ -1557,6 +1595,10 @@ function syncVehicleWeatherMatrices() {
         sweeperWorldRoot.updateMatrixWorld(true);
         winterShaderUniforms.uSweeperInvMat.value.copy(sweeperWorldSusp.matrixWorld).invert();
     }
+    if (plowWorldRoot && plowWorldSusp) {
+        plowWorldRoot.updateMatrixWorld(true);
+        winterShaderUniforms.uPlowInvMat.value.copy(plowWorldSusp.matrixWorld).invert();
+    }
     winterShaderUniforms.uSnowCoat.value = vehicle.snowCoat || 0;
     winterShaderUniforms.uSlushCoat.value = vehicle.slushCoat || 0;
     winterShaderUniforms.uMudCoat.value = vehicle.mudCoat || 0;
@@ -1655,10 +1697,8 @@ function updateVehiclePhysics(dt, elapsed) {
     vehicle.renderCabShakeY = (vehicle.prevCabShakeY || 0) + ((vehicle.cabShakeY || 0) - (vehicle.prevCabShakeY || 0)) * alpha;
     vehicle.renderCabShakeRoll = (vehicle.prevCabShakeRoll || 0) + ((vehicle.cabShakeRoll || 0) - (vehicle.prevCabShakeRoll || 0)) * alpha;
 
-    const activeRoot = (state.activeVehicle === 'sweeper' && typeof sweeperWorldRoot !== 'undefined' && sweeperWorldRoot)
-        ? sweeperWorldRoot : truckRoot;
-    const activeSusp = (state.activeVehicle === 'sweeper' && typeof sweeperWorldSusp !== 'undefined' && sweeperWorldSusp)
-        ? sweeperWorldSusp : truckSuspensionGroup;
+    const activeRoot = getActiveVehicleRoot();
+    const activeSusp = getActiveVehicleSusp();
     if (activeRoot) {
         activeRoot.position.copy(vehicle.renderPos);
         activeRoot.rotation.y = vehicle.renderHeading;
@@ -1747,7 +1787,7 @@ function updateVehiclePhysics(dt, elapsed) {
 
     if (steerPivotFL) steerPivotFL.rotation.y = vehicle.steerFL;
     if (steerPivotFR) steerPivotFR.rotation.y = vehicle.steerFR;
-    if (steeringWheel) steeringWheel.rotation.z = -vehicle.steerAngle * 2.4;
+    updateSteeringVisuals(vehicle.steerAngle * 2.4);   // kokpit + dis direksiyon + surucu kollari (blender-vehicles.js)
 
     // True 1:1 Per-Wheel Ground-Distance Rolling Synchronization (real differential speed + zero road gliding!)
     const rFwdX = Math.sin(vehicle.renderHeading), rFwdZ = Math.cos(vehicle.renderHeading);
@@ -1799,6 +1839,9 @@ function updateVehiclePhysics(dt, elapsed) {
         spawnExhaustPuff();
     }
 
+    // Kar bicagi: tekerleklerden ve ekran karti yuklemesinden once kari kurer (js/snow-plow.js)
+    updateSnowPlowBlade(clampedDt);
+
     // Live 3D Deformable Snow Heightfield (strictly 4 wheels carve 3D ruts & side berms!)
     if (isSnow && typeof SnowField !== 'undefined' && SnowField.ready) {
         if (tireTracksPool && tireTracksPool.mesh && tireTracksPool.mesh.visible) {
@@ -1822,7 +1865,8 @@ function updateVehiclePhysics(dt, elapsed) {
             if (snowSprayPool) {
                 const isDeep = isSnow && curSurf && curSurf.id === 'snow_deep_offroad';
                 const dirSign = vehicle.speed >= -0.2 ? 1 : -1;
-                const rearZ = dirSign > 0 ? -1.74 : -0.78; // Exact trailing contact patch of rear dual tires (axle at z=-1.25, R=0.50)!
+                // Exact trailing contact patch of rear dual tires (axle at z=-1.25, R=0.50)! Kar aracinin son dingili z=-2.19
+                const rearZ = (dirSign > 0 ? -1.74 : -0.78) - (state.activeVehicle === 'snowplow' ? 0.94 : 0);
 
                 // Layer 1: Low billowing snow-mist wake hugging directly behind rear dual tires & mudflaps
                 snowSprayPool.mEmitAccum += clampedDt * (18.0 + sprayDrive * 44.0) * (isDeep ? 1.35 : 1.0);
@@ -1921,23 +1965,29 @@ const _hoseDir = new THREE.Vector3();
 const _hoseMid = new THREE.Vector3();
 const _hoseTip = new THREE.Vector3();
 
+function _getActiveVehicleFuelTankLocal() {
+    if (state.activeVehicle === 'snowplow') return { x: 1.26, y: 1.06, z: 0.55 };
+    if (state.activeVehicle === 'sweeper')  return { x: 1.24, y: 1.00, z: 0.65 };
+    return { x: 1.26, y: 1.04, z: 0.72 };
+}
+
 function _updateFuelHose3D(fa, pEnd) {
     if (!fa.hoseSegments || fa.hoseSegments.length === 0) return;
-    const p0 = fa.pumpAnchor;
+    const p0 = fa.activePumpAnchor || fa.pumpAnchor;
     const n = fa.hoseSegments.length;
     const dist = p0.distanceTo(pEnd);
-    const sagAmt = Math.min(0.82, Math.max(0.28, dist * 0.22));
+    const sagAmt = Math.min(0.85, Math.max(0.26, dist * 0.22));
     for (let i = 0; i < n; i++) {
         const t0 = i / n;
         const t1 = (i + 1) / n;
         _hoseA.set(
             p0.x + (pEnd.x - p0.x) * t0,
-            Math.max(0.30, p0.y + (pEnd.y - p0.y) * t0 - Math.sin(t0 * Math.PI) * sagAmt),
+            Math.max(0.32, p0.y + (pEnd.y - p0.y) * t0 - Math.sin(t0 * Math.PI) * sagAmt),
             p0.z + (pEnd.z - p0.z) * t0
         );
         _hoseB.set(
             p0.x + (pEnd.x - p0.x) * t1,
-            Math.max(0.30, p0.y + (pEnd.y - p0.y) * t1 - Math.sin(t1 * Math.PI) * sagAmt),
+            Math.max(0.32, p0.y + (pEnd.y - p0.y) * t1 - Math.sin(t1 * Math.PI) * sagAmt),
             p0.z + (pEnd.z - p0.z) * t1
         );
         _hoseDir.subVectors(_hoseB, _hoseA);
@@ -1945,7 +1995,7 @@ function _updateFuelHose3D(fa, pEnd) {
         _hoseMid.addVectors(_hoseA, _hoseB).multiplyScalar(0.5);
         const seg = fa.hoseSegments[i];
         seg.position.copy(_hoseMid);
-        seg.scale.set(1, len + 0.018, 1); // slight overlap seals joints smoothly
+        seg.scale.set(1, len + 0.018, 1);
         seg.quaternion.setFromUnitVectors(_hoseUp, _hoseDir.divideScalar(len));
     }
 }
@@ -1974,7 +2024,7 @@ function updateFuelAttendant(dt, elapsed) {
         fa.legL.knee.rotation.x = Math.max(0, -s * 0.55);
         fa.legR.knee.rotation.x = Math.max(0, s * 0.55);
         fa.armL.sh.rotation.x = -s * 0.42;
-        fa.armR.sh.rotation.x = -0.35 + s * 0.14; // steady forward grip carrying nozzle
+        fa.armR.sh.rotation.x = -0.35 + s * 0.14;
         fa.armL.el.rotation.x = -0.25;
         fa.armR.el.rotation.x = -0.45;
         fa.pelvis.position.y = 0.92 + Math.abs(Math.cos(fa.walkPhase)) * 0.04;
@@ -1992,20 +2042,21 @@ function updateFuelAttendant(dt, elapsed) {
         const dx = target.x - fa.group.position.x;
         const dz = target.z - fa.group.position.z;
         const d = Math.hypot(dx, dz);
-        if (d < 0.18) return true;
+        if (d < 0.20) return true;
         const step = Math.min(d, spd * dt);
         fa.group.position.x += (dx / d) * step;
         fa.group.position.z += (dz / d) * step;
+        fa.group.position.y = 0.26;
+        if (typeof enforceWorkerTruckExclusion === 'function') enforceWorkerTruckExclusion(fa.group.position);
         fa.group.rotation.y = lerpAngle(fa.group.rotation.y, Math.atan2(dx, dz), dt * 9);
         setWalk(spd);
         return false;
     };
 
-    // Hide idle attendant & 16-segment fuel hose beyond 55m (saves 35-60 DC citywide!)
     if (fa.phase === 'idle') {
         const dFx = vehicle.pos.x - fa.homePos.x;
         const dFz = vehicle.pos.z - fa.homePos.z;
-        const nearStation = (dFx * dFx + dFz * dFz) < 3025; // 55m
+        const nearStation = (dFx * dFx + dFz * dFz) < 3025;
         fa.group.visible = nearStation;
         if (fa.hoseGroup) fa.hoseGroup.visible = nearStation;
         if (fa.parkedNozzle) fa.parkedNozzle.visible = nearStation;
@@ -2014,29 +2065,56 @@ function updateFuelAttendant(dt, elapsed) {
         fa.group.visible = true;
     }
 
-    // Hose stays 100% visible in EVERY phase (holstered when idle/waving, attached to nozzle/tank while fueling!)
     if (fa.hoseGroup) fa.hoseGroup.visible = true;
 
     if (fa.phase === 'idle') {
+        fa.lockedPump = false;
+        fa.activePumpAnchor.copy(fa.pumpAnchor);
+        fa.activeHolsterPos.copy(fa.holsterPos);
         fa.nozzleGrp.visible = false;
-        if (fa.parkedNozzle) fa.parkedNozzle.visible = true;
+        if (fa.parkedNozzle) {
+            fa.parkedNozzle.visible = true;
+            fa.parkedNozzle.position.copy(fa.holsterPos);
+        }
+        fa.group.position.y = 0.26;
         setIdle();
         _updateFuelHose3D(fa, fa.holsterPos);
         return;
     }
 
     if (fa.phase === 'walkToTruck') {
-        // Compute nearest side fuel tank cap on the truck
-        const sideL = truckLocalToWorldXZ(1.92, 0.72);
-        const sideR = truckLocalToWorldXZ(-1.92, 0.72);
-        const useLeft = sideL.distanceTo(fa.homePos) <= sideR.distanceTo(fa.homePos);
+        const tLoc = _getActiveVehicleFuelTankLocal();
+        const sideL = truckLocalToWorldXZ(tLoc.x + 0.66, tLoc.z);
+        const sideR = truckLocalToWorldXZ(-(tLoc.x + 0.66), tLoc.z);
+        const tankL = truckLocalToWorldXZ(tLoc.x, tLoc.z);
+        const tankR = truckLocalToWorldXZ(-tLoc.x, tLoc.z);
+
+        // Aracin yakit deposuna en yakin gercek pompayi ve yuzeyini sec (asla boslukta asili kalmaz!)
+        if (!fa.lockedPump && fa.pumps && fa.pumps.length) {
+            let bestDist = Infinity, bestPump = fa.pumps[1], bestUseLeft = true;
+            for (let i = 0; i < fa.pumps.length; i++) {
+                const pm = fa.pumps[i];
+                const dL = Math.hypot(tankL.x - pm.x, tankL.z - pm.z);
+                const dR = Math.hypot(tankR.x - pm.x, tankR.z - pm.z);
+                if (dL < bestDist) { bestDist = dL; bestPump = pm; bestUseLeft = true; }
+                if (dR < bestDist) { bestDist = dR; bestPump = pm; bestUseLeft = false; }
+            }
+            fa.useLeftSide = bestUseLeft;
+            const chosenTank = bestUseLeft ? tankL : tankR;
+            const faceSign = chosenTank.x >= bestPump.x ? 0.43 : -0.43;
+            fa.activePumpAnchor.set(bestPump.x + faceSign, 1.62, bestPump.z);
+            fa.activeHolsterPos.set(bestPump.x + faceSign, 1.24, bestPump.z);
+            fa.lockedPump = true;
+        }
+
+        const useLeft = !!fa.useLeftSide;
         fa.targetPos.copy(useLeft ? sideL : sideR);
-        const tankSide = truckLocalToWorldXZ(useLeft ? 1.24 : -1.24, 0.72);
-        fa.tankPos.set(tankSide.x, 1.12, tankSide.z);
+        const chosenTank = useLeft ? tankL : tankR;
+        fa.tankPos.set(chosenTank.x, tLoc.y + (vehicle.pos.y || 0.24), chosenTank.z);
 
         fa.nozzleGrp.visible = true;
         if (fa.parkedNozzle) fa.parkedNozzle.visible = false;
-        if (moveToward(fa.targetPos, 2.35)) {
+        if (moveToward(fa.targetPos, 2.45)) {
             fa.phase = 'fueling';
             fa.timer = 0;
         }
@@ -2045,26 +2123,29 @@ function updateFuelAttendant(dt, elapsed) {
         _updateFuelHose3D(fa, _hoseTip);
     } else if (fa.phase === 'fueling') {
         fa.timer += dt;
+        const tLoc = _getActiveVehicleFuelTankLocal();
+        const chosenTank = truckLocalToWorldXZ(fa.useLeftSide ? tLoc.x : -tLoc.x, tLoc.z);
+        fa.tankPos.set(chosenTank.x, tLoc.y + (vehicle.pos.y || 0.24), chosenTank.z);
+
         const dx = fa.tankPos.x - fa.group.position.x;
         const dz = fa.tankPos.z - fa.group.position.z;
         fa.group.rotation.y = lerpAngle(fa.group.rotation.y, Math.atan2(dx, dz), dt * 10);
+        fa.group.position.y = 0.26;
         setIdle();
-        // Right arm reaches firmly to truck tank filler cap holding the diesel nozzle
-        fa.armR.sh.rotation.x = -1.22 + Math.sin(fa.timer * 2.4) * 0.018;
-        fa.armR.el.rotation.x = -0.32;
+        fa.armR.sh.rotation.x = -1.24 + Math.sin(fa.timer * 2.4) * 0.015;
+        fa.armR.el.rotation.x = -0.34;
         fa.nozzleGrp.visible = true;
         if (fa.parkedNozzle) fa.parkedNozzle.visible = false;
         fa.group.updateMatrixWorld(true);
         fa.nozzleGrp.getWorldPosition(_hoseTip);
-        // Blend nozzle tip cleanly to tank filler so hose visibly anchors into truck tank!
-        _hoseTip.lerp(fa.tankPos, 0.35);
+        _hoseTip.lerp(fa.tankPos, 0.55);
         _updateFuelHose3D(fa, _hoseTip);
     } else if (fa.phase === 'walkHome') {
-        // Attendant carries nozzle & hose smoothly back to pump holster (NEVER vanishes mid-air!)
         fa.nozzleGrp.visible = true;
         if (fa.parkedNozzle) fa.parkedNozzle.visible = false;
         fa.armR.sh.rotation.z = -0.06;
-        if (moveToward(fa.homePos, 2.15)) {
+        const returnPt = fa.activeHolsterPos.distanceTo(fa.holsterPos) > 1.0 ? fa.activeHolsterPos : fa.homePos;
+        if (moveToward(returnPt, 2.25)) {
             fa.phase = 'wave';
             fa.timer = 0;
         }
@@ -2072,16 +2153,18 @@ function updateFuelAttendant(dt, elapsed) {
         fa.nozzleGrp.getWorldPosition(_hoseTip);
         _updateFuelHose3D(fa, _hoseTip);
     } else if (fa.phase === 'wave') {
-        // Nozzle safely returned to pump holster; attendant gives friendly wave!
         fa.timer += dt;
         fa.nozzleGrp.visible = false;
-        if (fa.parkedNozzle) fa.parkedNozzle.visible = true;
+        if (fa.parkedNozzle) {
+            fa.parkedNozzle.visible = true;
+            fa.parkedNozzle.position.copy(fa.activeHolsterPos);
+        }
         setIdle();
         fa.armR.sh.rotation.x = -0.2;
         fa.armR.sh.rotation.z = -2.45 + Math.sin(fa.timer * 10.5) * 0.35;
         fa.armR.el.rotation.x = -0.5;
-        _updateFuelHose3D(fa, fa.holsterPos);
-        if (fa.timer > 0.85) {
+        _updateFuelHose3D(fa, fa.activeHolsterPos);
+        if (fa.timer > 0.90) {
             fa.phase = 'idle';
         }
     }

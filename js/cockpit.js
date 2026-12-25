@@ -4,7 +4,8 @@
  *     - Modeli yukler, kodla cizilen eski kabinin yerine koyar (yuklenemezse eskisi kalir)
  *     - Isik: Blender'da islenen golge dokusu + camlardan giren gunes (hafif, tek shader)
  *     - ETS2 tarzi serbest bakis: surukle = bak, tekerlek = yakinlas, sag tus = basi kaydir
- * Model ureticisi: blender/build_cockpit.py
+ *     - Surucunun basi olmayan govdesi (cockpit_driver.glb): ayni isik, kollar direksiyonla doner
+ * Model ureticisi: blender/build_cockpit.py + blender/build_driver.py
  * ============================================================
  */
 
@@ -35,18 +36,33 @@ const _COCKPIT_VERT = `
         attribute vec2 uv2;
         varying vec2 vUv2;
     #endif
+    #ifdef DRIVER
+        attribute vec4 aLight;
+        varying vec3 vLight;
+        #include <skinning_pars_vertex>
+    #endif
     varying vec2 vUvD;
     varying vec3 vP;
     varying vec3 vN;
     void main() {
         mat4 toCab = uCabInv * modelMatrix;
-        vP = (toCab * vec4(position, 1.0)).xyz;
-        vN = mat3(toCab) * normal;
+        #ifdef DRIVER
+            #include <skinbase_vertex>
+            #include <beginnormal_vertex>
+            #include <skinnormal_vertex>
+            #include <begin_vertex>
+            #include <skinning_vertex>
+            vLight = aLight.rgb;
+        #else
+            vec3 transformed = position, objectNormal = normal;
+        #endif
+        vP = (toCab * vec4(transformed, 1.0)).xyz;
+        vN = mat3(toCab) * objectNormal;
         vUvD = uv;
         #ifdef BAKED
             vUv2 = uv2;
         #endif
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(transformed, 1.0);
     }`;
 
 const _COCKPIT_FRAG = `
@@ -55,6 +71,10 @@ const _COCKPIT_FRAG = `
     uniform sampler2D uDetail, uLight;
     #ifdef BAKED
         varying vec2 vUv2;
+    #endif
+    #ifdef DRIVER
+        uniform sampler2D uMap, uNormalMap;
+        varying vec3 vLight;
     #endif
     varying vec2 vUvD;
     varying vec3 vP;
@@ -83,6 +103,22 @@ const _COCKPIT_FRAG = `
         vec3 N = normalize(vN);
         vec3 V = normalize(uEye - vP);
         vec3 base = uColor;
+        #ifdef DRIVER
+            base = texture2D(uMap, vUvD).rgb;
+            base = mix(base * 0.0773993808, pow(base * 0.9478672986 + 0.0521327014, vec3(2.4)), step(0.04045, base));
+            // Kabin malzemeleri gibi: koyu kumas golgede simsiyah kalmasin, ten asiri doygunlasmasin
+            base = pow(mix(vec3(dot(base, vec3(0.2126, 0.7152, 0.0722))), base, 0.86), vec3(0.87)) + 0.008;
+            // Kumas kivrimlari: teget uzayi ekran turevlerinden
+            vec3 q0 = dFdx(vP), q1 = dFdy(vP);
+            vec2 s0 = dFdx(vUvD), s1 = dFdy(vUvD);
+            float ds = s0.x * s1.y - s1.x * s0.y;
+            if (abs(ds) > 1e-12) {
+                vec3 T = (q0 * s1.y - q1 * s0.y) * sign(ds), B = (q1 * s0.x - q0 * s1.x) * sign(ds);
+                float il = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
+                vec3 nm = texture2D(uNormalMap, vUvD).xyz * 2.0 - 1.0;
+                N = normalize(T * il * nm.x + B * il * nm.y + N * max(nm.z, 0.2));
+            }
+        #endif
         if (uDetailA > 0.0) {
             float d = dot(texture2D(uDetail, vUvD * uDetailK).rgb, uDetailCh);
             base *= 1.0 + (d - 0.5) * uDetailA;
@@ -91,6 +127,9 @@ const _COCKPIT_FRAG = `
             vec3 L = texture2D(uLight, vUv2).rgb;
             L = L * L * ${COCKPIT_LIGHT_RANGE.toFixed(1)};
             L = L / (1.0 + 0.75 * L) + 0.015;   // cam kenarlarini patlatmadan golgeleri ac
+        #elif defined(DRIVER)
+            vec3 L = vLight * vLight * ${COCKPIT_LIGHT_RANGE.toFixed(1)};
+            L = L / (1.0 + 0.75 * L) + 0.015;
         #else
             vec3 L = vec3(0.75);
         #endif
@@ -193,19 +232,47 @@ function loadBlenderCockpit() {
     const loadTex = url => new Promise((ok, fail) => texLoader.load(url, ok, undefined, fail));
     const loadGlb = url => new Promise((ok, fail) => new THREE.GLTFLoader().load(url, ok, undefined, fail));
     Promise.all([
-        loadGlb('assets/cockpit/cockpit.glb'),
-        loadTex('assets/cockpit/cockpit_light.jpg'),
-        loadTex('assets/cockpit/cockpit_detail.png')
-    ]).then(([gltf, light, detail]) => {
+        loadGlb('assets/cockpit/cockpit.glb?m=2'),
+        loadTex('assets/cockpit/cockpit_light.jpg?m=2'),
+        loadTex('assets/cockpit/cockpit_detail.png'),
+        loadGlb('assets/cockpit/cockpit_driver.glb?m=1').catch(e => { console.warn('Kokpit sürücüsü yüklenemedi:', e); return null; })
+    ]).then(([gltf, light, detail, driver]) => {
         light.flipY = false;
         light.anisotropy = 4;
         detail.wrapS = detail.wrapT = THREE.RepeatWrapping;
         detail.anisotropy = 8;
         _installBlenderCockpit(gltf.scene, light, detail);
+        if (driver) _installCockpitDriver(driver);
         console.log('Blender Kokpit (assets/cockpit/cockpit.glb) başarıyla yüklendi.');
     }).catch(err => {
         console.warn('Blender kokpiti yüklenemedi, eski kabin kullanılıyor:', err);
     });
+}
+
+// Basi olmayan surucu govdesi: kabinle ayni isik uniform'lari, Blender'da islenen isik koselerinde (COLOR_0)
+function _installCockpitDriver(gltf) {
+    let mesh = null;
+    gltf.scene.traverse(o => { if (o.isSkinnedMesh) mesh = o; });
+    if (!mesh) return;
+    const src = mesh.material;
+    mesh.geometry.setAttribute('aLight', mesh.geometry.attributes.color);
+    mesh.geometry.deleteAttribute('color');
+    src.map.encoding = THREE.LinearEncoding;          // sRGB cevrimi shader icinde
+    src.map.anisotropy = 4;
+    mesh.material = new THREE.ShaderMaterial({
+        name: 'CK_Driver', vertexShader: _COCKPIT_VERT, fragmentShader: _COCKPIT_FRAG,
+        defines: { DRIVER: 1 }, skinning: true, extensions: { derivatives: true },
+        uniforms: Object.assign({
+            uColor: { value: new THREE.Color(1, 1, 1) }, uGloss: { value: 0.10 }, uSoft: { value: 0.60 }, uMetal: { value: 0 },
+            uDetailCh: { value: new THREE.Vector3(0, 1, 0) }, uDetailK: { value: 1 }, uDetailA: { value: 0 },
+            uMap: { value: src.map }, uNormalMap: { value: src.normalMap }
+        }, cockpitGLB.u)
+    });
+    mesh.castShadow = mesh.receiveShadow = false;
+    mesh.frustumCulled = false;
+    if (!createSteerRig(gltf)) return;
+    gltf.scene.name = 'Cockpit_Driver';
+    cockpitInteriorGroup.getObjectByName('Blender_Cockpit').add(gltf.scene);
 }
 
 function _installBlenderCockpit(root, light, detail) {
@@ -410,7 +477,8 @@ function updateBlenderCockpit() {
     }
     cockpitGLB.decalMat.color.setHex(m.icon);
     cockpitGLB.domeMat.color.setHex(m.dome);
-    cockpitGLB.ptoMat.color.setHex(state.sweeperActive || state.isAnimating ? 0x22c55e : 0x14532d);
+    const ptoOn = state.sweeperActive || state.isAnimating || (state.activeVehicle === 'snowplow' && state.plowDown);
+    cockpitGLB.ptoMat.color.setHex(ptoOn ? 0x22c55e : 0x14532d);
     if (cockpitGLB.idleMirrorMat) cockpitGLB.idleMirrorMat.color.setRGB(m.sky[0] * 0.85, m.sky[1] * 0.85, m.sky[2] * 0.85);
     _drawTachograph();
     const glassTint = state.timeOfDay === 2
@@ -429,7 +497,8 @@ function updateBlenderCockpit() {
 // ------------------------------------------------------------------------------------------
 const cockpitLook = {
     yaw: 0, pitch: 0, zoom: 1, panX: 0, panY: 0,          // yumusatilmis
-    tYaw: 0, tPitch: 0, tZoom: 1, tPanX: 0, tPanY: 0      // hedef
+    tYaw: 0, tPitch: 0, tZoom: 1, tPanX: 0, tPanY: 0,     // hedef
+    near: 0.10                                            // kameranin yakin kesme uzakligi
 };
 const COCKPIT_LOOK_LIMIT = { yaw: 2.75, down: -1.05, up: 0.85, zoomMin: 0.42 };
 
@@ -448,6 +517,20 @@ function _clampCockpitLook() {
     c.tPanY = Math.max(-0.45, Math.min(0.25, c.tPanY));
 }
 
+// Goz, surucunun govdesinin/yakasinin icine giremez: alcak koltukta ya da asagi bakinca one kayar
+// (yan koltuga dogru kaydirinca serbest). Olculer cockpit_driver.glb govdesinden.
+const DRIVER_BODY = { x: 0.50, chestY: 1.93, chestZ: 2.31, chestR: 0.250, neckY: 2.07, neckZ: 2.28, neckR: 0.215, half: 0.20, minY: 1.86 };
+function _clearDriverBody(eye) {
+    if (steerRigs.length === 0) return;
+    const b = DRIVER_BODY;
+    const dx = Math.max(0, Math.abs(eye.x - b.x) - b.half);
+    if (dx < 0.24) eye.y = Math.max(eye.y, b.minY - dx * 0.6);
+    const dc = Math.max(0, eye.y - b.chestY), dn = eye.y - b.neckY;
+    const c2 = b.chestR * b.chestR - dc * dc - dx * dx, n2 = b.neckR * b.neckR - dn * dn - dx * dx;
+    const need = Math.max(c2 > 0 ? b.chestZ + Math.sqrt(c2) : 0, n2 > 0 ? b.neckZ + Math.sqrt(n2) : 0);
+    if (eye.z < need) eye.z = need;
+}
+
 // Goz konumu ve bakis noktasini kabin koordinatinda hesaplar (eye/look yerinde guncellenir)
 function computeCockpitView(dt, eye, look, shakeY) {
     const c = cockpitLook;
@@ -464,12 +547,19 @@ function computeCockpitView(dt, eye, look, shakeY) {
     // Bas dogal olarak bakilan yone kayar: yana -> cama, arkaya -> koltuktan disari, asagi -> one
     const side = Math.sign(c.yaw), ay = Math.abs(c.yaw);
     const back = Math.min(1, Math.max(0, (ay - 1.2) / 1.3));
-    const lean = 0.15 * Math.sin(Math.min(ay, Math.PI / 2)) + 0.12 * back * back * (3 - 2 * back);
+    const seatY = Math.max(1.72, Math.min(2.62, 2.30 + (seat - 0.18) * 0.75 + c.panY));
+    // Alcak koltukta goz omuz hizasindadir: yana egilme kapanir ki kendi kolunun icine girmesin
+    const free = Math.max(0, Math.min(1, (seatY - 2.04) / 0.18));
+    const lean = free * 0.15 * Math.sin(Math.min(ay, Math.PI / 2)) + free * 0.12 * back * back * (3 - 2 * back);
     eye.set(
         Math.max(-0.88, Math.min(0.88, 0.50 + c.panX + side * lean)),
-        Math.max(1.72, Math.min(2.62, 2.30 + (seat - 0.18) * 0.75 + c.panY)) + shakeY,
+        seatY + shakeY,
         2.33 + 0.10 * Math.sin(Math.min(ay, Math.PI / 2)) * (1 - back) + 0.16 * Math.max(0, -c.pitch) + 0.10 * back
     );
+    _clearDriverBody(eye);
+    // Kol/omuz goze yakinken yakin kesme duzlemi kisalir (kollar kesit vermez); ileri bakista uzak derinlik hassas kalir
+    if (seatY < 2.22 || ay > 0.75) c.near = 0.045;
+    else if (seatY > 2.26 && ay < 0.60) c.near = 0.10;
     const cp = Math.cos(pitch) * 12;
     look.set(eye.x + Math.sin(yaw) * cp, eye.y - shakeY * 0.5 + Math.sin(pitch) * 12, eye.z + Math.cos(yaw) * cp);
 }

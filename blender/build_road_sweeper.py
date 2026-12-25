@@ -13,9 +13,14 @@ import bpy
 import bmesh
 import math
 import os
+import sys
 from mathutils import Vector, Matrix, Euler
 
-OUTPUT_DIR = r"c:\Users\plvc\Desktop\Claude Games\kamyonsim-anti"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_garbage_truck as GT   # kabin kabugu, camlar, ic mekan, direksiyon ve silecekler ortak
+import wheels as W   # uc aracin ortak tekerlegi
+
+OUTPUT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSET_DIR = os.path.join(OUTPUT_DIR, "assets", "sweeper")
 os.makedirs(ASSET_DIR, exist_ok=True)
 
@@ -315,7 +320,11 @@ def setup_materials():
     m["chrome"] = _make_pbr_mat("Mat_Chrome_Piston", "#E2E6EA", metallic=1.0, roughness=0.08)
     m["bristles"] = _make_pbr_mat("Mat_Brush_Bristles", "#222426", metallic=0.0, roughness=0.95)
     m["hose"] = _make_pbr_mat("Mat_Hose_Ribbed", "#1C1E20", metallic=0.05, roughness=0.75)
-    m["glass"] = _make_pbr_mat("Mat_Glass_Dark", "#141B21", metallic=0.08, roughness=0.10, specular=0.9, coat=0.40, alpha=0.88)
+    # Kabin (build_garbage_truck.py ile ayni adlar: oyundaki cam/ic mekan ayarlari iki araca da uygulanir)
+    m["cab_trim"] = _make_pbr_mat("Mat_Cab_Trim", "#1D2024", metallic=0.10, roughness=0.62)
+    m["cab_glass"] = _make_pbr_mat("Mat_Cab_Glass", "#0D1418", metallic=0.0, roughness=0.08, alpha=0.40)
+    m["cab_inner"] = GT._make_vertex_color_mat("Mat_Inner_View", roughness=0.82)
+    m["alu"] = m["steel"]
     m["beacon"] = _make_pbr_mat("Mat_Amber_Beacon", "#FF8C00", metallic=0.05, roughness=0.18, emission_hex="#FF8C00", emission_strength=1.4)
     m["taillight"] = _make_pbr_mat("Mat_Taillight", "#D32F2F", metallic=0.05, roughness=0.20, emission_hex="#D32F2F", emission_strength=0.8)
     m["headlight"] = _make_pbr_mat("Mat_Headlight", "#FFF5DC", metallic=0.05, roughness=0.14, emission_hex="#FFF5DC", emission_strength=1.4)
@@ -460,73 +469,22 @@ def build_chassis_and_aux(mats, col):
 # 3. WHEELS — SINGLE FRONT, DUAL REAR (`Wheel_FL`, `Wheel_FR`, `Wheel_RL`, `Wheel_RR`)
 # ==============================================================================
 
-def _build_single_tire_bmesh(bm, x_offset, radius=0.48, width=0.28, tire_idx=0, rim_idx=1, hub_idx=2, is_outer_right=False, add_hub=True):
-    segs = 28
-    r_rim = radius * 0.54
-    r_mid = radius * 0.95
-    hw = width * 0.5
-    profile = [
-        (-hw * 0.86, r_rim),
-        (-hw * 1.00, r_rim + (radius - r_rim) * 0.38),
-        (-hw * 0.98, r_mid),
-        (-hw * 0.82, radius),
-        (hw * 0.82, radius),
-        (hw * 0.98, r_mid),
-        (hw * 1.00, r_rim + (radius - r_rim) * 0.38),
-        (hw * 0.86, r_rim),
-    ]
-    tmp = bmesh.new()
-    rings = []
-    for i in range(segs):
-        ang = 2.0 * math.pi * i / segs
-        ca, sa = math.cos(ang), math.sin(ang)
-        rings.append([tmp.verts.new((x_offset + px, ca * pr, sa * pr)) for (px, pr) in profile])
-    n_p = len(profile)
-    for i in range(segs):
-        r0, r1 = rings[i], rings[(i + 1) % segs]
-        for j in range(n_p):
-            jn = (j + 1) % n_p
-            f = tmp.faces.new([r0[j], r1[j], r1[jn], r0[jn]])
-            f.material_index = tire_idx
-    bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
-    _merge_bmesh(bm, tmp)
-    tmp.free()
-
-    bm_add_cyl(bm, (x_offset, 0.0, 0.0), r_rim * 1.02, width * 0.72, segments=24, axis='X', mat_idx=rim_idx, bevel=0.01)
-    if add_hub:
-        out_dir = -1.0 if is_outer_right else 1.0
-        bm_add_cyl(bm, (x_offset + out_dir * (hw * 0.42), 0.0, 0.0), r_rim * 0.42, 0.10, segments=16, axis='X', mat_idx=hub_idx, bevel=0.012)
-        bolt_r = r_rim * 0.64
-        for k in range(10):
-            a = 2.0 * math.pi * k / 10.0
-            bm_add_cyl(bm, (x_offset + out_dir * (hw * 0.52), math.cos(a) * bolt_r, math.sin(a) * bolt_r), 0.017, 0.04, segments=6, axis='X', mat_idx=hub_idx)
-        vent_r = r_rim * 0.82
-        for k in range(6):
-            a = 2.0 * math.pi * k / 6.0 + 0.2
-            bm_add_cyl(bm, (x_offset + out_dir * (hw * 0.37), math.cos(a) * vent_r, math.sin(a) * vent_r), 0.024, 0.015, segments=8, axis='X', mat_idx=hub_idx)
-
-
 def build_wheels(mats, col):
-    mlist = [mats["tire"], mats["steel"], mats["chassis"]]
+    mlist = [mats["tire"], mats["steel"]]
     R = 0.48
     Y_FRONT, Y_REAR = -2.20, 1.65
     wheels = {}
 
     for side, sx in (("FL", 1), ("FR", -1)):
         bm = bmesh.new()
-        _build_single_tire_bmesh(bm, 0.0, radius=R, width=0.29, tire_idx=0, rim_idx=1, hub_idx=2,
-                                 is_outer_right=(sx < 0), add_hub=True)
+        W.front_wheel(bm, sx, 0, 1, R, 0.29)
         obj = create_mesh_object(f"Wheel_{side}", bm, mlist, origin=(0.0, 0.0, 0.0), smooth_angle=38.0, col=col)
         obj.location = Vector((sx * 1.00, Y_FRONT, R))
         wheels[side] = obj
 
     for side, sx in (("RL", 1), ("RR", -1)):
         bm = bmesh.new()
-        _build_single_tire_bmesh(bm, -sx * 0.15, radius=R, width=0.27, tire_idx=0, rim_idx=1, hub_idx=2,
-                                 is_outer_right=(sx < 0), add_hub=False)
-        _build_single_tire_bmesh(bm, sx * 0.15, radius=R, width=0.27, tire_idx=0, rim_idx=1, hub_idx=2,
-                                 is_outer_right=(sx < 0), add_hub=True)
-        bm_add_cyl(bm, (0.0, 0.0, 0.0), R * 0.50, 0.24, segments=20, axis='X', mat_idx=2)
+        W.dual_wheel(bm, sx, 0, 1, R, 0.27, 0.15)
         obj = create_mesh_object(f"Wheel_{side}", bm, mlist, origin=(0.0, 0.0, 0.0), smooth_angle=38.0, col=col)
         obj.location = Vector((sx * 0.90, Y_REAR, R))
         wheels[side] = obj
@@ -538,12 +496,15 @@ def build_wheels(mats, col):
 # 4. CAB-OVER WHITE TRUCK CAB (`Cab_Body`)
 # ==============================================================================
 
+CAB_SHIFT = Vector((0.0, 0.04, -0.04))      # build_garbage_truck.py kabinine gore
+
+
 def build_cab(mats, col):
     bm = bmesh.new()
-    # 0=cab_white, 1=chassis, 2=glass, 3=headlight, 4=beacon(amber), 5=steel, 6=municipal_blue
+    # 0=cab_white, 1=chassis, 2=glass, 3=headlight, 4=beacon(amber), 5=steel, 6=municipal_blue, 7=cab_trim
     mlist = [
-        mats["cab_white"], mats["chassis"], mats["glass"],
-        mats["headlight"], mats["beacon"], mats["steel"], mats["municipal_blue"],
+        mats["cab_white"], mats["chassis"], mats["cab_glass"],
+        mats["headlight"], mats["beacon"], mats["steel"], mats["municipal_blue"], mats["cab_trim"],
     ]
 
     # True arched front wheel well cutout around (Y=-2.20, Z=0.48, r_cut=0.56)
@@ -563,7 +524,13 @@ def build_cab(mats, col):
         cab_yz.append((wy + math.cos(a) * r_cut, wz + math.sin(a) * r_cut))
     cab_yz.append((-2.82, 0.60))
     cab_yz.append((-3.38, 0.60))
-    bm_add_extruded_profile_x(bm, cab_yz, -1.16, 1.16, mat_idx=0, bevel=0.045, bevel_segs=2)
+    # Cop kamyonunun kabini 4 cm geride ve 4 cm asagida: ici bos kabuk + gercek cam acikliklari
+    dy, dz = CAB_SHIFT[1], CAB_SHIFT[2]
+    shell_bm, cavity_bm = GT._carve_cab_shell([(y - dy, z - dz) for y, z in cab_yz], mats)
+    GT.build_windows(shell_bm, trim=7, glass=2, alu=5)
+    bmesh.ops.translate(shell_bm, verts=shell_bm.verts, vec=CAB_SHIFT)
+    _merge_bmesh(bm, shell_bm)
+    shell_bm.free()
 
     # Inner dark wheel well housing & flush rubber arch trim + front mudflap
     for sx in (-1, 1):
@@ -611,48 +578,24 @@ def build_cab(mats, col):
     for sx in (-1, 1):
         bm_add_box(bm, (sx * 1.08, -3.55, 1.26), (0.12, 0.055, 0.52), mat_idx=1, bevel=0.01)
 
-    # Flush raked windshield (negative X rotation matches exact cab slope!)
-    ws_angle = -math.atan2(3.56 - 3.41, 2.62 - 1.54)
-    ws_y, ws_z = -3.485, 2.08
-    bm_add_box(bm, (0.0, ws_y - 0.012, ws_z), (2.14, 0.044, 0.94), mat_idx=1, rot_euler=(ws_angle, 0, 0), bevel=0.012)
-    bm_add_box(bm, (0.0, ws_y - 0.028, ws_z), (2.02, 0.028, 0.83), mat_idx=2, rot_euler=(ws_angle, 0, 0), bevel=0.006)
-    # Wipers resting flush on glass
-    for wx in (-0.48, 0.36):
-        bm_add_tube_between(bm, (wx, -3.575, 1.63), (wx + 0.25, -3.528, 1.95), 0.011, segments=6, mat_idx=1)
-        bm_add_box(bm, (wx + 0.26, -3.532, 1.96), (0.50, 0.016, 0.022), mat_idx=1, rot_euler=(ws_angle, 0.12, 0))
-    # Sun visor & clearance markers
-    bm_add_box(bm, (0.0, -3.50, 2.70), (2.22, 0.23, 0.085), mat_idx=1, rot_euler=(0.30, 0, 0), bevel=0.014)
+    # Tavan isaret lambalari
     for sx in (-1, 1):
         bm_add_box(bm, (sx * 0.92, -3.36, 2.90), (0.10, 0.06, 0.042), mat_idx=4, bevel=0.005)
 
-    # Side windows, door handles & clean non-overlapping entry steps
+    # Kapi kollari ve basamaklar (camlar + aynalar: GT.build_windows)
     for sx in (-1, 1):
-        wx = sx * 1.158
-        bm_add_box(bm, (wx, -2.54, 2.08), (0.035, 1.46, 0.82), mat_idx=1, bevel=0.01)
-        bm_add_box(bm, (wx + sx * 0.012, -2.54, 2.08), (0.022, 1.36, 0.72), mat_idx=2, bevel=0.005)
-        bm_add_box(bm, (wx + sx * 0.018, -2.93, 2.08), (0.020, 0.035, 0.76), mat_idx=1)
         bm_add_box(bm, (sx * 1.175, -1.84, 1.44), (0.04, 0.18, 0.052), mat_idx=1, bevel=0.008)
         # Entry steps ahead of front wheel arch (Y = -3.30..-2.94)
         bm_add_box(bm, (sx * 1.11, -3.10, 0.68), (0.14, 0.34, 0.28), mat_idx=1, bevel=0.008)
         bm_add_box(bm, (sx * 1.13, -3.10, 0.56), (0.13, 0.30, 0.022), mat_idx=5, bevel=0.003)
         bm_add_box(bm, (sx * 1.13, -3.10, 0.78), (0.13, 0.30, 0.022), mat_idx=5, bevel=0.003)
-        # Side mirrors
-        bm_add_polyline_tube(bm, [
-            (sx * 1.15, -3.18, 2.44), (sx * 1.34, -3.22, 2.44),
-            (sx * 1.34, -3.22, 1.84), (sx * 1.15, -3.18, 1.84),
-        ], 0.014, segments=8, mat_idx=1)
-        bm_add_box(bm, (sx * 1.35, -3.23, 2.24), (0.055, 0.16, 0.35), mat_idx=1, bevel=0.012)
-        bm_add_box(bm, (sx * 1.35, -3.145, 2.24), (0.042, 0.012, 0.31), mat_idx=5)
-        bm_add_box(bm, (sx * 1.35, -3.23, 1.94), (0.055, 0.15, 0.16), mat_idx=1, bevel=0.01)
-        bm_add_box(bm, (sx * 1.35, -3.148, 1.94), (0.042, 0.012, 0.13), mat_idx=5)
 
-    # Kerbside (-X) blind-spot mirror + front-view mirror
-    bm_add_polyline_tube(bm, [(-1.14, -2.58, 2.62), (-1.29, -2.58, 2.58)], 0.011, segments=8, mat_idx=1)
-    bm_add_box(bm, (-1.30, -2.58, 2.54), (0.08, 0.23, 0.11), mat_idx=1, rot_euler=(0, 0.45, 0), bevel=0.01)
-    bm_add_polyline_tube(bm, [(-1.08, -3.40, 2.70), (-1.23, -3.62, 2.68)], 0.011, segments=8, mat_idx=1)
-    bm_add_box(bm, (-1.23, -3.64, 2.64), (0.19, 0.10, 0.13), mat_idx=1, rot_euler=(0.45, 0, -0.3), bevel=0.01)
-
-    return create_mesh_object("Cab_Body", bm, mlist, origin=(0.0, 0.0, 0.0), smooth_angle=35.0, col=col)
+    cab = create_mesh_object("Cab_Body", bm, mlist, origin=(0.0, 0.0, 0.0), smooth_angle=35.0, col=col)
+    # Kokpit kamerasinda Cab_Body gizlenince ic mekan, direksiyon ve silecekler de gizlenir
+    for part in GT.build_cab_interior(mats, col, cavity_bm) + GT.build_exterior_wipers(mats, col):
+        part.location = part.location + CAB_SHIFT
+        GT._parent_keep_world(part, cab)
+    return cab
 
 
 # ==============================================================================
@@ -1275,7 +1218,8 @@ def main():
     _, cam = setup_studio_scene()
 
     verify_and_report(sweeper_col)
-    render_previews(cam, sweeper_parts, hopper_parts)
+    if "--resimsiz" not in sys.argv:
+        render_previews(cam, sweeper_parts, hopper_parts)
     setup_demo_animation(wheels, sweeper_parts, hopper_parts)
     export_files(sweeper_col)
 

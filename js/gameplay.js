@@ -84,6 +84,23 @@ function updateActiveSequence(dt) {
 }
 
 function runCollectionSequence(bin) {
+    // Mevcut kameranin kamyona gore sagda mi solda mi oldugunu olc (sagdan bakarken sola atlamasin!)
+    const _cLeftX = Math.cos(vehicle.heading), _cLeftZ = -Math.sin(vehicle.heading);
+    let _camSide = 1;
+    if (typeof camera !== 'undefined' && camera && state.cameraMode !== 3) {
+        const dotL = (camera.position.x - vehicle.pos.x) * _cLeftX + (camera.position.z - vehicle.pos.z) * _cLeftZ;
+        if (Math.abs(dotL) > 0.75) {
+            _camSide = dotL > 0 ? 1 : -1;
+        } else {
+            const binDotL = (bin.homePos.x - vehicle.pos.x) * _cLeftX + (bin.homePos.z - vehicle.pos.z) * _cLeftZ;
+            _camSide = binDotL >= 0 ? 1 : -1;
+        }
+    } else {
+        const binDotL = (bin.homePos.x - vehicle.pos.x) * _cLeftX + (bin.homePos.z - vehicle.pos.z) * _cLeftZ;
+        _camSide = binDotL >= 0 ? 1 : -1;
+    }
+    state.animCamSide = _camSide;
+
     state.isAnimating = true;
     state.animType = 'collect';
     state.hazardsOn = true;
@@ -96,12 +113,31 @@ function runCollectionSequence(bin) {
     const statusEl = document.getElementById('status-msg');
     statusEl.textContent = 'Görevliler basamaklardan inip konteynere gidiyor...';
 
-    // Disembark workers smoothly from actual footboard height (no vertical teleport!)
-    const stepOffL = truckLocalToWorldXZ(1.88, -3.15);
-    const stepOffR = truckLocalToWorldXZ(-1.88, -3.15);
-    const rearClearL = truckLocalToWorldXZ(1.85, -4.75);
-    const controlStandR = truckLocalToWorldXZ(-1.88, -3.18);
-    const rearCenterStaging = truckLocalToWorldXZ(0, -4.95);
+    // Her gorevlinin gercek basamak konumunu sahneye ayirmadan ONCE kaydet (sifir isinlanma!)
+    const boardWorld = [];
+    workers.forEach((w, idx) => {
+        const wp = new THREE.Vector3();
+        w.group.getWorldPosition(wp);
+        boardWorld[idx] = wp.clone();
+        scene.add(w.group);
+        w.group.position.copy(wp);
+        w.group.rotation.y = vehicle.heading;
+    });
+
+    // Basamagin hemen disinda inis/binis noktalari (basamaktan ~0.55m mesafe -> yumusak adim!)
+    const bLoc0 = worldToTruckLocalXZ(boardWorld[0]);
+    const bLoc1 = worldToTruckLocalXZ(boardWorld[1]);
+    const stepOffL = truckLocalToWorldXZ(Math.max(1.92, bLoc0.x + 0.45), Math.min(-4.20, bLoc0.z - 0.35));
+    const stepOffR = truckLocalToWorldXZ(Math.min(-1.92, bLoc1.x - 0.45), Math.min(-3.80, bLoc1.z - 0.25));
+    const controlStandR = truckLocalToWorldXZ(-1.92, -3.18);
+    const rearCenterStaging = truckLocalToWorldXZ(0, -4.98);
+
+    // Konteyner kamyonun solunda mi (+X) saginda mi (-X)? Gorevli 0 kalkan konteynerin altina girmez!
+    const binLoc = worldToTruckLocalXZ(bin.homePos);
+    const binOnLeft = binLoc.x >= 0;
+    const watchStand = binOnLeft
+        ? truckLocalToWorldXZ(2.05, -5.15)
+        : truckLocalToWorldXZ(-1.45, -5.85); // Sagda: hem kaldiricidan hem kumandadaki Gorevli 1'den uzak!
 
     const controlBoxWorld = new THREE.Vector3();
     controlBoxR.getWorldPosition(controlBoxWorld);
@@ -109,30 +145,41 @@ function runCollectionSequence(bin) {
     binAttachPoint.getWorldPosition(attachWorld);
     attachWorld.y = 0.06;
 
-    workers.forEach(w => {
-        const wp = new THREE.Vector3();
-        w.group.getWorldPosition(wp);
-        scene.add(w.group);
-        w.group.position.copy(wp);
-        w.group.rotation.y = vehicle.heading;
-    });
+    // Konteynerin ilk itme yonunun 0.80m arkasina (tutma kolu tarafina) konteynerin ETRAFINDAN dolanarak yaklas
+    const previewPush = buildExteriorPath(bin.homePos, rearCenterStaging);
+    const pFirst = previewPush[0] || rearCenterStaging;
+    const pDx = pFirst.x - bin.homePos.x, pDz = pFirst.z - bin.homePos.z;
+    const pLen = Math.hypot(pDx, pDz) || 1;
+    const binGrabW = new THREE.Vector3(
+        bin.homePos.x - (pDx / pLen) * 0.80,
+        0.05,
+        bin.homePos.z - (pDz / pLen) * 0.80
+    );
+    enforceWorkerTruckExclusion(binGrabW);
 
-    const binGrabW = bin.homePos.clone();
-    const w0Path = [stepOffL.clone(), ...buildExteriorPath(stepOffL, binGrabW)];
-    const w1Path = [stepOffR.clone(), ...buildExteriorPath(stepOffR, controlStandR)];
+    let w0Path = [stepOffL.clone(), ...buildExteriorPath(stepOffL, binGrabW)];
+    if (typeof avoidPointInPath === 'function') {
+        w0Path = avoidPointInPath(boardWorld[0], w0Path, bin.homePos, 1.18);
+    }
+    const w1Path = [stepOffR.clone(), controlStandR.clone()];
+    let binMoveHeading = Math.atan2(pDx, pDz);
 
+    // Fazlar: 0=Inis&Yuru | 1=Konteyneri Getir | 2=Kaldir&Bosalt | 3=Indir&Pres
+    //         4=Gorevli Tutamaga Yuru (sifir isinlanma!) | 5=Konteyneri Geri Gotur
+    //         6=Basamak Dibine Don | 7=Basamaga Yumusak Adim (0.30s)
     let phase = 0, phaseT = 0, trashSpawned = false, crunchPlayed = false;
     let binReturnPath = [];
+    let w0HandlePath = [];
     let w0ReturnPath = [], w1ReturnPath = [];
     let w0WatchPath = [];
+    const boardStart0 = new THREE.Vector3(), boardStart1 = new THREE.Vector3();
 
-    // Driven directly inside requestAnimationFrame (60 FPS locked, ZERO setInterval jitter!)
     activeSequenceUpdate = (dt) => {
         phaseT += dt;
 
         if (phase === 0) {
             const done0 = stepWorkerAlongPath(workers[0], w0Path, 2.7, dt, false);
-            const done1 = stepWorkerAlongPath(workers[1], w1Path, 2.5, dt, false);
+            const done1 = stepWorkerAlongPath(workers[1], w1Path, 2.4, dt, false);
             if (done1) {
                 const dx = controlBoxWorld.x - workers[1].group.position.x;
                 const dz = controlBoxWorld.z - workers[1].group.position.z;
@@ -141,8 +188,7 @@ function runCollectionSequence(bin) {
             }
             if (done0 && done1) {
                 phase = 1; phaseT = 0;
-                w0Path.length = 0;
-                w0Path.push(...buildExteriorPath(bin.homePos, rearCenterStaging));
+                w0Path = buildExteriorPath(bin.homePos, rearCenterStaging);
                 if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.resetBinAnchor();
                 if (typeof audio.playBinRoll === 'function') audio.playBinRoll(1.6);
                 statusEl.textContent = 'Görevli konteyneri arka kaldırıcıya getiriyor...';
@@ -153,28 +199,28 @@ function runCollectionSequence(bin) {
                 const dx = target.x - bin.group.position.x;
                 const dz = target.z - bin.group.position.z;
                 const dist = Math.hypot(dx, dz);
-                if (dist < 0.12) {
+                if (dist < (w0Path.length > 1 ? 0.26 : 0.10)) {
                     w0Path.shift();
                 } else {
                     const step = Math.min(dist, 2.5 * dt);
                     bin.group.position.x += (dx / dist) * step;
                     bin.group.position.z += (dz / dist) * step;
                     bin.group.position.y = _lerpVal(bin.group.position.y, 0.06, dt * 6);
-                    const moveHeading = Math.atan2(dx, dz);
-                    bin.group.rotation.y = lerpAngle(bin.group.rotation.y, moveHeading, dt * 8);
+                    const rawHeading = Math.atan2(dx, dz);
+                    binMoveHeading = lerpAngle(binMoveHeading, rawHeading, dt * 6.5);
+                    bin.group.rotation.y = binMoveHeading;
                     bin.casterWheels.forEach(cw => { cw.rotation.x += step * 3.8; });
                     if (state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready) {
                         SnowField.carveBinStep(bin.group.position.x, bin.group.position.z, dx / dist, dz / dist, true);
                     }
 
-                    // Smooth zero-slide worker pushing follow + synchronized stride!
-                    const behindX = bin.group.position.x - (dx / dist) * 0.82;
-                    const behindZ = bin.group.position.z - (dz / dist) * 0.82;
-                    workers[0].group.position.x = _lerpVal(workers[0].group.position.x, behindX, dt * 14);
-                    workers[0].group.position.z = _lerpVal(workers[0].group.position.z, behindZ, dt * 14);
+                    const behindX = bin.group.position.x - Math.sin(binMoveHeading) * 0.80;
+                    const behindZ = bin.group.position.z - Math.cos(binMoveHeading) * 0.80;
+                    workers[0].group.position.x = _lerpVal(workers[0].group.position.x, behindX, dt * 12);
+                    workers[0].group.position.z = _lerpVal(workers[0].group.position.z, behindZ, dt * 12);
                     workers[0].group.position.y = 0.05;
                     enforceWorkerTruckExclusion(workers[0].group.position);
-                    workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, moveHeading, dt * 10);
+                    workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, binMoveHeading, dt * 10);
                     applyWorkerWalkPose(workers[0], step, dt, true);
                 }
             }
@@ -185,14 +231,17 @@ function runCollectionSequence(bin) {
                 bin.group.position.set(0, 0, 0);
                 bin.group.rotation.set(0, 0, 0);
                 if (typeof audio.playMetalLatch === 'function') audio.playMetalLatch();
-                w0WatchPath = buildExteriorPath(workers[0].group.position, rearClearL);
+                w0WatchPath = [watchStand.clone()];
+                if (typeof avoidPointInPath === 'function') {
+                    w0WatchPath = avoidPointInPath(workers[0].group.position, w0WatchPath, attachWorld, 1.05);
+                }
                 phase = 2; phaseT = 0;
                 if (typeof audio.setPtoLoad === 'function') audio.setPtoLoad(0.68);
                 audio.playHydraulic(1.6, 115, 185);
                 statusEl.textContent = 'Görevli kumanda kutusundan konteyneri kaldırıyor...';
             }
         } else if (phase === 2) {
-            const doneWatch = stepWorkerAlongPath(workers[0], w0WatchPath, 2.6, dt, false);
+            const doneWatch = stepWorkerAlongPath(workers[0], w0WatchPath, 2.5, dt, false);
             if (doneWatch) {
                 const dx = attachWorld.x - workers[0].group.position.x;
                 const dz = attachWorld.z - workers[0].group.position.z;
@@ -206,7 +255,6 @@ function runCollectionSequence(bin) {
             setWorkerOperateControlPose(workers[1], phaseT);
 
             const p = Math.min(1, phaseT / 2.2);
-            // Step 1: Open the rear hopper mouth FIRST (slide compactor plate UP & swing blade clear!)
             const mouthOpen = Math.min(1, p / 0.28);
             const slideBase = state.usingBlenderGarbage && blenderGarbage.slideBasePos ? blenderGarbage.slideBasePos : new THREE.Vector3(0, -0.68, -0.75);
             if (compactorSlidePlate) {
@@ -217,14 +265,12 @@ function runCollectionSequence(bin) {
                 compactorSweepBlade.rotation.x = -mouthOpen * 0.88;
             }
 
-            // Step 2: Lift bin UP vertically to clear the sill, THEN tilt cleanly into the open hopper mouth (ZERO clipping!)
             const liftRaw = Math.max(0, Math.min(1, (p - 0.14) / 0.48));
             const eased = liftRaw < 0.5 ? 2 * liftRaw * liftRaw : 1 - Math.pow(-2 * liftRaw + 2, 2) / 2;
             const vertLift = Math.min(1, liftRaw / 0.42);
             const tiltAmt = Math.max(0, (liftRaw - 0.22) / 0.78);
             const tiltEased = tiltAmt < 0.5 ? 2 * tiltAmt * tiltAmt : 1 - Math.pow(-2 * tiltAmt + 2, 2) / 2;
 
-            // Open dumpster lid ALL THE WAY back flat against the rear of the container before/while pouring!
             const lidOpen = Math.min(1, Math.max(0, (p - 0.04) / 0.30));
             const lidEased = lidOpen < 0.5 ? 2 * lidOpen * lidOpen : 1 - Math.pow(-2 * lidOpen + 2, 2) / 2;
 
@@ -233,13 +279,13 @@ function runCollectionSequence(bin) {
             if (state.usingBlenderGarbage && blenderGarbage.lifterBasePos) {
                 lifterPivot.position.y = blenderGarbage.lifterBasePos.y + vertLift * 0.46;
             }
-            lifterPivot.rotation.x = tiltEased * 1.72 + shake; // +98.5 deg over open sill, bottom stays cleanly outside!
-            bin.lidPivot.rotation.x = -0.34 - lidEased * (Math.PI * 0.96 - 0.34); // folds completely flat behind bin (~-173 deg)!
+            lifterPivot.rotation.x = tiltEased * 1.72 + shake;
+            bin.lidPivot.rotation.x = -0.34 - lidEased * (Math.PI * 0.96 - 0.34);
             lifterPistons.forEach(r => { r.scale.y = 0.3 + eased * 1.25; });
 
             if (p > 0.56 && !trashSpawned) {
                 trashSpawned = true;
-                if (bin.trashGroup) bin.trashGroup.visible = false; // Visible trash empties right when pouring!
+                if (bin.trashGroup) bin.trashGroup.visible = false;
                 spawnHopperTrash();
                 if (typeof audio.playBinEmptySound === 'function') audio.playBinEmptySound(0.95);
                 else audio.playTrashRustle(0.8);
@@ -260,7 +306,6 @@ function runCollectionSequence(bin) {
             lifterPistons.forEach(r => { r.scale.y = 0.3 + down * 1.25; });
 
             const slideBase = state.usingBlenderGarbage && blenderGarbage.slideBasePos ? blenderGarbage.slideBasePos : new THREE.Vector3(0, -0.68, -0.75);
-            // Sweep down from open position to crush the poured trash inside the hopper, then reset!
             const pressLift = pressKey(PRESS_LIFT, p);
             if (p > 0.40 && !crunchPlayed) {
                 crunchPlayed = true;
@@ -271,7 +316,6 @@ function runCollectionSequence(bin) {
                 compactorSlidePlate.position.z = slideBase.z + pressLift * 0.21;
             }
             if (compactorSweepBlade) compactorSweepBlade.rotation.x = pressKey(PRESS_BLADE, p);
-            // Bicak supururken copler kasaya dogru itilir, bicak kapaninca kaybolur
             if (p > 0.46) activeTrashItems.forEach(it => { it.mesh.position.z = Math.min(-0.12, it.mesh.position.z + dt * 2.2); });
             if (p > 0.70) clearHopperTrash();
 
@@ -293,18 +337,41 @@ function runCollectionSequence(bin) {
                 bin.group.position.set(curW.x, 0.06, curW.z);
                 bin.group.rotation.set(0, vehicle.heading, 0);
                 binReturnPath = buildExteriorPath(bin.group.position, bin.homePos);
-                if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.resetBinAnchor();
-                if (typeof audio.playBinRoll === 'function') audio.playBinRoll(1.4);
+                const rFirst = binReturnPath[0] || bin.homePos;
+                const rDx = rFirst.x - bin.group.position.x, rDz = rFirst.z - bin.group.position.z;
+                const rLen = Math.hypot(rDx, rDz) || 1;
+                binMoveHeading = Math.atan2(rDx, rDz);
+
+                // Faz 4: Gorevli once bos konteynerin itme tutamagina yurur (asla isinlanmaz!)
+                const retGrabW = new THREE.Vector3(
+                    bin.group.position.x - (rDx / rLen) * 0.74,
+                    0.05,
+                    bin.group.position.z - (rDz / rLen) * 0.74
+                );
+                enforceWorkerTruckExclusion(retGrabW);
+                w0HandlePath = [retGrabW];
+                if (typeof avoidPointInPath === 'function') {
+                    w0HandlePath = avoidPointInPath(workers[0].group.position, w0HandlePath, bin.group.position, 1.02);
+                }
                 phase = 4; phaseT = 0;
-                statusEl.textContent = 'Görevli boş konteyneri yerine bırakıyor...';
+                statusEl.textContent = 'Görevli boş konteyneri teslim alıyor...';
             }
         } else if (phase === 4) {
+            const reachedHandle = stepWorkerAlongPath(workers[0], w0HandlePath, 2.5, dt, false);
+            setWorkerWatchPose(workers[1], phaseT, false);
+            if (reachedHandle) {
+                if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.resetBinAnchor();
+                if (typeof audio.playBinRoll === 'function') audio.playBinRoll(1.4);
+                phase = 5; phaseT = 0;
+                statusEl.textContent = 'Görevli boş konteyneri yerine bırakıyor...';
+            }
+        } else if (phase === 5) {
             const target = binReturnPath[0];
             if (target) {
                 const dx = target.x - bin.group.position.x;
                 const dz = target.z - bin.group.position.z;
                 const dist = Math.hypot(dx, dz);
-                if (dist < 0.12) {
+                if (dist < (binReturnPath.length > 1 ? 0.26 : 0.10)) {
                     binReturnPath.shift();
                 } else {
                     const step = Math.min(dist, 2.5 * dt);
@@ -312,21 +379,21 @@ function runCollectionSequence(bin) {
                     bin.group.position.z += (dz / dist) * step;
                     const targetBinY = binReturnPath.length <= 1 && dist < 1.8 ? 0.24 : 0.06;
                     bin.group.position.y = _lerpVal(bin.group.position.y, targetBinY, dt * 6);
-                    const moveHeading = Math.atan2(dx, dz);
-                    bin.group.rotation.y = lerpAngle(bin.group.rotation.y, moveHeading, dt * 8);
+                    const rawHeading = Math.atan2(dx, dz);
+                    binMoveHeading = lerpAngle(binMoveHeading, rawHeading, dt * 6.5);
+                    bin.group.rotation.y = binMoveHeading;
                     bin.casterWheels.forEach(cw => { cw.rotation.x += step * 3.8; });
                     if (state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready) {
                         SnowField.carveBinStep(bin.group.position.x, bin.group.position.z, dx / dist, dz / dist, false);
                     }
 
-                    // Smooth zero-slide pushing walk on bin return!
-                    const behindX = bin.group.position.x - (dx / dist) * 0.66;
-                    const behindZ = bin.group.position.z - (dz / dist) * 0.66;
-                    workers[0].group.position.x = _lerpVal(workers[0].group.position.x, behindX, dt * 14);
-                    workers[0].group.position.z = _lerpVal(workers[0].group.position.z, behindZ, dt * 14);
+                    const behindX = bin.group.position.x - Math.sin(binMoveHeading) * 0.74;
+                    const behindZ = bin.group.position.z - Math.cos(binMoveHeading) * 0.74;
+                    workers[0].group.position.x = _lerpVal(workers[0].group.position.x, behindX, dt * 12);
+                    workers[0].group.position.z = _lerpVal(workers[0].group.position.z, behindZ, dt * 12);
                     workers[0].group.position.y = 0.05;
                     enforceWorkerTruckExclusion(workers[0].group.position);
-                    workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, moveHeading, dt * 10);
+                    workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, binMoveHeading, dt * 10);
                     applyWorkerWalkPose(workers[0], step, dt, true);
                 }
             }
@@ -337,14 +404,35 @@ function runCollectionSequence(bin) {
                 bin.group.rotation.set(0, bin.homeRotY, 0);
                 bin.collider.active = true;
                 w0ReturnPath = buildExteriorPath(workers[0].group.position, stepOffL);
-                w1ReturnPath = buildExteriorPath(workers[1].group.position, stepOffR);
-                phase = 5; phaseT = 0;
+                if (typeof avoidPointInPath === 'function') {
+                    w0ReturnPath = avoidPointInPath(workers[0].group.position, w0ReturnPath, bin.homePos, 1.15);
+                }
+                w1ReturnPath = [stepOffR.clone()];
+                phase = 6; phaseT = 0;
                 statusEl.textContent = 'Görevliler basamaklara biniyor...';
             }
-        } else if (phase === 5) {
+        } else if (phase === 6) {
             const d0 = stepWorkerAlongPath(workers[0], w0ReturnPath, 2.7, dt, false);
-            const d1 = stepWorkerAlongPath(workers[1], w1ReturnPath, 2.7, dt, false);
+            const d1 = stepWorkerAlongPath(workers[1], w1ReturnPath, 2.4, dt, false);
+            if (d0) setWorkerWatchPose(workers[0], phaseT, false);
+            if (d1) setWorkerWatchPose(workers[1], phaseT, false);
             if (d0 && d1) {
+                boardStart0.copy(workers[0].group.position);
+                boardStart1.copy(workers[1].group.position);
+                phase = 7; phaseT = 0;
+            }
+        } else if (phase === 7) {
+            // 0.30 sn yumusak basamaga cikis (sifir isinlanma!)
+            const u = Math.min(1, phaseT / 0.30);
+            const e = u * u * (3 - 2 * u);
+            workers[0].group.position.lerpVectors(boardStart0, boardWorld[0], e);
+            workers[1].group.position.lerpVectors(boardStart1, boardWorld[1], e);
+            workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, vehicle.heading, dt * 12);
+            workers[1].group.rotation.y = lerpAngle(workers[1].group.rotation.y, vehicle.heading, dt * 12);
+            applyWorkerWalkPose(workers[0], dt * 1.4, dt, false);
+            applyWorkerWalkPose(workers[1], dt * 1.4, dt, false);
+
+            if (u >= 1) {
                 activeSequenceUpdate = null;
                 workers.forEach(w => {
                     tailgateBody.add(w.group);

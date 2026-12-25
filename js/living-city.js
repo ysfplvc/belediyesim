@@ -42,12 +42,12 @@ function buildLivingCity(roadCoords, blockCenters) {
     const loops = [
         makeCWLoop(-96, 96, -96, 96),
         makeCCWLoop(-96, 96, -96, 96),
-        makeCWLoop(-48, 48, -48, 48),
-        makeCCWLoop(-48, 48, -48, 48),
+        makeCWLoop(0, 48, 0, 48),
+        makeCCWLoop(0, 96, 0, 96),
         makeCWLoop(-96, 0, -96, 0),
-        makeCWLoop(0, 96, 0, 96),
+        makeCWLoop(0, 96, -96, 0),
         makeCCWLoop(-96, 0, 0, 96),
-        makeCCWLoop(0, 96, -96, 0)
+        makeCWLoop(48, 96, 0, 96)
     ];
     const carTypes = ['sedan', 'hatch', 'van', 'sedan'];
     const laneConfigs = [];
@@ -388,6 +388,10 @@ function updateLivingCity(dt) {
                 const oSide = Math.abs(-ox * fwdZ + oz * fwdX);
                 if (oDot > 0.5 && oDot < 10.5 && oSide < 2.6) { mustBrake = true; break; }
             }
+        }
+        // Stop cleanly before closed railway level crossing barriers
+        if (!mustBrake && typeof TrainWorld !== 'undefined' && typeof TrainWorld.shouldTrafficStop === 'function') {
+            if (TrainWorld.shouldTrafficStop(pos.x, pos.z, fwdX, fwdZ)) mustBrake = true;
         }
 
         const target = tv.loop[tv.wpIdx];

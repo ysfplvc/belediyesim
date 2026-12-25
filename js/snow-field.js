@@ -2,10 +2,10 @@
  * ============================================================
  * PHASE A2: FULL-WORLD LIVE 3D DEFORMABLE SNOW HEIGHTFIELD (`SnowField`)
  * - 2048x2048 persistent world heightmap (X: 0.15m/texel, Z: 0.11m/texel)
- *   R = live snow depth (0..0.48m)
+ *   R = live snow depth (0..0.72m)
  *   G = snow compaction / damp slush (0..1)
  *   B = static ground base height (-0.25..+0.85m)
- *   A = city road surface mask (1 = road, 0 = sidewalk/off-road)
+ *   A = city road surface mask (1 = road, 0 = sidewalk/off-road; FILM_* = kar biciginin gectigi yer)
  * - Smooth anti-aliased capsule carving + isotropic diagonal shader filtering
  *   (ZERO blocky stair-stepping on tight turns & curves, ZERO FPS loss!)
  * ============================================================
@@ -21,7 +21,7 @@ const SnowField = (function () {
     const WORLD_D = MAX_Z - MIN_Z; // 224m -> 0.1094 m/texel (2x sharper curves!)
     const INV_W = 1.0 / WORLD_W;
     const INV_D = 1.0 / WORLD_D;
-    const MAX_SNOW_H = 0.48;
+    const MAX_SNOW_H = 0.72;    // taze kar ~0,16 m; kureme setleri 0,65 m'ye kadar cikar
     const BASE_Y_MIN = -0.25;
     const BASE_Y_RANGE = 1.10;
 
@@ -29,7 +29,14 @@ const SnowField = (function () {
     const NEAR_SIZE = 36.0;
     let nearSegs = 128;
     let nearStep = NEAR_SIZE / nearSegs;
+    // Orta halka: kar setleri uzakta da setli gorunsun (dusuk/orta kalitede kapali)
+    const NEAR_R = 17.0, MID_R = 37.0, MID_STEP = 0.5, MID_SEGS = 152;
+    const FAR_MAX_D = 0.19;     // uzak ortunun kaba ucgenleri dar setleri levha gibi kaldirmasin
+    let midOn = true;
     const PATCH_DIM = 64;
+    const FILM_ROAD = 200, FILM_SIDE = 60;   // kurenmis yer (yol / yol disi): tekerlek izi burada daha soluk kalir
+    const FILM_TRACK = 0.42;
+    const CELL_AREA = (WORLD_W / (TEX_W - 1)) * (WORLD_D / (TEX_H - 1));
 
     let ready = false;
     let data = null;        // Live RGBA Uint8Array (TEX_W * TEX_H * 4)
@@ -40,6 +47,7 @@ const SnowField = (function () {
     const patchPos = new THREE.Vector2();
 
     let nearMesh = null;
+    let midMesh = null;
     let farWorldMesh = null;
     let nearMat = null;
     let farMat = null;
@@ -84,7 +92,8 @@ const SnowField = (function () {
         data = new Uint8Array(TEX_W * TEX_H * 4);
         initRG = new Uint8Array(TEX_W * TEX_H * 2);
 
-        const rc = roadCoords || [-96, -48, 0, 48, 96];
+        const rcX = (typeof ROAD_COORDS_X !== 'undefined') ? ROAD_COORDS_X : [-96, 0, 48, 96];
+        const rcZ = (typeof ROAD_COORDS_Z !== 'undefined') ? ROAD_COORDS_Z : [-96, 0, 48, 96];
         const bc = blockCenters || [-72, -24, 24, 72];
 
         const rdX = new Float32Array(TEX_W);
@@ -94,8 +103,8 @@ const SnowField = (function () {
         for (let ix = 0; ix < TEX_W; ix++) {
             const wx = MIN_X + (ix / (TEX_W - 1)) * WORLD_W;
             let mD = 999, sD = 999;
-            for (let i = 0; i < rc.length; i++) {
-                const diff = wx - rc[i];
+            for (let i = 0; i < rcX.length; i++) {
+                const diff = wx - rcX[i];
                 const ad = Math.abs(diff);
                 if (ad < mD) { mD = ad; sD = diff; }
             }
@@ -116,8 +125,8 @@ const SnowField = (function () {
         for (let iz = 0; iz < TEX_H; iz++) {
             const wz = MIN_Z + (iz / (TEX_H - 1)) * WORLD_D;
             let mD = 999, sD = 999;
-            for (let i = 0; i < rc.length; i++) {
-                const diff = wz - rc[i];
+            for (let i = 0; i < rcZ.length; i++) {
+                const diff = wz - rcZ[i];
                 const ad = Math.abs(diff);
                 if (ad < mD) { mD = ad; sD = diff; }
             }
@@ -141,7 +150,8 @@ const SnowField = (function () {
             const bDz = blkDz[iz];
             const bj = blkBj[iz];
             const inCityZ = (wz >= -102.0 && wz <= 102.0);
-            const onLfZ = Math.abs(wz + 48) <= 6.1;
+            const onLfZ = Math.abs(wz + 96) <= 6.1;
+            const onBridgeZ = (Math.abs(wz + 96) <= 6.1 || Math.abs(wz) <= 6.1 || Math.abs(wz - 48) <= 6.1 || Math.abs(wz - 96) <= 6.1);
 
             for (let ix = 0; ix < TEX_W; ix++) {
                 const wx = MIN_X + (ix / (TEX_W - 1)) * WORLD_W;
@@ -153,9 +163,13 @@ const SnowField = (function () {
 
                 const edge = bDx > bDz ? bDx : bDz;
                 const inBlock = inCityX && inCityZ && edge <= 18.24;
+                const onStream = Math.abs(wx + 48.0) <= 5.95;
+                const onBridge = onStream && onBridgeZ;
+                const onRailTrack = (!onStream && Math.abs(wz + 48.0) <= 2.65 && !(inCityX && dX <= 6.05));
+                const onRailShoulder = (!onStream && !onRailTrack && Math.abs(wz + 48.0) <= 6.05 && !(inCityX && dX <= 6.05));
                 const onLfRoad = (wx >= 96.0 && wx <= 112.2 && onLfZ);
-                const onLandfillPad = (wx >= 112.0 && wx <= 192.0 && wz >= -84.0 && wz <= -12.0);
-                const onCityRoad = (inCityX && inCityZ && (dX <= 6.05 || dZ <= 6.05)) || onLfRoad;
+                const onLandfillPad = (wx >= 112.0 && wx <= 192.0 && wz >= -108.0 && wz <= -56.0);
+                const onCityRoad = (inCityX && inCityZ && ((dX <= 6.05 && !onStream) || dZ <= 6.05)) || onLfRoad;
 
                 // Subtle multi-frequency natural snow undulation
                 const n1 = Math.sin(wx * 0.23 + wz * 0.19) * Math.cos(wz * 0.27 - wx * 0.14);
@@ -167,7 +181,22 @@ const SnowField = (function () {
                 let compact = 0.0;
                 let roadFlag = 0;
 
-                if (inBlock) {
+                if (onStream && !onBridge) {
+                    baseY = -0.25;
+                    depth = 0.0;
+                    compact = 0.0;
+                    roadFlag = 0;
+                } else if (onRailTrack) {
+                    baseY = 0.104;
+                    depth = 0.022 + windDrift * 0.005;
+                    compact = 0.22;
+                    roadFlag = 0;
+                } else if (onRailShoulder) {
+                    baseY = 0.032;
+                    depth = 0.115 + windDrift * 0.018;
+                    compact = 0.14;
+                    roadFlag = 0;
+                } else if (inBlock) {
                     const isFuel = (bi === 1 && bj === 3);
                     const isDepot = (bi === 2 && bj === 0);
                     const isFuelOrDepot = isFuel || isDepot;
@@ -177,7 +206,7 @@ const SnowField = (function () {
                         baseY = isPark ? (0.285 + rel) : (isFuelOrDepot ? 0.274 : 0.244);
                         if (isFuelOrDepot) {
                             const underFuelCanopy = isFuel && Math.abs(wx + 24) < 9.0 && Math.abs(wz - 70) < 6.0;
-                            const underDepotShed = isDepot && Math.abs(wx - 24) < 11.4 && Math.abs(wz + 74) < 5.2;
+                            const underDepotShed = isDepot && Math.abs(wx - 24) < 11.4 && Math.abs(wz + 70.0) < 5.4;
                             if (underFuelCanopy || underDepotShed) {
                                 depth = 0.026 + Math.max(0, windDrift) * 0.012;
                                 compact = 0.42;
@@ -204,7 +233,7 @@ const SnowField = (function () {
                     }
                 } else if (onCityRoad) {
                     roadFlag = 255;
-                    const minRd = onLfRoad ? Math.abs(wz + 48) : (dX < dZ ? dX : dZ);
+                    const minRd = onLfRoad ? Math.abs(wz + 96) : (dX < dZ ? dX : dZ);
                     const u = _clamp(minRd / 6.0, 0, 1);
                     baseY = 0.044 + (1.0 - u * u) * 0.012;
 
@@ -239,8 +268,8 @@ const SnowField = (function () {
                             }
                         }
                     } else {
-                        const t1 = Math.abs((wz + 48) - 0.80);
-                        const t2 = Math.abs((wz + 48) + 0.80);
+                        const t1 = Math.abs((wz + 96) - 0.80);
+                        const t2 = Math.abs((wz + 96) + 0.80);
                         const dt = t1 < t2 ? t1 : t2;
                         if (dt < 0.30) {
                             const p = 1.0 - (dt / 0.30);
@@ -255,7 +284,7 @@ const SnowField = (function () {
                 } else if (onLandfillPad) {
                     const rel = hasRelief ? sampleTerrainRelief(wx, wz, false) : 0;
                     baseY = 0.036 + rel;
-                    const onScale = (wx >= 117.2 && wx <= 128.8 && wz >= -50.2 && wz <= -45.8);
+                    const onScale = (wx >= 117.2 && wx <= 128.8 && wz >= -98.2 && wz <= -93.8);
                     if (onScale) {
                         baseY = 0.22;
                         depth = 0.025;
@@ -297,7 +326,8 @@ const SnowField = (function () {
 
     // Build ONE seamless non-overlapping BufferGeometry covering the ENTIRE playable world (1 draw call!)
     function _buildFarWorldGeometry(roadCoords, blockCenters) {
-        const rc = roadCoords || [-96, -48, 0, 48, 96];
+        const rcX = (typeof ROAD_COORDS_X !== 'undefined') ? ROAD_COORDS_X : [-96, 0, 48, 96];
+        const rcZ = (typeof ROAD_COORDS_Z !== 'undefined') ? ROAD_COORDS_Z : [-96, 0, 48, 96];
         const bc = blockCenters || [-72, -24, 24, 72];
         const parts = [];
 
@@ -312,14 +342,22 @@ const SnowField = (function () {
             parts.push(g);
         };
 
-        for (let i = 0; i < rc.length; i++) {
-            pushRect(rc[i], 0, 12.0, 204.0, 8, 64);
+        // 1. 4 N-S City Avenues (x = -96, 0, 48, 96)
+        for (let i = 0; i < rcX.length; i++) {
+            pushRect(rcX[i], 0, 12.0, 204.0, 8, 64);
         }
-        for (let i = 0; i < rc.length; i++) {
-            for (let j = 0; j < bc.length; j++) {
-                pushRect(bc[j], rc[i], 36.0, 12.0, 12, 6);
-            }
+        // 2. 4 E-W City Avenues (span across the 4 bridges over x=-48!)
+        for (let i = 0; i < rcZ.length; i++) {
+            pushRect(-48.0, rcZ[i], 84.0, 12.0, 24, 6); // x=-90..-6 (includes x=-48 bridge!)
+            pushRect( 24.0, rcZ[i], 36.0, 12.0, 12, 6);
+            pushRect( 72.0, rcZ[i], 36.0, 12.0, 12, 6);
         }
+        // 2b. Rail corridor snow segments at z=-48 (1m Z resolution -> zero curb-to-rail height bridging!)
+        pushRect(-72.0, -48.0, 36.0, 12.0, 12, 12);
+        pushRect(-24.0, -48.0, 36.0, 12.0, 12, 12);
+        pushRect( 24.0, -48.0, 36.0, 12.0, 12, 12);
+        pushRect( 72.0, -48.0, 36.0, 12.0, 12, 12);
+        // 3. All 16 City Blocks
         for (let bi = 0; bi < bc.length; bi++) {
             for (let bj = 0; bj < bc.length; bj++) {
                 const isPark = (bi === 1 && bj === 2) || (bi === 2 && bj === 1);
@@ -327,16 +365,21 @@ const SnowField = (function () {
                 pushRect(bc[bi], bc[bj], 36.0, 36.0, segs, segs);
             }
         }
-        pushRect(107.0, -48.0, 10.0, 12.0, 4, 6);
-        pushRect(152.0, -48.0, 80.0, 72.0, 32, 28);
-        pushRect(-107.0,   0.0,  10.0, 224.0,  4, 48);
-        pushRect(   0.0, -107.0, 204.0,  10.0, 44,  4);
-        pushRect(   0.0,  107.0, 204.0,  10.0, 44,  4);
-        pushRect( 107.0,  -83.0,  10.0,  58.0,  4, 16);
-        pushRect( 107.0,   35.0,  10.0, 154.0,  4, 36);
-        pushRect( 154.0,  -98.0,  84.0,  28.0, 24,  8);
-        pushRect( 154.0,   50.0,  84.0, 124.0, 24, 28);
-        pushRect( 194.0,  -48.0,   4.0,  72.0,  2, 18);
+        // 4. East Landfill Access Boulevard (X = 102..112, Z = -102..-90)
+        pushRect(107.0, -96.0, 10.0, 12.0, 4, 6);
+        // 5. East Landfill Compound Pad (X = 112..192, Z = -108..-56 -> 80x52m)
+        pushRect(152.0, -82.0, 80.0, 52.0, 32, 22);
+        // 6. Non-overlapping Outer Margins (leaves x=-54..-42 open north & south for stream!)
+        pushRect(-107.0,    0.0,  10.0, 224.0,  4, 48); // West
+        pushRect( -78.0, -107.0,  48.0,  10.0, 12,  4); // North-West of stream
+        pushRect(  30.0, -107.0, 144.0,  10.0, 32,  4); // North-East of stream
+        pushRect( -78.0,  107.0,  48.0,  10.0, 12,  4); // South-West of stream
+        pushRect(  30.0,  107.0, 144.0,  10.0, 32,  4); // South-East of stream
+        pushRect( 107.0, -107.0,  10.0,  10.0,  4,  4); // East north of landfill gate
+        pushRect( 107.0,   11.0,  10.0, 202.0,  4, 40); // East south of landfill gate
+        pushRect( 154.0, -110.0,  84.0,   4.0, 24,  2); // Far-east north strip
+        pushRect( 154.0,   28.0,  84.0, 168.0, 24, 34); // Far-east south of landfill
+        pushRect( 194.0,  -82.0,   4.0,  52.0,  2, 14); // Far-east behind landfill
 
         let totalVerts = 0, totalIdx = 0;
         for (let i = 0; i < parts.length; i++) {
@@ -369,7 +412,9 @@ const SnowField = (function () {
         return out;
     }
 
-    function _createSnowFieldMaterial(isNear) {
+    // level: 'near' | 'mid' | 'far'
+    function _createSnowFieldMaterial(level) {
+        const isNear = level === 'near';
         const mat = new THREE.MeshStandardMaterial({
             color: 0xffffff,
             roughness: 0.92,
@@ -381,7 +426,7 @@ const SnowField = (function () {
             polygonOffsetFactor: isNear ? -2 : -1,
             polygonOffsetUnits: isNear ? -2 : -1
         });
-        mat.customProgramCacheKey = () => isNear ? 'snowfield_near_v5' : 'snowfield_far_v5';
+        mat.customProgramCacheKey = () => 'snowfield_' + level + '_v6';
         mat.onBeforeCompile = shader => {
             shader.uniforms.uSnowMap = sharedUniforms.uSnowMap;
             shader.uniforms.uSnowBounds = sharedUniforms.uSnowBounds;
@@ -390,6 +435,7 @@ const SnowField = (function () {
             shader.uniforms.uMaxSnowH = sharedUniforms.uMaxSnowH;
             shader.uniforms.uDayNightMix = sharedUniforms.uDayNightMix;
             shader.uniforms.uIsNear = { value: isNear ? 1.0 : 0.0 };
+            shader.uniforms.uRing = sharedUniforms.uRing[level];
             shader.uniforms.uFastFar = sharedUniforms.uFastFar;
 
             shader.vertexShader = shader.vertexShader
@@ -411,7 +457,7 @@ const SnowField = (function () {
                     vec2 _sfUV = clamp((_sfW.xz - uSnowBounds.xy) * uSnowBounds.zw, vec2(0.0005), vec2(0.9995));
                     vec4 _sfD = texture2D(uSnowMap, _sfUV);
                     float _sfBaseY = ${BASE_Y_MIN.toFixed(4)} + _sfD.b * ${BASE_Y_RANGE.toFixed(4)};
-                    float _sfDepth = _sfD.r * uMaxSnowH;
+                    float _sfDepth = ${level === 'far' ? `min(_sfD.r * uMaxSnowH, ${FAR_MAX_D.toFixed(3)})` : '_sfD.r * uMaxSnowH'};
                     float _sfEX = min(_sfW.x - ${MIN_X.toFixed(1)}, ${MAX_X.toFixed(1)} - _sfW.x);
                     float _sfEZ = min(_sfW.z - ${MIN_Z.toFixed(1)}, ${MAX_Z.toFixed(1)} - _sfW.z);
                     float _sfBorder = smoothstep(0.0, 4.0, min(_sfEX, _sfEZ));
@@ -431,6 +477,7 @@ const SnowField = (function () {
                     uniform float uDayNightMix;
                     uniform float uIsNear;
                     uniform float uFastFar;
+                    uniform vec2 uRing;
                     varying vec2 vSfUV;
                     varying vec2 vSfWorldXZ;`
                 )
@@ -438,11 +485,7 @@ const SnowField = (function () {
                     '#include <color_fragment>',
                     `#include <color_fragment>
                     float _sfDist = length(vSfWorldXZ - uNearCenter.xy);
-                    if (uIsNear > 0.5) {
-                        if (_sfDist > 17.05) discard;
-                    } else {
-                        if (_sfDist < 16.95) discard;
-                    }
+                    if (_sfDist < uRing.x || _sfDist > uRing.y) discard;
                     vec4 _sfC = texture2D(uSnowMap, vSfUV);
                     float _sfDepth = _sfC.r * uMaxSnowH;
                     float _sfCompact = _sfC.g;
@@ -560,13 +603,18 @@ const SnowField = (function () {
             uNearCenter: { value: new THREE.Vector3(3.1, 28.0, 0.0) },
             uMaxSnowH: { value: MAX_SNOW_H },
             uDayNightMix: { value: 1.0 },
-            uFastFar: { value: 0.0 }
+            uFastFar: { value: 0.0 },
+            uRing: {
+                near: { value: new THREE.Vector2(-1, NEAR_R + 0.05) },
+                mid: { value: new THREE.Vector2(NEAR_R - 0.05, MID_R + 0.05) },
+                far: { value: new THREE.Vector2(MID_R - 0.05, 1e6) }
+            }
         };
 
         // 1. High-resolution truck-centered deformable 3D mesh (snapped to world cell steps)
         const nearGeo = new THREE.PlaneGeometry(NEAR_SIZE, NEAR_SIZE, nearSegs, nearSegs);
         nearGeo.rotateX(-Math.PI / 2);
-        nearMat = _createSnowFieldMaterial(true);
+        nearMat = _createSnowFieldMaterial('near');
         nearMesh = new THREE.Mesh(nearGeo, nearMat);
         nearMesh.name = 'Snow_Field_Near';
         nearMesh.receiveShadow = true;
@@ -574,9 +622,17 @@ const SnowField = (function () {
         nearMesh.frustumCulled = false;
         nearMesh.renderOrder = -5;
 
+        const midGeo = new THREE.PlaneGeometry(MID_SEGS * MID_STEP, MID_SEGS * MID_STEP, MID_SEGS, MID_SEGS);
+        midGeo.rotateX(-Math.PI / 2);
+        midMesh = new THREE.Mesh(midGeo, _createSnowFieldMaterial('mid'));
+        midMesh.name = 'Snow_Field_Mid';
+        midMesh.receiveShadow = true;
+        midMesh.frustumCulled = false;
+        midMesh.renderOrder = -5;
+
         // 2. Single merged full-world far blanket (Early-Z cuts road/sidewalk overdraw!)
         const farGeo = _buildFarWorldGeometry(roadCoords, blockCenters);
-        farMat = _createSnowFieldMaterial(false);
+        farMat = _createSnowFieldMaterial('far');
         farWorldMesh = new THREE.Mesh(farGeo, farMat);
         farWorldMesh.name = 'Snow_Field_FarWorld';
         farWorldMesh.receiveShadow = true;
@@ -586,16 +642,25 @@ const SnowField = (function () {
 
         const targetParent = parentGroup || snowWorldGroup || scene;
         targetParent.add(nearMesh);
+        targetParent.add(midMesh);
         targetParent.add(farWorldMesh);
 
         ready = true;
+        _syncMidRing();
         syncLighting(typeof state !== 'undefined' ? state.timeOfDay : 0);
         setVisible(typeof state !== 'undefined' && state.weather === 2);
     }
 
     function setVisible(vis) {
         if (nearMesh) nearMesh.visible = !!vis;
+        if (midMesh) midMesh.visible = !!vis && midOn;
         if (farWorldMesh) farWorldMesh.visible = !!vis;
+    }
+
+    function _syncMidRing() {
+        if (!midMesh) return;
+        midMesh.visible = midOn && nearMesh.visible;
+        sharedUniforms.uRing.far.value.x = (midOn ? MID_R : NEAR_R) - 0.05;
     }
 
     function syncLighting(timeOfDay) {
@@ -605,6 +670,8 @@ const SnowField = (function () {
 
     function setQuality(level) {
         const targetSegs = level === 'low' ? 72 : (level === 'medium' ? 96 : (level === 'high' ? 120 : 140));
+        midOn = level !== 'low' && level !== 'medium';
+        _syncMidRing();
         if (sharedUniforms && sharedUniforms.uFastFar) {
             sharedUniforms.uFastFar.value = (level === 'low' || level === 'medium') ? 1.0 : 0.0;
         }
@@ -638,7 +705,11 @@ const SnowField = (function () {
         for (let i = 0; i < count; i++) {
             data[i * 4] = initRG[i * 2];
             data[i * 4 + 1] = initRG[i * 2 + 1];
+            const a = data[i * 4 + 3];
+            if (a === FILM_ROAD) data[i * 4 + 3] = 255;
+            else if (a === FILM_SIDE) data[i * 4 + 3] = 0;
         }
+        plowCarry = 0;
         dataTex.needsUpdate = true;
         dirty = false;
         dirtyMinX = TEX_W; dirtyMaxX = -1;
@@ -749,7 +820,7 @@ const SnowField = (function () {
                 }
                 // Compaction (slush tint) ALSO fades smoothly to 0 at edge -> ZERO jagged color border!
                 const compProf = Math.sqrt(prof);
-                const targetG = Math.round(_clamp(compProf * (0.86 + wheelspin * 0.14), 0, 1) * 255);
+                const targetG = Math.round(_clamp(compProf * (0.86 + wheelspin * 0.14), 0, 1) * 255 * _filmTrack(idx));
                 if (targetG > data[idx + 1]) {
                     data[idx + 1] = targetG;
                     insideHits++;
@@ -835,7 +906,7 @@ const SnowField = (function () {
                         touched = true;
                     }
                 }
-                const targetG = Math.round(Math.sqrt(prof) * 0.56 * 255);
+                const targetG = Math.round(Math.sqrt(prof) * 0.56 * 255 * _filmTrack(idx));
                 if (targetG > data[idx + 1]) {
                     data[idx + 1] = targetG;
                     touched = true;
@@ -929,72 +1000,116 @@ const SnowField = (function () {
         binAnchor.z = bz;
     }
 
-    // Plow-Ready Mass-Conserving Snowplow Blade API (clears road to wet bare asphalt & builds 3D side windrow!)
-    function plowBlade(cx, cz, fwdX, fwdZ, leftX, leftZ, halfWidth, dischargeSide) {
-        if (!ready || !data) return { cleared: 0, dragN: 0, outX: cx, outZ: cz };
-        const steps = 16;
-        let totalVol = 0;
-        let minTX = TEX_W, maxTX = -1, minTZ = TEX_H, maxTZ = -1;
+    function _filmTrack(idx) {
+        const a = data[idx + 3];
+        return (a === FILM_ROAD || a === FILM_SIDE) ? FILM_TRACK : 1.0;
+    }
 
-        for (let s = 0; s <= steps; s++) {
-            const u = (s / steps) * 2.0 - 1.0;
-            const bx = cx + leftX * (u * halfWidth);
-            const bz = cz + leftZ * (u * halfWidth);
-            const tx0 = _worldToTX(bx - 0.30), tx1 = _worldToTX(bx + 0.30);
-            const tz0 = _worldToTZ(bz - 0.30), tz1 = _worldToTZ(bz + 0.30);
+    // ------------------------------------------------------------------------------------
+    // KAR BICAGI: supurulen karin hacmi olculur, bicakta birikir ve ucundan kenara set olarak yigilir.
+    // ------------------------------------------------------------------------------------
+    const PLOW_PACK = 0.70;         // kurenen kar sikisir: hacmi azalir
+    const PLOW_LAG = 2.2;           // kar bicakta ortalama bu kadar metre tasinir
+    const BANK_R = 0.60;            // set yari genisligi
+    const BANK_CAP = 0.60;          // set yuksekligi siniri; fazlasi disa dogru yayilir
+    let plowCarry = 0;              // bicagin onundeki kar (m3)
+
+    // Karı (wx, wz) cevresine topaklı bir yığın olarak bırakır; yığın dolarsa (ox, oz) yönünde dışa taşar.
+    function _depositBank(wx, wz, ox, oz, vol) {
+        for (let ring = 0; ring < 4 && vol > 1e-4; ring++) {
+            const cx = wx + ox * ring * 0.46, cz = wz + oz * ring * 0.46;
+            const tx0 = _worldToTX(cx - BANK_R), tx1 = _worldToTX(cx + BANK_R);
+            const tz0 = _worldToTZ(cz - BANK_R), tz1 = _worldToTZ(cz + BANK_R);
+            const amp = vol / (Math.PI * BANK_R * BANK_R / 3);      // (1-d2)^2 cekirdeginin hacmi
+            let placed = 0;
             for (let tz = tz0; tz <= tz1; tz++) {
-                for (let tx = tx0; tx <= tx1; tx++) {
-                    const idx = (tz * TEX_W + tx) * 4;
-                    const curD = (data[idx] / 255.0) * MAX_SNOW_H;
-                    if (curD > 0.004) {
-                        totalVol += curD;
-                        data[idx] = 0;
-                        data[idx + 1] = 255;
-                        if (tx < minTX) minTX = tx;
-                        if (tx > maxTX) maxTX = tx;
-                        if (tz < minTZ) minTZ = tz;
-                        if (tz > maxTZ) maxTZ = tz;
-                    }
-                }
-            }
-        }
-
-        const outSign = dischargeSide >= 0 ? 1 : -1;
-        const outX = cx + leftX * (outSign * (halfWidth + 0.58)) - fwdX * 0.25;
-        const outZ = cz + leftZ * (outSign * (halfWidth + 0.58)) - fwdZ * 0.25;
-
-        if (totalVol > 0.01) {
-            const rPile = 0.82;
-            const px0 = _worldToTX(outX - rPile), px1 = _worldToTX(outX + rPile);
-            const pz0 = _worldToTZ(outZ - rPile), pz1 = _worldToTZ(outZ + rPile);
-            const pileAdd = Math.min(0.14, totalVol * 0.016);
-            for (let tz = pz0; tz <= pz1; tz++) {
                 const pz = MIN_Z + (tz / (TEX_H - 1)) * WORLD_D;
-                for (let tx = px0; tx <= px1; tx++) {
+                for (let tx = tx0; tx <= tx1; tx++) {
                     const px = MIN_X + (tx / (TEX_W - 1)) * WORLD_W;
-                    const d = Math.hypot(px - outX, pz - outZ);
-                    if (d >= rPile) continue;
-                    const w = 1.0 - (d / rPile);
+                    const s = 1.0 - ((px - cx) * (px - cx) + (pz - cz) * (pz - cz)) / (BANK_R * BANK_R);
+                    if (s <= 0) continue;
+                    // Topaklar: birbirine karisan iki dalga boyu
+                    const lump = Math.sin(px * 5.1 + Math.sin(pz * 3.3) * 1.3) * Math.sin(pz * 4.6 + Math.sin(px * 2.9) * 1.1);
+                    const fine = Math.sin(px * 11.7 - pz * 7.9) * Math.sin(pz * 12.9 + px * 6.1);
+                    const cap = BANK_CAP * (0.88 + 0.15 * lump + 0.10 * fine);
                     const idx = (tz * TEX_W + tx) * 4;
-                    const curD = (data[idx] / 255.0) * MAX_SNOW_H;
-                    const nextD = Math.min(MAX_SNOW_H, curD + pileAdd * w * w);
-                    data[idx] = Math.round((nextD / MAX_SNOW_H) * 255);
-                    data[idx + 1] = Math.max(0, Math.round(data[idx + 1] * (1.0 - w * 0.35)));
-                    if (tx < minTX) minTX = tx;
-                    if (tx > maxTX) maxTX = tx;
-                    if (tz < minTZ) minTZ = tz;
-                    if (tz > maxTZ) maxTZ = tz;
+                    const curB = data[idx];
+                    const room = cap - (curB / 255.0) * MAX_SNOW_H;
+                    if (room <= 0) continue;
+                    const add = Math.min(room, amp * s * s * (1.0 + 0.42 * lump + 0.30 * fine));
+                    const nextB = Math.min(255, Math.floor(curB + (add / MAX_SNOW_H) * 255 + Math.random()));
+                    if (nextB <= curB) continue;
+                    data[idx] = nextB;
+                    data[idx + 1] = Math.round(255 * _clamp(0.20 - 0.16 * lump - 0.12 * fine, 0.02, 0.48));   // topak aralari kirli-gri
+                    if (data[idx + 3] === FILM_ROAD) data[idx + 3] = 255;
+                    else if (data[idx + 3] === FILM_SIDE) data[idx + 3] = 0;
+                    placed += ((nextB - curB) / 255.0) * MAX_SNOW_H * CELL_AREA;
                 }
             }
+            _markDirty(tx0, tz0, tx1, tz1);
+            vol -= placed;
         }
+    }
 
-        if (maxTX >= minTX && maxTZ >= minTZ) _markDirty(minTX, minTZ, maxTX, maxTZ);
-        return {
-            cleared: totalVol,
-            dragN: Math.min(11000, totalVol * 240),
-            outX,
-            outZ
-        };
+    // Bicagi (cx, cz) konumuna ds metre ilerlet.
+    //   (fX,fZ)/(lX,lZ): bicagin baktigi ve sol yonu   (tX,tZ): aracin gidis yonu
+    //   side: +1 sola, -1 saga bosaltir                Donen deger: yerden alinan kar (m3)
+    function plowBlade(cx, cz, fX, fZ, lX, lZ, tX, tZ, halfWidth, side, ds) {
+        if (!ready || !data) return 0;
+        const DEEP = 0.24;                                        // bicak agzinin temizledigi seridin yari derinligi
+        const latHalf = Math.abs(lX * tZ - lZ * tX) * halfWidth;  // acili bicagin yola dik yari genisligi
+        const ex = Math.abs(lX) * halfWidth + Math.abs(fX) * DEEP + 0.1;
+        const ez = Math.abs(lZ) * halfWidth + Math.abs(fZ) * DEEP + 0.1;
+        const tx0 = _worldToTX(cx - ex), tx1 = _worldToTX(cx + ex);
+        const tz0 = _worldToTZ(cz - ez), tz1 = _worldToTZ(cz + ez);
+        let cut = 0;
+        for (let tz = tz0; tz <= tz1; tz++) {
+            const pz = MIN_Z + (tz / (TEX_H - 1)) * WORLD_D;
+            for (let tx = tx0; tx <= tx1; tx++) {
+                const px = MIN_X + (tx / (TEX_W - 1)) * WORLD_W;
+                const dx = px - cx, dz = pz - cz;
+                if (Math.abs(dx * fX + dz * fZ) > DEEP) continue;
+                const edge = latHalf - Math.abs(dx * tZ - dz * tX);     // gidis yonune paralel kenar: tirtiksiz serit
+                if (edge <= 0) continue;
+                // Bicak asfalti kazimaz: gidis yonunde cizgili, yer yer asfalti gosteren ince bir kar kalir
+                const q = px * tZ - pz * tX, a = px * tX + pz * tZ;
+                const film = 0.0215 + 0.0060 * Math.sin(q * 8.3 + Math.sin(a * 0.31) * 0.9)
+                    + 0.0045 * Math.sin(q * 19.0 + a * 0.23) + 0.0050 * Math.sin(a * 0.83 + q * 1.7) * Math.sin(a * 0.29 - q * 0.9);
+                const keep = film + Math.max(0, 0.14 - edge) * 1.6;      // kenar keskin basamak olmasin
+                const idx = (tz * TEX_W + tx) * 4;
+                const curD = (data[idx] / 255.0) * MAX_SNOW_H;
+                if (curD <= keep + 0.004) continue;
+                data[idx] = Math.round((keep / MAX_SNOW_H) * 255);
+                data[idx + 1] = 26;
+                data[idx + 3] = data[idx + 3] > 127 ? FILM_ROAD : FILM_SIDE;
+                cut += curD - keep;
+            }
+        }
+        cut *= CELL_AREA;
+        if (cut > 0) _markDirty(tx0, tz0, tx1, tz1);
+
+        plowCarry += cut * PLOW_PACK;
+        const out = plowCarry * (1.0 - Math.exp(-ds / PLOW_LAG));
+        if (out > 1e-4) {
+            plowCarry -= out;
+            // Set, bicagin ucunun hemen disinda ve arka tekerlek izinin otesinde
+            const oX = tZ * side, oZ = -tX * side;
+            const reach = latHalf + BANK_R * 0.95;
+            const back = (fX * oX + fZ * oZ) * halfWidth;         // acili bicagin geride kalan ucu
+            _depositBank(cx + oX * reach - tX * Math.max(0, back), cz + oZ * reach - tZ * Math.max(0, back), oX, oZ, out);
+        }
+        return cut;
+    }
+
+    // Bicak kalkinca / geri gidince onundeki kar oldugu yere dokulur
+    function plowRelease(cx, cz, fX, fZ, lX, lZ, halfWidth) {
+        if (!ready || !data || plowCarry < 0.01) { plowCarry = 0; return; }
+        for (let k = -3; k <= 3; k++) {
+            const u = (k / 3.5) * halfWidth;
+            _depositBank(cx + lX * u + fX * 0.55, cz + lZ * u + fZ * 0.55, fX, fZ, plowCarry / 7);
+        }
+        plowCarry = 0;
+        flushDirty();
     }
 
     function flushDirty(rendererRef) {
@@ -1047,6 +1162,7 @@ const SnowField = (function () {
             nearMesh.position.x = snapX;
             nearMesh.position.z = snapZ;
         }
+        if (midMesh) midMesh.position.set(Math.round(rx / MID_STEP) * MID_STEP, 0, Math.round(rz / MID_STEP) * MID_STEP);
         if (sharedUniforms) {
             sharedUniforms.uNearCenter.value.set(rx, rz, 0);
         }
@@ -1136,6 +1252,8 @@ const SnowField = (function () {
         carveFootprint,
         carveBinStep,
         plowBlade,
+        plowRelease,
+        get plowCarry() { return plowCarry; },
         flushDirty,
         updateForVehicle
     };

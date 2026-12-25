@@ -54,11 +54,17 @@ function addCircleCollider(cx, cz, r, h = 4, tall = false, active = true) {
     return col;
 }
 
-// 4x Expanded City & Large Landfill Compound (80m x 72m) at East exit: X = 112..192, Z = -84..-12
+// 4x Expanded City & Large Landfill Compound (80m x 52m) at NE corner: X = 112..192, Z = -108..-56 (Gate at z = -96)
 const CITY_LIMIT = 112;
-const LANDFILL_GATE_POS = new THREE.Vector3(112, 0, -48);
-const DUMP_BAY_CENTER = new THREE.Vector3(148, 0, -48);
-const DUMP_MOUND_CENTER = new THREE.Vector3(172, 0, -48);
+const ROAD_COORDS_X = Object.freeze([-96, 0, 48, 96]);
+const ROAD_COORDS_Z = Object.freeze([-96, 0, 48, 96]);
+const STREAM_X = -48;
+const RAIL_Z = -48;
+const LANDFILL_BOUNDS = Object.freeze({ minX: 112, maxX: 192, minZ: -108, maxZ: -56 });
+
+const LANDFILL_GATE_POS = new THREE.Vector3(112, 0, -96);
+const DUMP_BAY_CENTER = new THREE.Vector3(148, 0, -82);
+const DUMP_MOUND_CENTER = new THREE.Vector3(172, 0, -82);
 const FUEL_STATION_POS = new THREE.Vector3(-24, 0, 72);
 const DEPOT_POS = new THREE.Vector3(24, 0, -72);
 let landfillMoundMesh = null;
@@ -86,7 +92,8 @@ const winterShaderUniforms = {
     uWetness: { value: 0.0 },    // 0..1 rain/water gloss that rinses away snow & mud
     uMudSplatterTex: { value: null },
     uGarbageInvMat: { value: new THREE.Matrix4() },
-    uSweeperInvMat: { value: new THREE.Matrix4() }
+    uSweeperInvMat: { value: new THREE.Matrix4() },
+    uPlowInvMat: { value: new THREE.Matrix4() }
 };
 
 function attachWinterWeatheringShader(mat, opts) {
@@ -99,8 +106,8 @@ function attachWinterWeatheringShader(mat, opts) {
     const tireAxleY = o.tireAxleY ? 1.0 : 0.0;
     const isRim = o.isRim ? 1.0 : 0.0;
     const isWorker = o.isWorker ? 1.0 : 0.0;
-    const vehKey = o.vehicleKey || null; // 'garbage' | 'sweeper' | null
-    const useVehLocal = (vehKey === 'garbage' || vehKey === 'sweeper') ? 1.0 : 0.0;
+    const vehKey = o.vehicleKey || null; // 'garbage' | 'sweeper' | 'snowplow' | null
+    const useVehLocal = vehKey ? 1.0 : 0.0;
     const cacheTag = (o.tag || 'gen') + `_${useVehLocal}_${isTire}_${tireAxleY}_${isRim}_${isWorker}`;
 
     mat.userData._hasWinterShader = true;
@@ -115,7 +122,8 @@ function attachWinterWeatheringShader(mat, opts) {
         shader.uniforms.uMudCoat = winterShaderUniforms.uMudCoat;
         shader.uniforms.uWetness = winterShaderUniforms.uWetness;
         shader.uniforms.uMudSplatterTex = winterShaderUniforms.uMudSplatterTex;
-        shader.uniforms.uInvBodyMat = (vehKey === 'sweeper') ? winterShaderUniforms.uSweeperInvMat : winterShaderUniforms.uGarbageInvMat;
+        shader.uniforms.uInvBodyMat = vehKey === 'sweeper' ? winterShaderUniforms.uSweeperInvMat
+            : (vehKey === 'snowplow' ? winterShaderUniforms.uPlowInvMat : winterShaderUniforms.uGarbageInvMat);
         shader.uniforms.uUseVehLocal = { value: useVehLocal };
         shader.uniforms.uSplashMaxY = { value: splashMaxY };
         shader.uniforms.uSplashStrength = { value: splashStrength };
@@ -442,7 +450,10 @@ const SURFACES = Object.freeze({
     curb:              Object.freeze({ id: 'curb',              longitudinalGrip: 0.90, lateralGrip: 0.88, rollingResistance: 0.022, bumpRoughness: 0.018, sinkDepth: 0.000, brakeMultiplier: 0.92 }),
     grass_dirt:        Object.freeze({ id: 'grass_dirt',        longitudinalGrip: 0.74, lateralGrip: 0.68, rollingResistance: 0.048, bumpRoughness: 0.024, sinkDepth: 0.018, brakeMultiplier: 0.72 }),
     snow_packed:       Object.freeze({ id: 'snow_packed',       longitudinalGrip: 0.38, lateralGrip: 0.36, rollingResistance: 0.064, bumpRoughness: 0.018, sinkDepth: 0.026, brakeMultiplier: 0.38 }),
-    snow_deep_offroad: Object.freeze({ id: 'snow_deep_offroad', longitudinalGrip: 0.34, lateralGrip: 0.30, rollingResistance: 0.095, bumpRoughness: 0.038, sinkDepth: 0.058, brakeMultiplier: 0.35 })
+    snow_deep_offroad: Object.freeze({ id: 'snow_deep_offroad', longitudinalGrip: 0.34, lateralGrip: 0.30, rollingResistance: 0.095, bumpRoughness: 0.038, sinkDepth: 0.058, brakeMultiplier: 0.35 }),
+    rail_ballast:      Object.freeze({ id: 'rail_ballast',      longitudinalGrip: 0.72, lateralGrip: 0.66, rollingResistance: 0.052, bumpRoughness: 0.026, sinkDepth: 0.014, brakeMultiplier: 0.74 }),
+    stream_water:      Object.freeze({ id: 'stream_water',      longitudinalGrip: 0.35, lateralGrip: 0.32, rollingResistance: 0.120, bumpRoughness: 0.020, sinkDepth: 0.080, brakeMultiplier: 0.35 }),
+    stream_ice:        Object.freeze({ id: 'stream_ice',        longitudinalGrip: 0.22, lateralGrip: 0.18, rollingResistance: 0.020, bumpRoughness: 0.006, sinkDepth: 0.000, brakeMultiplier: 0.24 })
 });
 
 // ============================================================
@@ -457,21 +468,23 @@ function sampleSpeedBumpHeight() { return 0; }
 // ============================================================
 function sampleOuterCurbHeight(wx, wz) {
     let minD = 999;
-    // West (-102.2), North (-102.2), South (+102.2) perimeter concrete barriers (0.45m wide x 0.28m tall)
     if (wz >= -102.6 && wz <= 102.6) {
         const dW = Math.abs(wx + 102.2);
         if (dW < minD) minD = dW;
-        // East (+102.2) split cleanly around Landfill access road (Z in -54.0..-42.0 stays flush!)
-        if (wz <= -54.0 || wz >= -42.0) {
+        // East (+102.2): open at Landfill access (z=-102..-90) and Rail exit (z=-54..-42)
+        if ((wz >= -90.0 && wz <= -54.0) || wz >= -42.0) {
             const dE = Math.abs(wx - 102.2);
             if (dE < minD) minD = dE;
         }
     }
     if (wx >= -102.6 && wx <= 102.6) {
-        const dN = Math.abs(wz + 102.2);
-        if (dN < minD) minD = dN;
-        const dS = Math.abs(wz - 102.2);
-        if (dS < minD) minD = dS;
+        // North/South (±102.2): bridge parapets handle x in -54.2..-41.8
+        if (wx <= -54.2 || wx >= -41.8) {
+            const dN = Math.abs(wz + 102.2);
+            if (dN < minD) minD = dN;
+            const dS = Math.abs(wz - 102.2);
+            if (dS < minD) minD = dS;
+        }
     }
     if (minD >= 0.52) return 0;
     if (minD <= 0.23) return 0.28;
@@ -522,12 +535,13 @@ function sampleSnowBankHeightAt(wx, wz) {
 // smoothly tapers to 0 inside intersections so N-S and E-W snow planes NEVER z-fight!)
 function sampleRoadSnowDriftY(wx, wz) {
     if (wx < -102.5 || wx > 102.5 || wz < -102.5 || wz > 102.5) return 0;
-    const rc = [-96, -48, 0, 48, 96];
     let minDX = 999, minDZ = 999;
-    for (let i = 0; i < 5; i++) {
-        const dx = Math.abs(wx - rc[i]);
-        const dz = Math.abs(wz - rc[i]);
+    for (let i = 0; i < ROAD_COORDS_X.length; i++) {
+        const dx = Math.abs(wx - ROAD_COORDS_X[i]);
         if (dx < minDX) minDX = dx;
+    }
+    for (let i = 0; i < ROAD_COORDS_Z.length; i++) {
+        const dz = Math.abs(wz - ROAD_COORDS_Z[i]);
         if (dz < minDZ) minDZ = dz;
     }
     // Fade smoothly to 0 inside crossroad intersections
@@ -573,23 +587,22 @@ function sampleTerrainRelief(wx, wz, isSnow) {
         return 0;
     }
 
-    // 2. East Landfill Compound (X=112..192, Z=-84..-12): real heavy-machinery ruts & dirt/snow bumps!
-    if (wx >= 111.5 && wx <= 192.5 && wz >= -84.5 && wz <= -11.5) {
-        const edgeDist = Math.min(wx - 112.0, 192.0 - wx, wz - (-84.0), (-12.0) - wz);
+    // 2. East Landfill Compound (X=112..192, Z=-108..-56): real heavy-machinery ruts!
+    if (wx >= 111.5 && wx <= 192.5 && wz >= -108.5 && wz <= -55.5) {
+        const edgeDist = Math.min(wx - 112.0, 192.0 - wx, wz - (-108.0), (-56.0) - wz);
         if (edgeDist <= 0.2) return 0;
-        const edgeFade = Math.min(1.0, edgeDist / 4.8);
-        // Keep weighbridge & security booth flat (X < 133, Z in -55..-35)
-        const dScale = Math.max(Math.max(0, 132.5 - wx) / 4.0, 0);
+        const edgeFade = Math.min(1.0, edgeDist / 4.2);
+        // Keep weighbridge & security booth flat (X < 133, Z in -103..-83)
         let flatMask = 1.0;
-        if (wx < 133 && wz > -55 && wz < -35) {
-            const outS = Math.min((133 - wx) / 4.0, Math.min(wz - (-55), (-35) - wz) / 3.0);
+        if (wx < 133 && wz > -103 && wz < -83) {
+            const outS = Math.min((133 - wx) / 4.0, Math.min(wz - (-103), (-83) - wz) / 3.0);
             flatMask *= Math.max(0, 1.0 - Math.min(1.0, outS));
         }
-        // Keep bulldozer (154, -26) pad flat
-        const dDoz = Math.hypot(wx - 154, wz + 26);
+        // Keep bulldozer (154, -64) pad flat
+        const dDoz = Math.hypot(wx - 154, wz + 64);
         if (dDoz < 6.0) flatMask *= Math.max(0, (dDoz - 3.2) / 2.8);
-        // Gentler bumps inside yellow dump bay (148, -48) so dumping animation stays level
-        const dBay = Math.hypot(wx - 148, wz + 48);
+        // Gentler bumps inside yellow dump bay (148, -82)
+        const dBay = Math.hypot(wx - 148, wz + 82);
         const bayScale = dBay < 10.0 ? 0.35 + 0.65 * Math.max(0, (dBay - 4.0) / 6.0) : 1.0;
 
         const ruts = Math.sin(wx * 0.34 + Math.cos(wz * 0.22) * 1.3) * 0.11
@@ -599,15 +612,17 @@ function sampleTerrainRelief(wx, wz, isSnow) {
         return (ruts + drift) * edgeFade * flatMask * bayScale;
     }
 
-    // 3. Keep East Landfill access boulevard (X=96..114, Z=-55..-41) flush
-    if (wx >= 96 && wx <= 114 && Math.abs(wz + 48) < 7.2) return 0;
+    // 3. Keep East Landfill access boulevard (X=96..114, Z=-103..-89) & outer Stream banks flat
+    if (wx >= 96 && wx <= 114 && Math.abs(wz + 96) < 7.2) return 0;
+    if (Math.abs(wx + 48) < 7.8) return 0;
+    if (Math.abs(wz + 48.0) < 7.8) return 0;
 
     // 4. Outer Off-Road Meadows & Snow Hillsides: dramatic Whitepass-style 3D snow swells & wheel moguls!
     const distCity = Math.max(Math.abs(wx) - 103.5, Math.abs(wz) - 103.5);
     const cityFade = Math.max(0, Math.min(1.0, distCity / 5.0));
     // Smooth taper away from landfill perimeter walls too
     const dxLf = Math.max(111.5 - wx, wx - 192.5, 0);
-    const dzLf = Math.max(-84.5 - wz, wz - (-11.5), 0);
+    const dzLf = Math.max(-108.5 - wz, wz - (-55.5), 0);
     const lfFade = Math.max(0, Math.min(1.0, Math.hypot(dxLf, dzLf) / 4.5));
     const mask = cityFade * lfFade;
     if (mask <= 0.001) return 0;
@@ -726,13 +741,16 @@ const state = {
     shiftDone: false,
     shiftStarted: false,
     shiftTimer: 0,
-    activeVehicle: 'garbage', // 'garbage' | 'sweeper'
+    activeVehicle: 'garbage', // 'garbage' | 'sweeper' | 'snowplow'
     usingBlenderGarbage: false,
     sweeperLoaded: false,
     sweeperActive: false,
     sweeperDumping: false,
     sweeperCargo: 0,
     sweptCount: 0,
+    plowDown: false,          // kar bicagi yerde mi
+    plowSide: -1,             // kar yonu: -1 saga (kaldirima), 0 iki yana, 1 sola
+    plowedMeters: 0,
     // User Settings (synced with Settings Modal & localStorage)
     maxSpeedKmh: 44,
     steerSensitivity: 1.0,
@@ -756,7 +774,13 @@ const vehiclesState = {
         roll: 0, pitch: 0, fuel: 100
     },
     sweeper: {
-        pos: new THREE.Vector3(DEPOT_POS.x + 5.5, 0.24, DEPOT_POS.z - 2.0),
+        pos: new THREE.Vector3(DEPOT_POS.x + 5.5, 0.24, DEPOT_POS.z + 2.0),
+        heading: Math.PI,
+        speed: 0, steerAngle: 0, gear: 'D',
+        roll: 0, pitch: 0, fuel: 100
+    },
+    snowplow: {
+        pos: new THREE.Vector3(DEPOT_POS.x - 5.4, 0.24, DEPOT_POS.z + 1.5),
         heading: Math.PI,
         speed: 0, steerAngle: 0, gear: 'D',
         roll: 0, pitch: 0, fuel: 100

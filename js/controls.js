@@ -16,15 +16,49 @@ function showCameraToast(label) {
     }, 1900);
 }
 
-function cycleCamera() {
+const OTHER_CAMERA_MODES = [0, 1, 2, 4, 5]; // Dış, Geniş, Yüksek, Yan, Arka Çapraz
+let _lastOtherCamMode = 0;
+
+function syncCameraShortcutUI() {
+    const m = state.cameraMode;
+    const bFree = document.getElementById('btn-cam-free');
+    const bCockpit = document.getElementById('btn-cam-cockpit');
+    const bOther = document.getElementById('btn-cam-other');
+    const otherLbl = document.getElementById('cam-other-label');
+    if (bFree) bFree.classList.toggle('is-active', m === 6);
+    if (bCockpit) bCockpit.classList.toggle('is-active', m === 3);
+    const isOther = (m !== 3 && m !== 6);
+    if (bOther) bOther.classList.toggle('is-active', isOther);
+    if (otherLbl) {
+        otherLbl.textContent = isOther && CAMERA_MODES[m] ? CAMERA_MODES[m] : 'Diğer';
+    }
+}
+
+function setCameraMode(modeIdx) {
     if (state.isAnimating) return;
-    state.cameraMode = (state.cameraMode + 1) % CAMERA_MODES.length;
-    const lbl = document.getElementById('cam-label');
-    if (lbl) lbl.textContent = CAMERA_MODES[state.cameraMode];
-    const toastTxt = (typeof CAMERA_TOAST_LABELS !== 'undefined' && CAMERA_TOAST_LABELS[state.cameraMode])
-        ? CAMERA_TOAST_LABELS[state.cameraMode]
-        : CAMERA_MODES[state.cameraMode];
+    const idx = ((modeIdx % CAMERA_MODES.length) + CAMERA_MODES.length) % CAMERA_MODES.length;
+    state.cameraMode = idx;
+    if (idx !== 3 && idx !== 6) _lastOtherCamMode = idx;
+    syncCameraShortcutUI();
+    const toastTxt = (typeof CAMERA_TOAST_LABELS !== 'undefined' && CAMERA_TOAST_LABELS[idx])
+        ? CAMERA_TOAST_LABELS[idx]
+        : CAMERA_MODES[idx];
     showCameraToast(toastTxt);
+}
+
+function cycleOtherCamera() {
+    if (state.isAnimating) return;
+    if (state.cameraMode === 3 || state.cameraMode === 6) {
+        setCameraMode(_lastOtherCamMode);
+        return;
+    }
+    const pos = OTHER_CAMERA_MODES.indexOf(state.cameraMode);
+    const nextMode = OTHER_CAMERA_MODES[(pos + 1) % OTHER_CAMERA_MODES.length];
+    setCameraMode(nextMode);
+}
+
+function cycleCamera() {
+    cycleOtherCamera();
 }
 
 function bindFreeCameraControls() {
@@ -196,6 +230,19 @@ function updateDockUI() {
 
     const wBtn = document.getElementById('dock-wipers');
     if (wBtn) wBtn.className = state.wipersOn ? 'dock-btn active-sky' : 'dock-btn';
+
+    // Bicak yonu dugmesi ve F ipucu yalnizca karla mucadele aracinda gorunur
+    const isPlow = state.activeVehicle === 'snowplow';
+    const pBtn = document.getElementById('dock-plow-side');
+    if (pBtn) {
+        pBtn.classList.toggle('hidden', !isPlow);
+        const arrow = document.getElementById('plow-side-arrow');
+        if (arrow) arrow.setAttribute('transform', state.plowSide === 1 ? 'matrix(-1 0 0 1 24 0)' : (state.plowSide === 0 ? 'rotate(-90 12 12)' : ''));
+        const l = document.getElementById('plow-side-label');
+        if (l) l.textContent = plowSideLabel();
+    }
+    const pHint = document.getElementById('hint-plow-side');
+    if (pHint) pHint.classList.toggle('plow-hint-on', isPlow);
 }
 
 function setGear(g) {
@@ -578,7 +625,8 @@ function toggleSettingsModal(forceOpen) {
 
 function resetShift() {
     if (state.isAnimating) return;
-    vehicle.pos.set(3.1, 0, 28);
+    if (state.activeVehicle === 'snowplow') vehicle.pos.set(DEPOT_POS.x - 5.4, 0.24, DEPOT_POS.z + 1.5);   // kendi park yeri
+    else vehicle.pos.set(3.1, 0, 28);
     vehicle.heading = Math.PI;
     vehicle.speed = 0;
     vehicle.steerAngle = 0;
@@ -632,6 +680,9 @@ function resetShift() {
     state.cargoCount = 0;
     state.sweeperCargo = 0;
     state.sweptCount = 0;
+    state.plowedMeters = 0;
+    state.plowDown = false;
+    state.plowSide = -1;
     state.fuel = 100;
     state.isRefueling = false;
     state.turnSignal = 0;
@@ -709,9 +760,13 @@ function bindControls() {
     bindClick('dock-beacon', toggleBeacon);
     bindClick('dock-wipers', toggleWipers);
     bindClick('dock-action', triggerContextAction);
+    bindClick('dock-plow-side', cyclePlowSide);
 
     bindClick('btn-action', triggerContextAction);
-    bindClick('btn-camera', cycleCamera);
+    bindClick('btn-cam-free', () => setCameraMode(6));
+    bindClick('btn-cam-cockpit', () => setCameraMode(3));
+    bindClick('btn-cam-other', cycleOtherCamera);
+    syncCameraShortcutUI();
     bindClick('btn-vehicle', () => { if (typeof switchVehicle === 'function') switchVehicle(); });
     bindClick('btn-time', cycleTimeOfDay);
     bindClick('btn-weather', () => { if (typeof cycleWeather === 'function') cycleWeather(); });
@@ -792,9 +847,13 @@ function bindControls() {
         if (c === 'Space') { e.preventDefault(); triggerContextAction(); }
         if (c === 'KeyQ') toggleTurnSignal(-1);
         if (c === 'KeyE') toggleTurnSignal(1);
+        if (c === 'KeyF' && !e.repeat) cyclePlowSide();
         if (c === 'KeyI' || k === 'i' || k === 'ı') toggleWipers();
         if (c === 'KeyL') toggleHeadlights();
         if (c === 'KeyC') cycleCamera();
+        if (c === 'Digit1') setCameraMode(3);      // 1 = İç (Kokpit)
+        if (c === 'Digit2') setCameraMode(6);      // 2 = Serbest
+        if (c === 'Digit3') cycleOtherCamera();    // 3 = Diğerleri
         if (c === 'KeyV' && typeof switchVehicle === 'function') switchVehicle();
         if (c === 'KeyT') cycleTimeOfDay();
         if (c === 'KeyM' && typeof cycleWeather === 'function') cycleWeather();

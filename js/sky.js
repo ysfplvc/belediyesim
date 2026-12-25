@@ -515,6 +515,9 @@ function setWeather(modeIdx) {
 
     // Apply/restore ALL registered outdoor winter materials using their saved original userData states!
     applySnowMaterials(state.weather === 2);
+    if (typeof StreamWorld !== 'undefined' && typeof StreamWorld.syncWeather === 'function') {
+        StreamWorld.syncWeather(state.weather === 2);
+    }
 
     // Re-apply time-of-day mood blended with weather atmosphere
     setTimeOfDay(state.timeOfDay);

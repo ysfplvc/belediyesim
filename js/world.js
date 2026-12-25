@@ -23,16 +23,26 @@ function buildCity() {
         }
         return m;
     };
-    // 1. Sculpted 3D Outer Terrain & Meadows (120x120 subdivided, synced 1:1 with sampleTerrainRelief!)
-    const groundGeo = new THREE.PlaneGeometry(520, 520, 120, 120);
-    groundGeo.rotateX(-Math.PI / 2);
-    const gPos = groundGeo.attributes.position;
-    for (let i = 0; i < gPos.count; i++) {
-        const gx = gPos.getX(i);
-        const gz = gPos.getZ(i);
-        gPos.setY(i, typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(gx, gz, false) : 0);
-    }
-    groundGeo.computeVertexNormals();
+    // 1. Sculpted 3D Outer Terrain split cleanly around the x=-48 recessed stream channel (1 DC!)
+    const makeTerrainHalf = (x0, x1, segsX) => {
+        const w = x1 - x0;
+        const cx = (x0 + x1) * 0.5;
+        const g = new THREE.PlaneGeometry(w, 520, segsX, 120);
+        g.rotateX(-Math.PI / 2);
+        const pos = g.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+            const gx = pos.getX(i) + cx;
+            const gz = pos.getZ(i);
+            pos.setX(i, gx);
+            pos.setY(i, typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(gx, gz, false) : 0);
+        }
+        g.computeVertexNormals();
+        return g;
+    };
+    const groundGeo = _mergeLocalGeos([
+        makeTerrainHalf(-260, -54.0, 48),
+        makeTerrainHalf(-42.0, 280, 76)
+    ]);
     const ground = new THREE.Mesh(
         groundGeo,
         new THREE.MeshStandardMaterial({
@@ -49,7 +59,8 @@ function buildCity() {
     });
     scene.add(ground);
 
-    const roadCoords = [-96, -48, 0, 48, 96];
+    const roadCoordsX = [-96, 0, 48, 96]; // x = -48 artik DEREDIR!
+    const roadCoordsZ = [-96, 0, 48, 96]; // z = -48 artik TREN YOLU KORIDORUDUR!
     // Properly tile 204m road length (14.5m per tile -> flush with outer ring road, NO stubby dead-ends!)
     Tex.road.repeat.set(1, 14);
     Tex.roadBump.repeat.set(1, 14);
@@ -114,12 +125,14 @@ function buildCity() {
 
     // Main double-lane roads merged into 1 single draw call (10 -> 1 DC, identical UVs & heights!)
     const roadParts = [];
-    roadCoords.forEach(c => {
+    roadCoordsX.forEach(cx => {
         const gNS = nsRoadGeo.clone();
-        gNS.translate(c, 0.032, 0);
+        gNS.translate(cx, 0.032, 0);
         roadParts.push(gNS);
+    });
+    roadCoordsZ.forEach(cz => {
         const gEW = ewRoadGeo.clone();
-        gEW.translate(0, 0.036, c);
+        gEW.translate(0, 0.036, cz);
         roadParts.push(gEW);
     });
     nsRoadGeo.dispose();
@@ -140,8 +153,8 @@ function buildCity() {
     const zebraTransforms = [];
     const interTransforms = [];
     const _zDummy = new THREE.Object3D();
-    roadCoords.forEach(x => {
-        roadCoords.forEach(z => {
+    roadCoordsX.forEach(x => {
+        roadCoordsZ.forEach(z => {
             interTransforms.push({ x, z });
 
             for (let s = -4.2; s <= 4.2; s += 2.1) {
@@ -179,25 +192,30 @@ function buildCity() {
         scene.add(interIM);
     }
 
-    // Outer perimeter concrete curb walls merged into 1 draw call (5 -> 1 DC)
+    // Outer perimeter concrete curb walls merged into 1 draw call (split around stream, landfill gate & rail exit)
     const outerCurbParts = [
         (() => { const g = new THREE.BoxGeometry(0.45, 0.28, 204.6); g.translate(-102.2, 0.14, 0); return g; })(),
-        (() => { const g = new THREE.BoxGeometry(204.6, 0.28, 0.45); g.translate(0, 0.14, -102.2); return g; })(),
-        (() => { const g = new THREE.BoxGeometry(204.6, 0.28, 0.45); g.translate(0, 0.14,  102.2); return g; })(),
-        (() => { const g = new THREE.BoxGeometry(0.45, 0.28,  48.0); g.translate(102.2, 0.14, -78.2); return g; })(),
-        (() => { const g = new THREE.BoxGeometry(0.45, 0.28, 144.0); g.translate(102.2, 0.14,  30.2); return g; })()
+        // North (-102.2) split around x=-48 bridge
+        (() => { const g = new THREE.BoxGeometry(48.0, 0.28, 0.45); g.translate(-78.2, 0.14, -102.2); return g; })(),
+        (() => { const g = new THREE.BoxGeometry(144.2, 0.28, 0.45); g.translate(30.1, 0.14, -102.2); return g; })(),
+        // South (+102.2) split around x=-48 bridge
+        (() => { const g = new THREE.BoxGeometry(48.0, 0.28, 0.45); g.translate(-78.2, 0.14, 102.2); return g; })(),
+        (() => { const g = new THREE.BoxGeometry(144.2, 0.28, 0.45); g.translate(30.1, 0.14, 102.2); return g; })(),
+        // East (+102.2) split around z=-96 Landfill gate & z=-48 Rail corridor
+        (() => { const g = new THREE.BoxGeometry(0.45, 0.28, 36.0); g.translate(102.2, 0.14, -72.0); return g; })(),
+        (() => { const g = new THREE.BoxGeometry(0.45, 0.28, 144.4); g.translate(102.2, 0.14, 30.2); return g; })()
     ];
     const outerCurbMesh = new THREE.Mesh(_mergeLocalGeos(outerCurbParts), curbStoneMat);
     outerCurbMesh.castShadow = true;
     outerCurbMesh.receiveShadow = true;
     scene.add(outerCurbMesh);
 
-    // East Access Boulevard leading straight into Landfill Gate at (112, 0, -48)
+    // East Access Boulevard leading straight into Landfill Gate at (112, 0, -96)
     const lfRoadGeo = new THREE.PlaneGeometry(roadW, 20);
     lfRoadGeo.rotateX(-Math.PI / 2);
     lfRoadGeo.rotateY(Math.PI / 2);
     const landfillRoad = new THREE.Mesh(lfRoadGeo, lfRoadMat);
-    landfillRoad.position.set(105, 0.038, -48);
+    landfillRoad.position.set(105, 0.038, -96);
     landfillRoad.receiveShadow = true;
     scene.add(landfillRoad);
 
@@ -335,13 +353,11 @@ function buildCity() {
                 { x: bx + 18.02, z: bz, ry: Math.PI / 2 }
             );
 
-            // Municipal storm drain grates along road gutters beside each block
-            drainPositions.push(
-                { x: bx - 18.6, z: bz - 9.0, rotY: 0 },
-                { x: bx + 18.6, z: bz + 9.0, rotY: 0 },
-                { x: bx + 8.0, z: bz - 18.6, rotY: Math.PI / 2 },
-                { x: bx - 8.0, z: bz + 18.6, rotY: Math.PI / 2 }
-            );
+            // Municipal storm drain grates along asphalt road gutters (skip x=-48 stream & z=-48 rail)
+            if (Math.abs((bx - 18.6) + 48) > 6.5) drainPositions.push({ x: bx - 18.6, z: bz - 9.0, rotY: 0 });
+            if (Math.abs((bx + 18.6) + 48) > 6.5) drainPositions.push({ x: bx + 18.6, z: bz + 9.0, rotY: 0 });
+            if (Math.abs((bz - 18.6) + 48) > 6.5) drainPositions.push({ x: bx + 8.0, z: bz - 18.6, rotY: Math.PI / 2 });
+            if (Math.abs((bz + 18.6) + 48) > 6.5) drainPositions.push({ x: bx - 8.0, z: bz + 18.6, rotY: Math.PI / 2 });
 
             // Subtle weed/grass tufts tucked beside corners for street life
             grassTuftPositions.push(
@@ -550,6 +566,7 @@ function buildCity() {
     // 3. High-Detail Instanced Alpha-Cutout Vegetation, Ground Clutter & Street Props (60 FPS!)
     // Dense perimeter forest belt, bushes, grass tufts & mossy boulders around city & landfill edges
     for (let x = -126; x <= 204; x += 11) {
+        if (Math.abs(x + 48) < 9.5) continue;
         if (Math.random() > 0.15) pinePositions.push({ x: x + (Math.random() - 0.5) * 4, z: -118 - Math.random() * 18, s: 1.15 + Math.random() * 0.55 });
         if (Math.random() > 0.15) treePositions.push({ x: x + (Math.random() - 0.5) * 4, z: 118 + Math.random() * 18, s: 1.10 + Math.random() * 0.5 });
         if (Math.random() > 0.35) treePositions.push({ x: x + (Math.random() - 0.5) * 5, z: -138 - Math.random() * 20, s: 1.3 + Math.random() * 0.6 });
@@ -565,9 +582,10 @@ function buildCity() {
         }
     }
     for (let z = -114; z <= 114; z += 11) {
+        if (Math.abs(z + 48.0) < 9.5) continue;
         if (Math.random() > 0.15) pinePositions.push({ x: -118 - Math.random() * 18, z: z + (Math.random() - 0.5) * 4, s: 1.15 + Math.random() * 0.55 });
         if (Math.random() > 0.25) treePositions.push({ x: -138 - Math.random() * 22, z: z + (Math.random() - 0.5) * 5, s: 1.3 + Math.random() * 0.6 });
-        if (z < -88 || z > -8) {
+        if (z > -50) {
             if (Math.random() > 0.15) treePositions.push({ x: 118 + Math.random() * 16, z: z + (Math.random() - 0.5) * 4, s: 1.1 + Math.random() * 0.5 });
             grassTuftPositions.push({ x: 110 + Math.random() * 10, y: 0, z: z + (Math.random() - 0.5) * 6, s: 1.0 + Math.random() * 0.4 });
         }
@@ -583,8 +601,8 @@ function buildCity() {
     }
     // Landfill fence margin grass tufts & boulders
     for (let x = 116; x <= 188; x += 12) {
-        grassTuftPositions.push({ x, y: 0, z: -87.5, s: 1.1 }, { x, y: 0, z: -8.5, s: 1.1 });
-        if (Math.random() > 0.4) rockPositions.push({ x: x + 2, y: 0, z: -88, s: 0.75 + Math.random() * 0.6 });
+        grassTuftPositions.push({ x, y: 0, z: -110.5, s: 1.1 }, { x, y: 0, z: -53.5, s: 1.1 });
+        if (Math.random() > 0.4) rockPositions.push({ x: x + 2, y: 0, z: -110.5, s: 0.75 + Math.random() * 0.6 });
     }
 
     const dummy = new THREE.Object3D();
@@ -1144,10 +1162,12 @@ function buildCity() {
     });
     scene.add(poleIM, armIM, bulbIM);
 
-    // 4. LARGE AUTOMATED GATED LANDFILL (80m x 72m: X = 112..192, Z = -84..-12)
+    // 4. LARGE AUTOMATED GATED LANDFILL (80m x 52m: X = 112..192, Z = -108..-56, Gate at z = -96)
     buildLargeLandfill(fencePostPositions, bulbMat);
+    if (typeof StreamWorld !== 'undefined' && typeof StreamWorld.build === 'function') StreamWorld.build();
+    if (typeof TrainWorld !== 'undefined' && typeof TrainWorld.build === 'function') TrainWorld.build();
     // 5. Winter Snow Blanket Layer & Curb Snow Banks (visible in Karlı mode, ready for Snow Plow!)
-    buildSnowWorld(roadCoords, blockCenters, shopSnowLips);
+    buildSnowWorld(roadCoordsX, blockCenters, shopSnowLips);
 
     // Instanced Fence Posts around Landfill
     if (fencePostPositions.length > 0) {
@@ -1163,7 +1183,7 @@ function buildCity() {
     buildFullDumpsters();
 
     // 5B. Sweepable Road Litter & Dry Fallen Leaves along City Curbs (for Road Sweeper!)
-    buildRoadLitter(roadCoords);
+    buildRoadLitter(roadCoordsX, roadCoordsZ);
 
     // 3-light dynamic nearest pool replaces 16 permanent PointLights (massive PBR heat reduction!)
     for (let li = 0; li < 3; li++) {
@@ -1174,10 +1194,10 @@ function buildCity() {
     }
 
     // 6. Initialize Living City (16 AI Traffic Vehicles + 24 Pedestrians)
-    if (typeof buildLivingCity === 'function') buildLivingCity(roadCoords, blockCenters);
+    if (typeof buildLivingCity === 'function') buildLivingCity(roadCoordsX, blockCenters);
 }
 
-function buildRoadLitter(roadCoords) {
+function buildRoadLitter(roadCoordsX, roadCoordsZ) {
     roadLitterItems = [];
     const leafGeo = new THREE.PlaneGeometry(0.24, 0.16);
     leafGeo.rotateX(-Math.PI / 2);
@@ -1196,12 +1216,13 @@ function buildRoadLitter(roadCoords) {
 
     const leaves = [];
     const trashes = [];
-    const nearInter = (v) => roadCoords.some(r => Math.abs(v - r) < 8.5);
+    const nearInterX = v => roadCoordsZ.some(r => Math.abs(v - r) < 8.5) || Math.abs(v + 48) < 8.5;
+    const nearInterZ = v => roadCoordsX.some(r => Math.abs(v - r) < 8.5) || Math.abs(v + 48) < 8.5;
 
-    roadCoords.forEach(rc => {
-        // Place realistic curb-gutter clusters along BOTH sides of every N-S & E-W road
+    roadCoordsX.forEach(rc => {
+        // Place realistic curb-gutter clusters along BOTH sides of every N-S avenue
         for (let p = -94; p <= 94; p += 7.5) {
-            if (nearInter(p)) continue;
+            if (nearInterX(p)) continue;
             [-1, 1].forEach(side => {
                 // Sparse natural density near park/trees & avenues
                 if (Math.random() > 0.76) return;
@@ -1229,7 +1250,12 @@ function buildRoadLitter(roadCoords) {
                     }
                 }
             });
-            // Also E-W curb gutter clusters
+        }
+    });
+    roadCoordsZ.forEach(rc => {
+        // Place curb-gutter clusters along every E-W avenue (skipping x=-48 stream & intersections)
+        for (let p = -94; p <= 94; p += 7.5) {
+            if (nearInterZ(p)) continue;
             if (Math.random() < 0.42) {
                 const side = Math.random() > 0.5 ? 1 : -1;
                 const ex = p + (Math.random() - 0.5) * 3.5;
@@ -1412,6 +1438,39 @@ function buildSurroundingMountains() {
             const valley = Math.sin(x * 0.012 - z * 0.014) * 0.5 + 0.5;
             h = smoothRamp * (12 + valley * 16 + r1 * 48 + r2 * 24 + r3 * 9);
         }
+        // 1. Nehir vadisi (x = -48): kuzey ve guney ufkuna dogal V-vadi acikligi (duvara toslama biter!)
+        const dStream = Math.abs(x + 48.0);
+        const absZ = Math.abs(z);
+        const passHalfW = 11.5 + Math.max(0, absZ - 102.0) * 0.22;
+        const slopeW = 16.0 + Math.max(0, absZ - 102.0) * 0.20;
+        if (dStream < passHalfW + slopeW) {
+            const vT = Math.max(0, Math.min(1, (dStream - passHalfW) / slopeW));
+            const vSmooth = vT * vT * (3 - 2 * vT);
+            h = -3.8 * (1.0 - vSmooth) + h * vSmooth;
+        }
+
+        // 2. Tren yolu tunel koridoru (z = -48): acik hat duz, tunel arkasi gercek dagla tamamen ortulu!
+        const dRail = Math.abs(z + 48.0);
+        if (x > -205.0 && x < 275.0) {
+            if (x > -140.0 && x < 214.0) {
+                if (dRail < 13.5) {
+                    const rT = Math.max(0, Math.min(1, (dRail - 6.6) / 6.9));
+                    const rSmooth = rT * rT * (3 - 2 * rT);
+                    h = -0.35 * (1.0 - rSmooth) + h * rSmooth;
+                }
+            } else if (dRail < 22.0) {
+                // Portal arkasinda gercek dag sirti en az 11m yukselir -> tunel tupu asla disari tasmaz
+                const behind = x <= -140.0 ? (-140.0 - x) : (x - 214.0);
+                const rampB = Math.min(1.0, behind / 5.5);
+                const sideT = Math.max(0, Math.min(1, (dRail - 9.0) / 13.0));
+                const sideSmooth = 1.0 - sideT * sideT * (3 - 2 * sideT);
+                const minCover = 10.8 + rampB * 9.5;
+                const wantH = -0.35 * (1.0 - rampB) + minCover * rampB;
+                if (h < wantH * sideSmooth) {
+                    h = h * (1.0 - sideSmooth) + wantH * sideSmooth;
+                }
+            }
+        }
         pos.setY(i, h);
     }
 
@@ -1482,12 +1541,100 @@ function buildSurroundingMountains() {
         snowRoughnessMap: Tex.snowRough, snowVertexColors: true,
         snowColor: 0xf4f8fc, snowBlend: 0.35, snowRoughness: 1.0
     });
+    mtnMat.customProgramCacheKey = () => 'mountain_tunnel_cutout_v1';
+    mtnMat.onBeforeCompile = shader => {
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vMtnWPos;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMtnWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vMtnWPos;')
+            .replace(
+                '#include <clipping_planes_fragment>',
+                `#include <clipping_planes_fragment>
+                if (vMtnWPos.x < -136.0 || vMtnWPos.x > 210.0) {
+                    float _tdz = abs(vMtnWPos.z + 48.0);
+                    if (_tdz < 2.40 && vMtnWPos.y < 4.90) {
+                        float _ty = max(0.0, vMtnWPos.y - 2.65);
+                        if ((_tdz * _tdz) / (2.40 * 2.40) + (_ty * _ty) / (2.23 * 2.23) < 1.0) discard;
+                    }
+                }`
+            );
+    };
     const mtnMesh = new THREE.Mesh(geo, mtnMat);
     mtnMesh.receiveShadow = true;
     mtnMesh.userData.origColorAttr = origColorAttr;
     mtnMesh.userData.snowColorAttr = snowColorAttr;
     mountainMeshRef = mtnMesh;
     scene.add(mtnMesh);
+
+    // Kuzey ve guney nehir vadi acikliklarinin ufkunda katmanli uzak tepeler (1 birlesik DC)
+    const farHillParts = [];
+    const addFarRidge = (cx, cz, spanX, baseH, amp, seed) => {
+        const g = new THREE.PlaneGeometry(spanX, 75, 28, 8);
+        g.rotateX(-Math.PI / 2);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+            const lx = p.getX(i), lz = p.getZ(i);
+            const u = 1.0 - Math.min(1.0, Math.abs(lx) / (spanX * 0.5));
+            const v = 1.0 - Math.min(1.0, Math.abs(lz) / 37.5);
+            const env = Math.sin(u * Math.PI * 0.5) * Math.sin(v * Math.PI * 0.5);
+            const ridge = baseH + amp * (
+                0.55 * Math.sin(lx * 0.028 + seed) +
+                0.30 * Math.cos(lx * 0.062 - seed * 1.4) +
+                0.15 * Math.sin(lx * 0.11 + lz * 0.05)
+            );
+            p.setXYZ(i, cx + lx, Math.max(-2.0, ridge * env - 1.5), cz + lz);
+        }
+        g.computeVertexNormals();
+        farHillParts.push(g);
+    };
+    // Kuzey (-Z) ve Guney (+Z) nehir cikisinda 2 katmanli uzak siluet tepeleri
+    addFarRidge(-48, -335, 250, 22, 11, 1.2);
+    addFarRidge(-30, -405, 340, 36, 16, 2.7);
+    addFarRidge(-48,  335, 250, 22, 11, 4.1);
+    addFarRidge(-66,  405, 340, 36, 16, 5.5);
+
+    const farHillMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
+        color: 0x7b92a6,
+        roughness: 0.98,
+        metalness: 0.0,
+        fog: true
+    }), {
+        label: 'farHorizonHillsMat (Uzak Ufuk Tepeleri)',
+        snowColor: 0xbcccd9, snowBlend: 0.65, snowRoughness: 0.98
+    });
+    const farHillsMesh = new THREE.Mesh(_mergeLocalGeos(farHillParts), farHillMat);
+    farHillsMesh.name = 'Horizon_Distant_Hills';
+    farHillsMesh.receiveShadow = false;
+    farHillsMesh.castShadow = false;
+    scene.add(farHillsMesh);
+
+    // Vadi ufuk sis perdesi: nehrin uzak uclarini yumusakca gokyuzune eritir (1 DC)
+    const mistCanvas = document.createElement('canvas');
+    mistCanvas.width = 128; mistCanvas.height = 128;
+    const mctx = mistCanvas.getContext('2d');
+    const mg = mctx.createLinearGradient(0, 0, 0, 128);
+    mg.addColorStop(0.0, 'rgba(205,218,230,0.0)');
+    mg.addColorStop(0.45, 'rgba(205,218,230,0.34)');
+    mg.addColorStop(0.78, 'rgba(205,218,230,0.52)');
+    mg.addColorStop(1.0, 'rgba(205,218,230,0.0)');
+    mctx.fillStyle = mg; mctx.fillRect(0, 0, 128, 128);
+    const mistTex = new THREE.CanvasTexture(mistCanvas);
+    mistTex.encoding = THREE.sRGBEncoding;
+
+    const mistParts = [];
+    [-255, 255].forEach(mz => {
+        const g = new THREE.PlaneGeometry(135, 38);
+        if (mz > 0) g.rotateY(Math.PI);
+        g.translate(-48, 14, mz);
+        mistParts.push(g);
+    });
+    const valleyMistMesh = new THREE.Mesh(_mergeLocalGeos(mistParts), new THREE.MeshBasicMaterial({
+        map: mistTex, transparent: true, opacity: 0.72, depthWrite: false, fog: true, side: THREE.DoubleSide
+    }));
+    valleyMistMesh.name = 'Stream_Valley_Horizon_Mist';
+    valleyMistMesh.renderOrder = 3;
+    scene.add(valleyMistMesh);
 }
 
 function buildFuelStation(bx, bz) {
@@ -1596,9 +1743,15 @@ function buildFuelStation(bx, bz) {
 }
 
 function buildFuelAttendant(bx, bz) {
-    const homePos = new THREE.Vector3(bx - 5.1, 0.26, bz - 2.0);
-    const pumpAnchor = new THREE.Vector3(bx - 6.18, 1.72, bz - 2.0);
-    const holsterPos = new THREE.Vector3(bx - 6.18, 1.28, bz - 1.65);
+    const pumps = [
+        { x: bx - 6.6, z: bz - 3.8 },
+        { x: bx - 6.6, z: bz - 0.2 },
+        { x: bx + 6.6, z: bz - 3.8 },
+        { x: bx + 6.6, z: bz - 0.2 }
+    ];
+    const homePos = new THREE.Vector3(bx - 5.20, 0.26, bz - 0.2);
+    const pumpAnchor = new THREE.Vector3(bx - 6.17, 1.62, bz - 0.2);
+    const holsterPos = new THREE.Vector3(bx - 6.16, 1.24, bz - 0.2);
     const grp = new THREE.Group();
     grp.position.copy(homePos);
 
@@ -1612,10 +1765,14 @@ function buildFuelAttendant(bx, bz) {
     const hoseMat = new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.68, metalness: 0.12 });
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.85, roughness: 0.28 });
 
-    // Pump holster bracket so parked nozzle & hose hang visibly on the pump when idle!
-    const holster = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.22, 0.12), metalMat);
-    holster.position.copy(holsterPos);
-    scene.add(holster);
+    // Pump holster brackets on both sides of all 4 real fuel pumps
+    pumps.forEach(pm => {
+        [-0.43, 0.43].forEach(sx => {
+            const hMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.12), metalMat);
+            hMesh.position.set(pm.x + sx, 1.24, pm.z);
+            scene.add(hMesh);
+        });
+    });
 
     const pelvis = new THREE.Group();
     pelvis.position.set(0, 0.92, 0);
@@ -1703,6 +1860,9 @@ function buildFuelAttendant(bx, bz) {
         group: grp, pelvis, torso, head, armL, armR, legL, legR,
         nozzleGrp, parkedNozzle, hoseGroup, hoseSegments,
         homePos, pumpAnchor, holsterPos,
+        activePumpAnchor: pumpAnchor.clone(),
+        activeHolsterPos: holsterPos.clone(),
+        pumps, stationX: bx, stationZ: bz, lockedPump: false,
         phase: 'idle', timer: 0, walkPhase: 0,
         targetPos: homePos.clone(), tankPos: holsterPos.clone()
     };
@@ -1779,9 +1939,9 @@ function buildSnowWorld(roadCoords, blockCenters, shopSnowLips) {
     const roofCaps = [
         { x: -24, y: 6.46, z:  70.0, w: 19.1, h: 0.18, d: 13.1 },
         { x: -24, y: 4.53, z:  83.5, w: 16.6, h: 0.16, d:  6.8 },
-        { x:  24, y: 5.76, z: -74.0, w: 24.1, h: 0.18, d: 11.3 },
-        { x:  24, y: 4.14, z: -85.0, w: 15.6, h: 0.16, d:  5.8 },
-        { x: 122, y: 3.28, z: -40.5, w:  4.5, h: 0.16, d:  3.7 }
+        { x:  24, y: 5.76, z: -70.0, w: 24.1, h: 0.18, d: 11.3 },
+        { x:  24, y: 4.14, z: -59.0, w: 15.6, h: 0.16, d:  5.8 },
+        { x: 122, y: 3.28, z: -88.5, w:  4.5, h: 0.16, d:  3.7 }
     ];
     blockCenters.forEach((bx, bi) => {
         blockCenters.forEach((bz, bj) => {
@@ -1836,65 +1996,65 @@ function buildMunicipalDepot(bx, bz) {
     lot.receiveShadow = true;
     scene.add(lot);
 
-    // Crisp yellow painted parking bay lines (left: garbage truck, right: road sweeper, center: swap bay)
+    // Crisp yellow/blue painted parking bay lines (rotated 180 deg: open side faces North z = -96!)
     const lineMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65, depthWrite: false });
     const bayGlow = new THREE.Mesh(new THREE.PlaneGeometry(20, 12), new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.14, depthWrite: false }));
     bayGlow.rotation.x = -Math.PI / 2;
-    bayGlow.position.set(bx, 0.282, bz + 4.0);
+    bayGlow.position.set(bx, 0.282, bz - 4.0);
     scene.add(bayGlow);
 
     [-10.5, -0.2, 10.5].forEach(ox => {
         const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 11.5), lineMat);
         stripe.rotation.x = -Math.PI / 2;
-        stripe.position.set(bx + ox, 0.286, bz - 2.0);
+        stripe.position.set(bx + ox, 0.286, bz + 2.0);
         scene.add(stripe);
     });
 
-    // Open blue steel municipal carport canopy spanning the parked trucks!
+    // Open blue steel municipal carport canopy spanning the parked trucks (south side: z = -70.0)!
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.42, metalness: 0.35 });
     const postMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.65, roughness: 0.38 });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 });
     const shedRoof = new THREE.Mesh(new THREE.BoxGeometry(24, 0.55, 11.2), roofMat);
-    shedRoof.position.set(bx, 5.4, bz - 2.0);
+    shedRoof.position.set(bx, 5.4, bz + 2.0);
     shedRoof.castShadow = true; shedRoof.receiveShadow = true;
     scene.add(shedRoof);
     const shedTrim = new THREE.Mesh(new THREE.BoxGeometry(24.2, 0.20, 11.4), trimMat);
-    shedTrim.position.set(bx, 5.15, bz - 2.0);
+    shedTrim.position.set(bx, 5.15, bz + 2.0);
     scene.add(shedTrim);
     const dSignMat = new THREE.MeshStandardMaterial({ map: Tex.depotSign, emissive: 0x1e3a8a, emissiveMap: Tex.depotSign, emissiveIntensity: 0.40, roughness: 0.36 });
     const dSign = new THREE.Mesh(new THREE.BoxGeometry(12.5, 1.35, 0.18), dSignMat);
-    dSign.position.set(bx, 6.25, bz + 3.6); scene.add(dSign);
-    const dSignB = dSign.clone(); dSignB.position.set(bx, 6.25, bz - 7.6); dSignB.rotation.y = Math.PI; scene.add(dSignB);
+    dSign.position.set(bx, 6.25, bz - 3.6); dSign.rotation.y = Math.PI; scene.add(dSign);
+    const dSignB = dSign.clone(); dSignB.position.set(bx, 6.25, bz + 7.6); dSignB.rotation.y = 0; scene.add(dSignB);
 
-    [[-11.2, -7.0], [11.2, -7.0], [-11.2, 3.0], [11.2, 3.0]].forEach(([ox, oz]) => {
+    [[-11.2, 7.0], [11.2, 7.0], [-11.2, -3.0], [11.2, -3.0]].forEach(([ox, oz]) => {
         const p = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), postMat);
         p.position.set(bx + ox, 2.8, bz + oz); p.castShadow = true; scene.add(p);
         addAABBCollider(bx + ox, bz + oz, 0.65, 0.65, 5.2, false, true);
     });
 
-    // Small municipal dispatch office at north edge (bz - 13.0)
+    // Small municipal dispatch office at south edge (bz + 13.0, backs cleanly onto z = -48 rail side)
     const office = new THREE.Mesh(new THREE.BoxGeometry(15, 3.4, 5.2), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 }));
-    office.position.set(bx, 1.95, bz - 13.0); office.castShadow = true; scene.add(office);
+    office.position.set(bx, 1.95, bz + 13.0); office.castShadow = true; scene.add(office);
     const oRoof = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.42, 5.8), roofMat);
-    oRoof.position.set(bx, 3.85, bz - 13.0); scene.add(oRoof);
-    addAABBCollider(bx, bz - 13.0, 15.4, 5.6, 4.0, true, true);
+    oRoof.position.set(bx, 3.85, bz + 13.0); scene.add(oRoof);
+    addAABBCollider(bx, bz + 13.0, 15.4, 5.6, 4.0, true, true);
 
     // Subtle cool-white depot floodlight
     lampLightDefs.push({
-        x: bx, y: 4.8, z: bz + 1.5,
+        x: bx, y: 4.8, z: bz - 1.5,
         color: 0xd8ecff, dayInt: 0.75, duskInt: 0.90, nightInt: 1.20,
         distance: 28, decay: 1.7
     });
 }
 
 function buildLargeLandfill(fencePostPositions, bulbMat) {
-    // 80m x 72m sculpted 3D rutted landfill pad: X = 112..192, Z = -84..-12 (synced 1:1 with sampleTerrainRelief!)
-    const padGeo = new THREE.PlaneGeometry(80, 72, 48, 44);
+    // 80m x 52m sculpted 3D rutted landfill pad: X = 112..192, Z = -108..-56 (Gate at z = -96!)
+    const padGeo = new THREE.PlaneGeometry(80, 52, 48, 34);
     padGeo.rotateX(-Math.PI / 2);
     const pAttr = padGeo.attributes.position;
     for (let i = 0; i < pAttr.count; i++) {
         const wx = 152 + pAttr.getX(i);
-        const wz = -48 + pAttr.getZ(i);
+        const wz = -82 + pAttr.getZ(i);
         pAttr.setY(i, typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(wx, wz, false) : 0);
     }
     padGeo.computeVertexNormals();
@@ -1907,7 +2067,7 @@ function buildLargeLandfill(fencePostPositions, bulbMat) {
         snowEnvMapIntensity: 0.55
     });
     const pad = new THREE.Mesh(padGeo, padMat);
-    pad.position.set(152, 0.03, -48);
+    pad.position.set(152, 0.03, -82);
     pad.receiveShadow = true;
     scene.add(pad);
 
@@ -1917,7 +2077,6 @@ function buildLargeLandfill(fencePostPositions, bulbMat) {
     const wireMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65, metalness: 0.5, transparent: true, opacity: 0.45, side: THREE.DoubleSide });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x2f353c, metalness: 0.65, roughness: 0.45 });
 
-    // Concrete Perimeter Walls + Wire Mesh Topping
     const addWall = (cx, cz, w, d) => {
         const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 2.4, d), wallMat);
         wall.position.set(cx, 1.2, cz); wall.castShadow = true; wall.receiveShadow = true; scene.add(wall);
@@ -1925,46 +2084,45 @@ function buildLargeLandfill(fencePostPositions, bulbMat) {
         wire.position.set(cx, 3.05, cz); scene.add(wire);
         addAABBCollider(cx, cz, w, d, 3.8, true, true);
     };
-    addWall(152, -84, 80, 0.8); // North
-    addWall(152, -12, 80, 0.8); // South
-    addWall(192, -48, 0.8, 72); // East
-    addWall(112, -70, 0.8, 28); // West North of gate
-    addWall(112, -26, 0.8, 28); // West South of gate
+    addWall(152, -108, 80, 0.8);   // North
+    addWall(152,  -56, 80, 0.8);   // South (leaves 2m clean buffer to z=-48 rail corridor)
+    addWall(192,  -82, 0.8, 52);   // East
+    addWall(112, -105.5, 0.8, 5.0);  // West North of gate (-108..-103)
+    addWall(112,  -72.5, 0.8, 33.0); // West South of gate (-89..-56)
 
-    // Fence posts along perimeter
     for (let x = 112; x <= 192; x += 8) {
-        fencePostPositions.push({ x, z: -84 }, { x, z: -12 });
+        fencePostPositions.push({ x, z: -108 }, { x, z: -56 });
     }
-    for (let z = -84; z <= -12; z += 8) {
+    for (let z = -108; z <= -56; z += 8) {
         fencePostPositions.push({ x: 192, z });
-        if (Math.abs(z + 48) > 8) fencePostPositions.push({ x: 112, z });
+        if (Math.abs(z + 96) > 7.5) fencePostPositions.push({ x: 112, z });
     }
 
-    // Overhead Gate Arch + Signs at X=112, Z=-48
-    [-7.5, 7.5].forEach(dz => {
+    // Overhead Gate Arch + Signs at X=112, Z=-96
+    [-7.2, 7.2].forEach(dz => {
         const p = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.4, 1.1), wallMat);
-        p.position.set(112, 3.2, -48 + dz); p.castShadow = true; scene.add(p);
+        p.position.set(112, 3.2, -96 + dz); p.castShadow = true; scene.add(p);
     });
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 16.2), steelMat);
-    beam.position.set(112, 6.2, -48); scene.add(beam);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 15.6), steelMat);
+    beam.position.set(112, 6.2, -96); scene.add(beam);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(11.0, 2.8), new THREE.MeshBasicMaterial({ map: Tex.yardSign }));
-    sign.rotation.y = -Math.PI / 2; sign.position.set(111.35, 6.2, -48); scene.add(sign);
+    sign.rotation.y = -Math.PI / 2; sign.position.set(111.35, 6.2, -96); scene.add(sign);
 
     // Double Heavy Iron Swing Gates + Rising Barrier
     gateObj.leftPivot = new THREE.Group();
-    gateObj.leftPivot.position.set(112, 0, -54.8);
+    gateObj.leftPivot.position.set(112, 0, -102.8);
     const gl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.0, 6.8), steelMat);
     gl.position.set(0, 1.5, 3.4); gateObj.leftPivot.add(gl);
     scene.add(gateObj.leftPivot);
 
     gateObj.rightPivot = new THREE.Group();
-    gateObj.rightPivot.position.set(112, 0, -41.2);
+    gateObj.rightPivot.position.set(112, 0, -89.2);
     const gr = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.0, 6.8), steelMat);
     gr.position.set(0, 1.5, -3.4); gateObj.rightPivot.add(gr);
     scene.add(gateObj.rightPivot);
 
     gateObj.barrierPivot = new THREE.Group();
-    gateObj.barrierPivot.position.set(109.5, 1.1, -41.4);
+    gateObj.barrierPivot.position.set(109.5, 1.1, -89.4);
     const barArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 12.6), new THREE.MeshStandardMaterial({ map: Tex.redWhiteStrip }));
     barArm.position.set(0, 0, -6.3);
     gateObj.barrierPivot.add(barArm);
@@ -1972,24 +2130,24 @@ function buildLargeLandfill(fencePostPositions, bulbMat) {
 
     gateObj.statusLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const sigBox = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.2, 0.6), steelMat);
-    sigBox.position.set(109.5, 3.4, -41.4); scene.add(sigBox);
+    sigBox.position.set(109.5, 3.4, -89.4); scene.add(sigBox);
     const sigLamp = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), gateObj.statusLightMat);
-    sigLamp.position.set(109.2, 3.4, -41.4); scene.add(sigLamp);
+    sigLamp.position.set(109.2, 3.4, -89.4); scene.add(sigLamp);
 
-    gateObj.collider = addAABBCollider(112, -48, 1.2, 13.6, 3.5, true, true);
+    gateObj.collider = addAABBCollider(112, -96, 1.2, 13.6, 3.5, true, true);
 
     // Weighbridge Scale Platform & Security Booth
     const scale = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.22, 4.4), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.5 }));
-    scale.position.set(123, 0.11, -48); scale.receiveShadow = true; scene.add(scale);
+    scale.position.set(123, 0.11, -96); scale.receiveShadow = true; scene.add(scale);
 
     const booth = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.2, 3.6), new THREE.MeshStandardMaterial({ color: 0xd9dce0, roughness: 0.78 }));
-    booth.position.set(122, 1.6, -40.5); booth.castShadow = true; scene.add(booth);
+    booth.position.set(122, 1.6, -88.5); booth.castShadow = true; scene.add(booth);
     const boothGlass = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.1, 0.12), new THREE.MeshStandardMaterial({ color: 0x334155, emissive: 0xffd592, emissiveIntensity: 0.0, roughness: 0.2 }));
-    boothGlass.position.set(122, 2.0, -42.32); scene.add(boothGlass);
+    boothGlass.position.set(122, 2.0, -90.32); scene.add(boothGlass);
     nightWindowMats.push(boothGlass.material);
-    addAABBCollider(122, -40.5, 4.6, 3.8, 3.2, true, true);
+    addAABBCollider(122, -88.5, 4.6, 3.8, 3.2, true, true);
 
-    // Yellow Dump Bay Pad at X=148, Z=-48
+    // Yellow Dump Bay Pad at X=148, Z=-82
     const bayPad = new THREE.Mesh(new THREE.PlaneGeometry(18, 16), new THREE.MeshBasicMaterial({ map: Tex.binZone, transparent: true }));
     bayPad.rotation.x = -Math.PI / 2; bayPad.position.set(DUMP_BAY_CENTER.x, 0.05, DUMP_BAY_CENTER.z); scene.add(bayPad);
 
@@ -2001,32 +2159,32 @@ function buildLargeLandfill(fencePostPositions, bulbMat) {
         snowMap: Tex.snowMountain, snowBumpMap: Tex.wasteBump, snowBumpScale: 0.26,
         snowColor: 0xdce6f0, snowBlend: 0.62, snowRoughness: 0.96, snowEnvMapIntensity: 0.50
     });
-    const moundGeo = new THREE.ConeGeometry(13.5, 6.4, 14, 3);
+    const moundGeo = new THREE.ConeGeometry(12.2, 6.2, 14, 3);
     const posAttr = moundGeo.attributes.position;
     for (let i = 0; i < posAttr.count; i++) {
         const py = posAttr.getY(i);
         if (py > -2.5) {
-            posAttr.setX(i, posAttr.getX(i) + (Math.random() - 0.5) * 1.6);
-            posAttr.setZ(i, posAttr.getZ(i) + (Math.random() - 0.5) * 1.6);
+            posAttr.setX(i, posAttr.getX(i) + (Math.random() - 0.5) * 1.5);
+            posAttr.setZ(i, posAttr.getZ(i) + (Math.random() - 0.5) * 1.5);
         }
     }
     moundGeo.computeVertexNormals();
     landfillMoundMesh = new THREE.Mesh(moundGeo, moundMat);
-    landfillMoundMesh.position.set(DUMP_MOUND_CENTER.x, 2.9, DUMP_MOUND_CENTER.z);
+    landfillMoundMesh.position.set(DUMP_MOUND_CENTER.x, 2.8, DUMP_MOUND_CENTER.z);
     landfillMoundMesh.castShadow = true; landfillMoundMesh.receiveShadow = true;
     scene.add(landfillMoundMesh);
 
-    const m2 = new THREE.Mesh(new THREE.ConeGeometry(9.5, 4.6, 12), moundMat);
-    m2.position.set(174, 2.0, -68); scene.add(m2);
-    const m3 = new THREE.Mesh(new THREE.ConeGeometry(10.0, 4.8, 12), moundMat);
-    m3.position.set(176, 2.1, -28); scene.add(m3);
-    addCircleCollider(DUMP_MOUND_CENTER.x, DUMP_MOUND_CENTER.z, 11.2, 6, false, true);
-    addCircleCollider(174, -68, 8.0, 4.6, false, true);
-    addCircleCollider(176, -28, 8.5, 4.8, false, true);
+    const m2 = new THREE.Mesh(new THREE.ConeGeometry(7.8, 4.2, 12), moundMat);
+    m2.position.set(177, 1.9, -98); scene.add(m2);
+    const m3 = new THREE.Mesh(new THREE.ConeGeometry(8.0, 4.4, 12), moundMat);
+    m3.position.set(177, 2.0, -66); scene.add(m3);
+    addCircleCollider(DUMP_MOUND_CENTER.x, DUMP_MOUND_CENTER.z, 10.4, 6, false, true);
+    addCircleCollider(177, -98, 6.8, 4.2, false, true);
+    addCircleCollider(177, -66, 7.0, 4.4, false, true);
 
     // Parked Tracked Bulldozer inside Landfill
     const doz = new THREE.Group();
-    doz.position.set(154, 0, -26);
+    doz.position.set(154, 0, -64);
     doz.rotation.y = -0.6;
     const yellowMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.45, metalness: 0.15 });
     const trackMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.85 });
@@ -2041,10 +2199,10 @@ function buildLargeLandfill(fencePostPositions, bulbMat) {
     const blade = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.15, 0.35), steelMat);
     blade.position.set(0, 0.72, 2.65); blade.castShadow = true; doz.add(blade);
     scene.add(doz);
-    addAABBCollider(154, -26, 4.2, 4.8, 3.2, false, true);
+    addAABBCollider(154, -64, 4.2, 4.8, 3.2, false, true);
 
-    // Tall Floodlight Towers (Light up the landfill at night!)
-    [[118, -78], [186, -78], [186, -18], [136, -18]].forEach(([fx, fz]) => {
+    // Tall Floodlight Towers
+    [[118, -104], [186, -104], [186, -60], [136, -60]].forEach(([fx, fz]) => {
         const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 11.5, 8), steelMat);
         tower.position.set(fx, 5.75, fz); scene.add(tower);
         const head = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.75, 0.65), bulbMat);
@@ -2142,9 +2300,9 @@ function buildFullDumpsters() {
         { x: -7.4, z: -22, rotY: -Math.PI / 2 },
         { x: 40.6, z: -18, rotY: -Math.PI / 2 },
         { x: 55.4, z: 22, rotY: Math.PI / 2 },
-        { x: -40.6, z: 16, rotY: Math.PI / 2 },
-        { x: -55.4, z: -26, rotY: -Math.PI / 2 },
-        { x: 18, z: -40.6, rotY: Math.PI },
+        { x: -88.6, z: -22, rotY: Math.PI / 2 },
+        { x: -24, z: 7.4, rotY: 0 },
+        { x: 18, z: -7.4, rotY: 0 },
         { x: -24, z: 40.6, rotY: 0 },
         { x: 24, z: 55.4, rotY: Math.PI },
         { x: 88.6, z: 16, rotY: -Math.PI / 2 },

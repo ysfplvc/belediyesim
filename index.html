@@ -27,7 +27,7 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
-    <link rel="stylesheet" href="css/styles.css?v=1.9.3">
+    <link rel="stylesheet" href="css/styles.css?v=1.10.2">
 </head>
 <body class="text-slate-100">
     <!-- Live FPS Counter Badge (toggled from Settings -> FPS Sayacı) -->
@@ -45,13 +45,13 @@
         <div style="width:min(280px,78vw);height:6px;border-radius:999px;background:rgba(255,255,255,0.10);overflow:hidden;border:1px solid rgba(255,255,255,0.08);margin-bottom:14px;">
             <div id="loading-bar" style="width:10%;height:100%;border-radius:999px;background:linear-gradient(90deg,#16a34a,#22c55e,#fbbf24);transition:width 0.25s ease;"></div>
         </div>
-        <div id="loading-version" style="font-size:11px;font-family:ui-monospace,monospace;font-weight:700;color:#cbd5e1;background:rgba(15,23,42,0.85);border:1px solid rgba(255,255,255,0.14);padding:4px 12px;border-radius:999px;letter-spacing:0.05em;">Sürüm v1.9.3</div>
+        <div id="loading-version" style="font-size:11px;font-family:ui-monospace,monospace;font-weight:700;color:#cbd5e1;background:rgba(15,23,42,0.85);border:1px solid rgba(255,255,255,0.14);padding:4px 12px;border-radius:999px;letter-spacing:0.05em;">Sürüm v1.10.2</div>
         <style>@keyframes bsSpin { to { transform: rotate(360deg); } }</style>
     </div>
     <script>
-        window.APP_VERSION = 'v1.9.3';
+        window.APP_VERSION = 'v1.10.2';
         (function () {
-            const loaded = { truck: false, sweeper: false, worker: false };
+            const loaded = { truck: false, sweeper: false, snowplow: false, worker: false };
             let hidden = false;
             window.setLoadingProgress = function (pct, msg) {
                 const bar = document.getElementById('loading-bar');
@@ -71,13 +71,14 @@
             };
             window.markAssetLoaded = function (key) {
                 loaded[key] = true;
-                const count = (loaded.truck ? 1 : 0) + (loaded.sweeper ? 1 : 0) + (loaded.worker ? 1 : 0);
-                const pct = 35 + Math.round((count / 3) * 65);
-                const msg = count >= 3
+                const keys = Object.keys(loaded);
+                const count = keys.filter(function (k) { return loaded[k]; }).length;
+                const pct = 35 + Math.round((count / keys.length) * 65);
+                const msg = count >= keys.length
                     ? 'Oyun başlatılıyor...'
-                    : ('3D araç modelleri yükleniyor (' + count + '/3)...');
+                    : ('3D araç modelleri yükleniyor (' + count + '/' + keys.length + ')...');
                 window.setLoadingProgress(pct, msg);
-                if (loaded.truck && loaded.sweeper && loaded.worker) {
+                if (count >= keys.length) {
                     setTimeout(window.hideLoadingScreen, 180);
                 }
             };
@@ -188,10 +189,20 @@
                     <span id="veh-icon" class="text-emerald-300 flex items-center"><svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16V7a2 2 0 0 1 2-2h10v11H2z"/><path d="M14 9h4l3 3.5V16h-7V9z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg></span>
                     <span id="veh-label" class="hidden md:inline text-emerald-300">Çöp Kamyonu</span>
                 </button>
-                <button id="btn-camera" class="hud-icon-btn rounded-xl px-2.5 h-9 flex items-center gap-1.5 text-xs font-semibold text-slate-100 whitespace-nowrap" title="Kamera (C)">
-                    <svg class="top-svg text-slate-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                    <span id="cam-label" class="hidden md:inline text-amber-300">Dış</span>
-                </button>
+                <div id="cam-shortcuts" class="cam-shortcut-group flex items-center gap-0.5 rounded-xl p-0.5">
+                    <button id="btn-cam-free" class="cam-sc-btn rounded-lg px-2 h-8 flex items-center gap-1 text-[11px] font-bold text-slate-200 whitespace-nowrap" title="Serbest Kamera (2)">
+                        <svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="9" ry="3.5"/><path d="M12 3a14 14 0 0 1 0 18"/></svg>
+                        <span class="cam-sc-lbl">Serbest</span>
+                    </button>
+                    <button id="btn-cam-cockpit" class="cam-sc-btn rounded-lg px-2 h-8 flex items-center gap-1 text-[11px] font-bold text-slate-200 whitespace-nowrap" title="İç / Kokpit Kamera (1)">
+                        <svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><line x1="12" y1="14.2" x2="12" y2="21"/><line x1="4.5" y1="9.5" x2="9.9" y2="11.2"/><line x1="19.5" y1="9.5" x2="14.1" y2="11.2"/></svg>
+                        <span class="cam-sc-lbl">İç</span>
+                    </button>
+                    <button id="btn-cam-other" class="cam-sc-btn is-active rounded-lg px-2 h-8 flex items-center gap-1 text-[11px] font-bold text-slate-200 whitespace-nowrap" title="Diğer Kameralar: Dış / Geniş / Yüksek / Yan / Çapraz (3 veya C)">
+                        <svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                        <span id="cam-other-label" class="cam-sc-lbl">Diğer</span>
+                    </button>
+                </div>
                 <button id="btn-time" class="hud-icon-btn rounded-xl w-9 h-9 flex items-center justify-center text-amber-300 shrink-0" title="Zaman: Gündüz (T)" aria-label="Zaman">
                     <svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
                 </button>
@@ -237,6 +248,7 @@
                     <span class="flex items-center gap-1"><kbd class="keycap">A</kbd><kbd class="keycap">D</kbd> <span class="text-slate-300">Yön</span></span>
                     <span class="flex items-center gap-1"><kbd class="keycap">Q</kbd><kbd class="keycap">E</kbd> <span class="text-slate-300">Sinyal</span></span>
                     <span class="flex items-center gap-1"><kbd class="keycap">BOŞLUK</kbd> <span class="text-slate-300">Eylem</span></span>
+                    <span id="hint-plow-side" class="plow-hint"><kbd class="keycap">F</kbd> <span class="text-slate-300">Bıçak yönü</span></span>
                     <span class="flex items-center gap-1"><kbd class="keycap">I</kbd> <span class="text-slate-300">Silecek</span></span>
                     <span class="flex items-center gap-1"><kbd class="keycap">L</kbd> <span class="text-slate-300">Far</span></span>
                     <span class="flex items-center gap-1"><kbd class="keycap">H</kbd> <span class="text-slate-300">Korna</span></span>
@@ -281,6 +293,11 @@
                         <span class="dock-dot"></span>
                         <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
                         <span id="dock-action-label" class="dock-lbl">EYLEM</span>
+                    </button>
+                    <button id="dock-plow-side" class="dock-btn hidden" title="Kar Bıçağının Yönü (F)">
+                        <span class="dock-dot"></span>
+                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g id="plow-side-arrow"><path d="M5 5l6 14"/><line x1="12" y1="12" x2="20" y2="12"/><polyline points="16.5 8.5 20 12 16.5 15.5"/></g></svg>
+                        <span id="plow-side-label" class="dock-lbl">SAĞA</span>
                     </button>
                     <button id="dock-horn" class="dock-btn" title="Havalı Korna (H - Basılı Tut)">
                         <span class="dock-dot"></span>
@@ -440,7 +457,7 @@
             </div>
 
             <div class="settings-footer mt-2.5 pt-2 border-t border-white/10 text-center text-[10px] mono text-slate-400">
-                BelediyeSim • <span class="text-slate-300 font-semibold">v1.9.3</span>
+                BelediyeSim • <span class="text-slate-300 font-semibold">v1.10.2</span>
             </div>
         </div>
     </div>
@@ -462,22 +479,25 @@
         </div>
     </div>
 
-    <script src="js/utils.js?v=1.9.3"></script>
-    <script src="js/audio.js?v=1.9.3"></script>
-    <script src="js/textures.js?v=1.9.3"></script>
-    <script src="js/state.js?v=1.9.3"></script>
-    <script src="js/snow-field.js?v=1.9.3"></script>
-    <script src="js/sky.js?v=1.9.3"></script>
-    <script src="js/living-city.js?v=1.9.3"></script>
-    <script src="js/world.js?v=1.9.3"></script>
-    <script src="js/truck.js?v=1.9.3"></script>
-    <script src="js/blender-vehicles.js?v=1.9.3"></script>
-    <script src="js/cockpit.js?v=1.9.3"></script>
-    <script src="js/workers.js?v=1.9.3"></script>
-    <script src="js/physics.js?v=1.9.3"></script>
-    <script src="js/gameplay.js?v=1.9.3"></script>
-    <script src="js/camera-ui.js?v=1.9.3"></script>
-    <script src="js/controls.js?v=1.9.3"></script>
-    <script src="js/main.js?v=1.9.3"></script>
+    <script src="js/utils.js?v=1.10.2"></script>
+    <script src="js/audio.js?v=1.10.2"></script>
+    <script src="js/textures.js?v=1.10.2"></script>
+    <script src="js/state.js?v=1.10.2"></script>
+    <script src="js/snow-field.js?v=1.10.2"></script>
+    <script src="js/sky.js?v=1.10.2"></script>
+    <script src="js/stream.js?v=1.10.2"></script>
+    <script src="js/train.js?v=1.10.2"></script>
+    <script src="js/living-city.js?v=1.10.2"></script>
+    <script src="js/world.js?v=1.10.2"></script>
+    <script src="js/truck.js?v=1.10.2"></script>
+    <script src="js/blender-vehicles.js?v=1.10.2"></script>
+    <script src="js/snow-plow.js?v=1.10.2"></script>
+    <script src="js/cockpit.js?v=1.10.2"></script>
+    <script src="js/workers.js?v=1.10.2"></script>
+    <script src="js/physics.js?v=1.10.2"></script>
+    <script src="js/gameplay.js?v=1.10.2"></script>
+    <script src="js/camera-ui.js?v=1.10.2"></script>
+    <script src="js/controls.js?v=1.10.2"></script>
+    <script src="js/main.js?v=1.10.2"></script>
 </body>
 </html>
