@@ -1,33 +1,32 @@
 /**
  * ============================================================
- * PHASE A1: FULL-WORLD LIVE 3D DEFORMABLE SNOW HEIGHTFIELD (`SnowField`)
- * - 2048x1024 persistent world heightmap (X: -112..+196, Z: -112..+112)
+ * PHASE A2: FULL-WORLD LIVE 3D DEFORMABLE SNOW HEIGHTFIELD (`SnowField`)
+ * - 2048x2048 persistent world heightmap (X: 0.15m/texel, Z: 0.11m/texel)
  *   R = live snow depth (0..0.48m)
  *   G = snow compaction / damp slush (0..1)
  *   B = static ground base height (-0.25..+0.85m)
  *   A = city road surface mask (1 = road, 0 = sidewalk/off-road)
- * - Seamless near + full-world far mesh (ZERO 21m sidewalk pop-in bubble!)
- * - Strictly 4-wheel carving, worker bootprints, dumpster caster tracks,
- *   and plow-ready mass conservation!
+ * - Smooth anti-aliased capsule carving + isotropic diagonal shader filtering
+ *   (ZERO blocky stair-stepping on tight turns & curves, ZERO FPS loss!)
  * ============================================================
  */
 const SnowField = (function () {
     const TEX_W = 2048;
-    const TEX_H = 1024;
+    const TEX_H = 2048;
     const MIN_X = -112.0;
     const MAX_X = 196.0;
     const MIN_Z = -112.0;
     const MAX_Z = 112.0;
     const WORLD_W = MAX_X - MIN_X; // 308m -> 0.1504 m/texel
-    const WORLD_D = MAX_Z - MIN_Z; // 224m -> 0.2188 m/texel
+    const WORLD_D = MAX_Z - MIN_Z; // 224m -> 0.1094 m/texel (2x sharper curves!)
     const INV_W = 1.0 / WORLD_W;
     const INV_D = 1.0 / WORLD_D;
     const MAX_SNOW_H = 0.48;
     const BASE_Y_MIN = -0.25;
     const BASE_Y_RANGE = 1.10;
 
-    // Near high-res grid snapped to exact world cell steps (ZERO vertex swimming!)
-    const NEAR_SIZE = 44.0;
+    // Tighter near high-res grid snapped to exact world cell steps (denser vertices, zero extra cost!)
+    const NEAR_SIZE = 36.0;
     let nearSegs = 128;
     let nearStep = NEAR_SIZE / nearSegs;
     const PATCH_DIM = 64;
@@ -177,7 +176,6 @@ const SnowField = (function () {
                         const rel = (isPark && hasRelief) ? sampleTerrainRelief(wx, wz, false) : 0;
                         baseY = isPark ? (0.285 + rel) : (isFuelOrDepot ? 0.274 : 0.244);
                         if (isFuelOrDepot) {
-                            // Sheltered canopy/shed bays stay lightly dusted; open forecourts get real winter snow!
                             const underFuelCanopy = isFuel && Math.abs(wx + 24) < 9.0 && Math.abs(wz - 70) < 6.0;
                             const underDepotShed = isDepot && Math.abs(wx - 24) < 11.4 && Math.abs(wz + 74) < 5.2;
                             if (underFuelCanopy || underDepotShed) {
@@ -190,7 +188,6 @@ const SnowField = (function () {
                         } else if (isPark) {
                             const distFnt = Math.hypot(wx - bc[bi], wz - bc[bj]);
                             if (distFnt < 2.88) {
-                                // Keep park fountain water pool completely free of snow
                                 depth = 0.0;
                             } else if (bDx <= 14.8 && bDz <= 14.8 && bDx > 1.75 && bDz > 1.75) {
                                 depth = 0.145 + windDrift * 0.028;
@@ -198,11 +195,9 @@ const SnowField = (function () {
                                 depth = 0.088 + windDrift * 0.014;
                             }
                         } else {
-                            // Uniform snowy blanket over city sidewalks (clears shop glass at y=0.395m)
                             depth = 0.088 + windDrift * 0.014;
                         }
                     } else {
-                        // Smooth curb ramp transition
                         const t = (18.24 - edge) / 0.28;
                         baseY = 0.044 + (t * t * (3 - 2 * t)) * (0.244 - 0.044);
                         depth = 0.12 + (1.0 - t) * 0.08 + windDrift * 0.018;
@@ -213,7 +208,6 @@ const SnowField = (function () {
                     const u = _clamp(minRd / 6.0, 0, 1);
                     baseY = 0.044 + (1.0 - u * u) * 0.012;
 
-                    // Full wall-to-wall fresh winter snow blanket on roads (~16cm) + gentle curb-edge drift (~26cm)
                     depth = 0.155 + windDrift * 0.022;
                     if (minRd > 4.25) {
                         const sh = (minRd - 4.25) / 1.85;
@@ -221,7 +215,7 @@ const SnowField = (function () {
                         depth += sh * sh * (0.115 + Math.max(0, n1) * 0.045) * interFade;
                     }
 
-                    // Very subtle pre-existing single-car tire tracks ("1 araba gecmis gibi"!)
+                    // Very subtle pre-existing single-car tire tracks
                     let trackPress = 0;
                     if (!onLfRoad) {
                         if (dX <= 5.5) {
@@ -229,8 +223,8 @@ const SnowField = (function () {
                             const t1 = Math.abs((signedX - 1.92) - wander);
                             const t2 = Math.abs((signedX - 3.48) - wander);
                             const dt = t1 < t2 ? t1 : t2;
-                            if (dt < 0.28) {
-                                const p = 1.0 - (dt / 0.28);
+                            if (dt < 0.30) {
+                                const p = 1.0 - (dt / 0.30);
                                 trackPress = Math.max(trackPress, p * p);
                             }
                         }
@@ -239,8 +233,8 @@ const SnowField = (function () {
                             const t1 = Math.abs((signedZ - 1.92) - wander);
                             const t2 = Math.abs((signedZ - 3.48) - wander);
                             const dt = t1 < t2 ? t1 : t2;
-                            if (dt < 0.28) {
-                                const p = 1.0 - (dt / 0.28);
+                            if (dt < 0.30) {
+                                const p = 1.0 - (dt / 0.30);
                                 trackPress = Math.max(trackPress, p * p);
                             }
                         }
@@ -248,20 +242,19 @@ const SnowField = (function () {
                         const t1 = Math.abs((wz + 48) - 0.80);
                         const t2 = Math.abs((wz + 48) + 0.80);
                         const dt = t1 < t2 ? t1 : t2;
-                        if (dt < 0.28) {
-                            const p = 1.0 - (dt / 0.28);
+                        if (dt < 0.30) {
+                            const p = 1.0 - (dt / 0.30);
                             trackPress = Math.max(trackPress, p * p);
                         }
                     }
 
                     if (trackPress > 0.01) {
-                        depth = Math.max(0.085, depth - trackPress * 0.046);
-                        compact = Math.max(compact, trackPress * 0.26);
+                        depth = Math.max(0.085, depth - trackPress * 0.044);
+                        compact = Math.max(compact, trackPress * 0.24);
                     }
                 } else if (onLandfillPad) {
                     const rel = hasRelief ? sampleTerrainRelief(wx, wz, false) : 0;
                     baseY = 0.036 + rel;
-                    // Keep weighbridge scale platform lightly dusted so steel deck reads cleanly
                     const onScale = (wx >= 117.2 && wx <= 128.8 && wz >= -50.2 && wz <= -45.8);
                     if (onScale) {
                         baseY = 0.22;
@@ -272,13 +265,11 @@ const SnowField = (function () {
                         compact = 0.18;
                     }
                 } else {
-                    // Outer off-road meadows & snowy hills
                     const rel = hasRelief ? sampleTerrainRelief(wx, wz, false) : 0;
                     baseY = 0.010 + rel;
                     depth = 0.185 + windDrift * 0.042;
                 }
 
-                // Preserve solid outer perimeter concrete curb (±102.2) cleanly!
                 if (hasOuterCurb) {
                     const oc = sampleOuterCurbHeight(wx, wz);
                     if (oc > 0.05) {
@@ -304,8 +295,7 @@ const SnowField = (function () {
         }
     }
 
-    // Build ONE seamless non-overlapping BufferGeometry covering the ENTIRE playable world:
-    // roads + all 16 city blocks/sidewalks/parks/fuel/depot + landfill pad + outer off-road buffer (1 draw call!)
+    // Build ONE seamless non-overlapping BufferGeometry covering the ENTIRE playable world (1 draw call!)
     function _buildFarWorldGeometry(roadCoords, blockCenters) {
         const rc = roadCoords || [-96, -48, 0, 48, 96];
         const bc = blockCenters || [-72, -24, 24, 72];
@@ -322,17 +312,14 @@ const SnowField = (function () {
             parts.push(g);
         };
 
-        // 1. 5 N-S City Avenues (exact 12.0m width, Z = -102..+102)
         for (let i = 0; i < rc.length; i++) {
             pushRect(rc[i], 0, 12.0, 204.0, 8, 64);
         }
-        // 2. 20 E-W City Avenue segments fitting flush between N-S avenues (exact 36.0m x 12.0m)
         for (let i = 0; i < rc.length; i++) {
             for (let j = 0; j < bc.length; j++) {
                 pushRect(bc[j], rc[i], 36.0, 12.0, 12, 6);
             }
         }
-        // 3. All 16 City Blocks (sidewalks, parks, fuel station, municipal depot — exact 36.0m x 36.0m)
         for (let bi = 0; bi < bc.length; bi++) {
             for (let bj = 0; bj < bc.length; bj++) {
                 const isPark = (bi === 1 && bj === 2) || (bi === 2 && bj === 1);
@@ -340,19 +327,16 @@ const SnowField = (function () {
                 pushRect(bc[bi], bc[bj], 36.0, 36.0, segs, segs);
             }
         }
-        // 4. East Landfill Access Boulevard (X = 102..112, Z = -54..-42)
         pushRect(107.0, -48.0, 10.0, 12.0, 4, 6);
-        // 5. East Landfill Compound Pad (X = 112..192, Z = -84..-12)
         pushRect(152.0, -48.0, 80.0, 72.0, 32, 28);
-        // 6. Non-overlapping Outer Off-Road Margins up to SnowField borders ([-112..196] x [-112..112])
-        pushRect(-107.0,   0.0,  10.0, 224.0,  4, 48); // West
-        pushRect(   0.0, -107.0, 204.0,  10.0, 44,  4); // North of city
-        pushRect(   0.0,  107.0, 204.0,  10.0, 44,  4); // South of city
-        pushRect( 107.0,  -83.0,  10.0,  58.0,  4, 16); // East north of landfill road
-        pushRect( 107.0,   35.0,  10.0, 154.0,  4, 36); // East south of landfill road
-        pushRect( 154.0,  -98.0,  84.0,  28.0, 24,  8); // Far-east north of landfill
-        pushRect( 154.0,   50.0,  84.0, 124.0, 24, 28); // Far-east south of landfill
-        pushRect( 194.0,  -48.0,   4.0,  72.0,  2, 18); // Far-east strip behind landfill
+        pushRect(-107.0,   0.0,  10.0, 224.0,  4, 48);
+        pushRect(   0.0, -107.0, 204.0,  10.0, 44,  4);
+        pushRect(   0.0,  107.0, 204.0,  10.0, 44,  4);
+        pushRect( 107.0,  -83.0,  10.0,  58.0,  4, 16);
+        pushRect( 107.0,   35.0,  10.0, 154.0,  4, 36);
+        pushRect( 154.0,  -98.0,  84.0,  28.0, 24,  8);
+        pushRect( 154.0,   50.0,  84.0, 124.0, 24, 28);
+        pushRect( 194.0,  -48.0,   4.0,  72.0,  2, 18);
 
         let totalVerts = 0, totalIdx = 0;
         for (let i = 0; i < parts.length; i++) {
@@ -397,7 +381,7 @@ const SnowField = (function () {
             polygonOffsetFactor: isNear ? -2 : -1,
             polygonOffsetUnits: isNear ? -2 : -1
         });
-        mat.customProgramCacheKey = () => isNear ? 'snowfield_near_v4' : 'snowfield_far_v4';
+        mat.customProgramCacheKey = () => isNear ? 'snowfield_near_v5' : 'snowfield_far_v5';
         mat.onBeforeCompile = shader => {
             shader.uniforms.uSnowMap = sharedUniforms.uSnowMap;
             shader.uniforms.uSnowBounds = sharedUniforms.uSnowBounds;
@@ -455,9 +439,9 @@ const SnowField = (function () {
                     `#include <color_fragment>
                     float _sfDist = length(vSfWorldXZ - uNearCenter.xy);
                     if (uIsNear > 0.5) {
-                        if (_sfDist > 21.05) discard;
+                        if (_sfDist > 17.05) discard;
                     } else {
-                        if (_sfDist < 20.95) discard;
+                        if (_sfDist < 16.95) discard;
                     }
                     vec4 _sfC = texture2D(uSnowMap, vSfUV);
                     float _sfDepth = _sfC.r * uMaxSnowH;
@@ -470,27 +454,41 @@ const SnowField = (function () {
                     float _sfBorder = smoothstep(0.0, 4.0, min(_sfEX, _sfEZ));
                     if (_sfBorder < 0.025) discard;
 
-                    float _sfHL = _sfDepth, _sfHR = _sfDepth, _sfHD = _sfDepth, _sfHU = _sfDepth;
+                    float _sfNX = 0.0, _sfNZ = 0.0;
+                    float _sfSmoothComp = _sfCompact;
                     vec3 _sfSlushCol = (_sfIsRoad > 0.5) ? vec3(0.13, 0.17, 0.22) : vec3(0.28, 0.36, 0.46);
                     float _sfThinRim = smoothstep(0.010, 0.036, _sfDepth);
                     vec3 _sfRgb;
 
                     if (uIsNear < 0.5 && uFastFar > 0.5) {
-                        // Mobile Far Snow (>21m): 1 texture tap, zero trig, brightness-matched to Near seam
+                        // Mobile Far Snow (>17m): 1 texture tap, zero trig, brightness-matched to Near seam
                         _sfRgb = vec3(0.730, 0.796, 0.866);
                         float _sfCompMix = clamp(_sfCompact * (0.45 + 0.55 * (1.0 - smoothstep(0.02, 0.14, _sfDepth))), 0.0, 0.88);
                         _sfRgb = mix(_sfRgb, _sfSlushCol, _sfCompMix);
                     } else {
-                        // Full-detail 3D rut, footprint & berm slope sampling
-                        _sfHL = texture2D(uSnowMap, vSfUV - vec2(uSnowTexel.x, 0.0)).r * uMaxSnowH;
-                        _sfHR = texture2D(uSnowMap, vSfUV + vec2(uSnowTexel.x, 0.0)).r * uMaxSnowH;
-                        _sfHD = texture2D(uSnowMap, vSfUV - vec2(0.0, uSnowTexel.y)).r * uMaxSnowH;
-                        _sfHU = texture2D(uSnowMap, vSfUV + vec2(0.0, uSnowTexel.y)).r * uMaxSnowH;
+                        // Smooth isotropic 5-tap 45-deg diagonal filter (hardware bilinear blends 16 texels -> ZERO blocky curves!)
+                        vec2 _sfOff = vec2(uSnowTexel.x * 1.12, uSnowTexel.y * 1.38);
+                        vec4 _sfUL = texture2D(uSnowMap, vSfUV + vec2(-_sfOff.x,  _sfOff.y));
+                        vec4 _sfUR = texture2D(uSnowMap, vSfUV + vec2( _sfOff.x,  _sfOff.y));
+                        vec4 _sfDL = texture2D(uSnowMap, vSfUV + vec2(-_sfOff.x, -_sfOff.y));
+                        vec4 _sfDR = texture2D(uSnowMap, vSfUV + vec2( _sfOff.x, -_sfOff.y));
 
-                        float _sfLap = ((_sfHL + _sfHR + _sfHD + _sfHU) * 0.25) - _sfDepth;
+                        float _sfHUL = _sfUL.r * uMaxSnowH;
+                        float _sfHUR = _sfUR.r * uMaxSnowH;
+                        float _sfHDL = _sfDL.r * uMaxSnowH;
+                        float _sfHDR = _sfDR.r * uMaxSnowH;
+
+                        float _sfSmoothD = (_sfDepth * 2.0 + _sfHUL + _sfHUR + _sfHDL + _sfHDR) * 0.1666667;
+                        _sfSmoothComp = (_sfCompact * 2.0 + _sfUL.g + _sfUR.g + _sfDL.g + _sfDR.g) * 0.1666667;
+                        float _sfAvgNb = (_sfHUL + _sfHUR + _sfHDL + _sfHDR) * 0.25;
+                        float _sfLap = _sfAvgNb - _sfSmoothD;
+
+                        _sfNX = ((_sfHUL + _sfHDL) - (_sfHUR + _sfHDR)) * 0.5;
+                        _sfNZ = ((_sfHDL + _sfHDR) - (_sfHUL + _sfHUR)) * 0.5;
+
                         float _sfNightRelief = mix(1.18, 1.0, uDayNightMix);
-                        float _sfGrooveAO = clamp(_sfLap * 29.0 * _sfNightRelief, 0.0, 0.80);
-                        float _sfBermLift = clamp(-_sfLap * 22.0, 0.0, 0.46);
+                        float _sfGrooveAO = clamp(_sfLap * 27.0 * _sfNightRelief, 0.0, 0.78);
+                        float _sfBermLift = clamp(-_sfLap * 21.0, 0.0, 0.45);
 
                         float _sfG1 = sin(vSfWorldXZ.x * 3.7 + vSfWorldXZ.y * 2.9) * cos(vSfWorldXZ.y * 4.3 - vSfWorldXZ.x * 2.1);
                         float _sfG2 = sin(vSfWorldXZ.x * 19.3 - vSfWorldXZ.y * 17.1) * cos(vSfWorldXZ.x * 13.7 + vSfWorldXZ.y * 23.4);
@@ -499,35 +497,34 @@ const SnowField = (function () {
                         vec3 _sfFreshCol = mix(vec3(0.55, 0.65, 0.76), vec3(0.84, 0.89, 0.94), clamp(0.52 + _sfGrain * 0.28 + _sfBermLift * 0.52, 0.0, 1.0));
                         vec3 _sfGrooveShadow = vec3(0.19, 0.28, 0.40);
 
-                        _sfRgb = mix(_sfFreshCol, _sfGrooveShadow, _sfGrooveAO * 0.80);
-                        float _sfCompMix = clamp(_sfCompact * (0.46 + 0.54 * (1.0 - smoothstep(0.02, 0.14, _sfDepth))), 0.0, 0.88);
+                        _sfRgb = mix(_sfFreshCol, _sfGrooveShadow, _sfGrooveAO * 0.78);
+                        float _sfCompMix = clamp(_sfSmoothComp * (0.46 + 0.54 * (1.0 - smoothstep(0.02, 0.14, _sfSmoothD))), 0.0, 0.88);
                         _sfRgb = mix(_sfRgb, _sfSlushCol, _sfCompMix);
 
-                        // View-dependent crystalline snow sparkle (twinkles subtly as truck/camera moves!)
+                        // View-dependent crystalline snow sparkle
                         vec3 _sfVDir = normalize(vViewPosition);
                         float _sfSpA = sin(vSfWorldXZ.x * 47.0 + vSfWorldXZ.y * 31.0 + _sfVDir.x * 11.5);
                         float _sfSpB = sin(vSfWorldXZ.x * 29.0 - vSfWorldXZ.y * 53.0 + _sfVDir.z * 11.5);
                         float _sfSpark = smoothstep(0.91, 0.992, _sfSpA * _sfSpB);
-                        _sfRgb += vec3(0.22, 0.25, 0.30) * _sfSpark * (1.0 - _sfCompact) * (0.22 + 0.78 * uDayNightMix);
+                        _sfRgb += vec3(0.22, 0.25, 0.30) * _sfSpark * (1.0 - _sfSmoothComp) * (0.22 + 0.78 * uDayNightMix);
                     }
 
-                    // Natural damp slush transition at very thin melted/plowed snow rims
                     _sfRgb = mix(_sfSlushCol, _sfRgb, _sfThinRim);
                     diffuseColor.rgb = _sfRgb;`
                 )
                 .replace(
                     '#include <roughnessmap_fragment>',
                     `#include <roughnessmap_fragment>
-                    roughnessFactor = mix(0.94, 0.40, clamp(_sfCompact * 0.92, 0.0, 0.92));`
+                    roughnessFactor = mix(0.94, 0.40, clamp(_sfSmoothComp * 0.92, 0.0, 0.92));`
                 )
                 .replace(
                     '#include <normal_fragment_maps>',
                     `#include <normal_fragment_maps>
                     if (uIsNear > 0.5 || uFastFar < 0.5) {
-                        float _sfMicroX = cos(vSfWorldXZ.x * 7.5 + vSfWorldXZ.y * 5.2) * 0.08 * (1.0 - _sfCompact * 0.5);
-                        float _sfMicroZ = sin(vSfWorldXZ.y * 8.1 - vSfWorldXZ.x * 4.8) * 0.08 * (1.0 - _sfCompact * 0.5);
+                        float _sfMicroX = cos(vSfWorldXZ.x * 7.5 + vSfWorldXZ.y * 5.2) * 0.075 * (1.0 - _sfSmoothComp * 0.5);
+                        float _sfMicroZ = sin(vSfWorldXZ.y * 8.1 - vSfWorldXZ.x * 4.8) * 0.075 * (1.0 - _sfSmoothComp * 0.5);
                         float _sfSlopeGain = mix(1.15, 1.0, uDayNightMix);
-                        vec3 _sfWorldN = normalize(vec3((_sfHL - _sfHR) * 7.6 * _sfSlopeGain + _sfMicroX, 1.0, (_sfHD - _sfHU) * 5.4 * _sfSlopeGain + _sfMicroZ));
+                        vec3 _sfWorldN = normalize(vec3(_sfNX * 6.8 * _sfSlopeGain + _sfMicroX, 1.0, _sfNZ * 6.8 * _sfSlopeGain + _sfMicroZ));
                         normal = normalize((viewMatrix * vec4(_sfWorldN, 0.0)).xyz);
                     }`
                 );
@@ -577,7 +574,7 @@ const SnowField = (function () {
         nearMesh.frustumCulled = false;
         nearMesh.renderOrder = -5;
 
-        // 2. Single merged full-world far blanket (roads + sidewalks + parks + fuel + depot + landfill + meadows!)
+        // 2. Single merged full-world far blanket (Early-Z cuts road/sidewalk overdraw!)
         const farGeo = _buildFarWorldGeometry(roadCoords, blockCenters);
         farMat = _createSnowFieldMaterial(false);
         farWorldMesh = new THREE.Mesh(farGeo, farMat);
@@ -607,7 +604,7 @@ const SnowField = (function () {
     }
 
     function setQuality(level) {
-        const targetSegs = level === 'low' ? 64 : (level === 'medium' ? 80 : (level === 'high' ? 104 : 128));
+        const targetSegs = level === 'low' ? 72 : (level === 'medium' ? 96 : (level === 'high' ? 120 : 140));
         if (sharedUniforms && sharedUniforms.uFastFar) {
             sharedUniforms.uFastFar.value = (level === 'low' || level === 'medium') ? 1.0 : 0.0;
         }
@@ -693,76 +690,104 @@ const SnowField = (function () {
         return _visTmp.baseY + _visTmp.depth;
     }
 
-    // Carve a single wheel contact patch into the live snow heightfield & push displaced snow to side berms!
-    function carveWheel(wx, wz, fwdX, fwdZ, leftX, leftZ, halfW, floorD, loadFrac, wheelspin) {
+    // Smooth anti-aliased capsule carving from (x0,z0) to (x1,z1) — ZERO stair-stepping on curves!
+    function carveWheelSegment(x0, z0, x1, z1, halfW, floorD, loadFrac, wheelspin) {
         if (!ready || !data) return 0;
-        const bermW = Math.min(0.44, Math.max(0.16, halfW * 1.15));
-        const maxR = halfW + bermW + 0.18;
-        const tx0 = _worldToTX(wx - maxR);
-        const tx1 = _worldToTX(wx + maxR);
-        const tz0 = _worldToTZ(wz - maxR);
-        const tz1 = _worldToTZ(wz + maxR);
+        const rutR = halfW + 0.08;
+        const bermIn = rutR * 0.72;
+        const bermW = Math.min(0.46, Math.max(0.24, halfW * 1.15));
+        const bermOut = rutR + bermW;
+        const invBermW = 1.0 / (bermOut - bermIn);
+        const pad = bermOut + 0.08;
+
+        const minWX = (x0 < x1 ? x0 : x1) - pad;
+        const maxWX = (x0 > x1 ? x0 : x1) + pad;
+        const minWZ = (z0 < z1 ? z0 : z1) - pad;
+        const maxWZ = (z0 > z1 ? z0 : z1) + pad;
+
+        const tx0 = _worldToTX(minWX);
+        const tx1 = _worldToTX(maxWX);
+        const tz0 = _worldToTZ(minWZ);
+        const tz1 = _worldToTZ(maxWZ);
+
+        const segX = x1 - x0;
+        const segZ = z1 - z0;
+        const segLen2 = segX * segX + segZ * segZ;
+        const invSegLen2 = segLen2 > 1e-6 ? (1.0 / segLen2) : 0.0;
 
         let totalRemoved = 0;
         let insideHits = 0;
-        const pressGain = 0.62 + loadFrac * 0.22 + wheelspin * 0.16;
+        const pressGain = 0.72 + loadFrac * 0.20 + wheelspin * 0.14;
+        const rutR2 = rutR * rutR;
 
-        // Pass 1: Compress & displace snow strictly inside the tire footprint
+        // Pass 1: Smooth zero-slope capsule groove compression (reaches exact 0 at d = rutR!)
         for (let tz = tz0; tz <= tz1; tz++) {
             const pz = MIN_Z + (tz / (TEX_H - 1)) * WORLD_D;
-            const dz = pz - wz;
+            const dz0 = pz - z0;
             for (let tx = tx0; tx <= tx1; tx++) {
                 const px = MIN_X + (tx / (TEX_W - 1)) * WORLD_W;
-                const dx = px - wx;
-                const lon = dx * fwdX + dz * fwdZ;
-                if (lon < -0.28 || lon > 0.28) continue;
-                const lat = Math.abs(dx * leftX + dz * leftZ);
-                if (lat > halfW) continue;
+                const dx0 = px - x0;
+                const t = invSegLen2 > 0 ? _clamp((dx0 * segX + dz0 * segZ) * invSegLen2, 0, 1) : 0;
+                const ex = dx0 - segX * t;
+                const ez = dz0 - segZ * t;
+                const d2 = ex * ex + ez * ez;
+                if (d2 >= rutR2) continue;
+
+                const s = 1.0 - (d2 / rutR2);
+                const prof = s * s; // smooth C1 bell curve: 1 at center, 0 with zero slope at edge!
 
                 const idx = (tz * TEX_W + tx) * 4;
                 const curD = (data[idx] / 255.0) * MAX_SNOW_H;
-                const u = lat / halfW;
-                const lonF = 1.0 - Math.abs(lon) / 0.28;
-                const profile = (1.0 - u * u * 0.65) * (0.45 + 0.55 * lonF);
-                const targetD = floorD + (1.0 - profile) * 0.025;
-
-                if (curD > targetD) {
-                    const rem = (curD - targetD) * _clamp(pressGain * profile, 0.15, 0.92);
-                    const nextD = Math.max(targetD, curD - rem);
-                    data[idx] = Math.round(_clamp(nextD / MAX_SNOW_H, 0, 1) * 255);
-                    totalRemoved += rem;
+                if (curD > floorD) {
+                    const rem = (curD - floorD) * _clamp(pressGain * prof, 0, 0.94);
+                    if (rem > 0.0004) {
+                        const nextD = Math.max(floorD, curD - rem);
+                        data[idx] = Math.round(_clamp(nextD / MAX_SNOW_H, 0, 1) * 255);
+                        totalRemoved += rem;
+                        insideHits++;
+                    }
+                }
+                // Compaction (slush tint) ALSO fades smoothly to 0 at edge -> ZERO jagged color border!
+                const compProf = Math.sqrt(prof);
+                const targetG = Math.round(_clamp(compProf * (0.86 + wheelspin * 0.14), 0, 1) * 255);
+                if (targetG > data[idx + 1]) {
+                    data[idx + 1] = targetG;
                     insideHits++;
                 }
-                const targetG = Math.round(_clamp(0.72 + profile * 0.24 + wheelspin * 0.14, 0, 1) * 255);
-                if (targetG > data[idx + 1]) data[idx + 1] = targetG;
             }
         }
 
-        // Pass 2: Push displaced snow volume outward into crisp 3D side ridges along BOTH edges of the tire!
+        // Pass 2: Smooth displaced snow side ridges along both edges of the curved capsule!
         if (totalRemoved > 0.002 && insideHits > 0) {
             const avgRem = totalRemoved / insideHits;
-            const bermAmp = Math.min(0.048, avgRem * 0.56);
+            const bermAmp = Math.min(0.042, avgRem * 0.52);
+            const bermIn2 = bermIn * bermIn;
+            const bermOut2 = bermOut * bermOut;
+
             for (let tz = tz0; tz <= tz1; tz++) {
                 const pz = MIN_Z + (tz / (TEX_H - 1)) * WORLD_D;
-                const dz = pz - wz;
+                const dz0 = pz - z0;
                 for (let tx = tx0; tx <= tx1; tx++) {
                     const px = MIN_X + (tx / (TEX_W - 1)) * WORLD_W;
-                    const dx = px - wx;
-                    const lon = dx * fwdX + dz * fwdZ;
-                    if (lon < -0.32 || lon > 0.32) continue;
-                    const lat = Math.abs(dx * leftX + dz * leftZ);
-                    if (lat <= halfW || lat > halfW + bermW) continue;
+                    const dx0 = px - x0;
+                    const t = invSegLen2 > 0 ? _clamp((dx0 * segX + dz0 * segZ) * invSegLen2, 0, 1) : 0;
+                    const ex = dx0 - segX * t;
+                    const ez = dz0 - segZ * t;
+                    const d2 = ex * ex + ez * ez;
+                    if (d2 <= bermIn2 || d2 >= bermOut2) continue;
 
-                    const t = (lat - halfW) / bermW;
-                    const ridge = Math.sin(t * Math.PI) * (1.0 - Math.abs(lon) / 0.32);
+                    const d = Math.sqrt(d2);
+                    const bt = (d - bermIn) * invBermW;
+                    const sinB = Math.sin(bt * Math.PI);
+                    const ridge = sinB * sinB;
                     const idx = (tz * TEX_W + tx) * 4;
                     const curD = (data[idx] / 255.0) * MAX_SNOW_H;
-                    const headroom = _clamp(1.0 - curD / 0.38, 0, 1);
+                    const headroom = _clamp(1.0 - curD / 0.37, 0, 1);
                     const addD = bermAmp * ridge * headroom;
-                    if (addD > 0.0008) {
+                    if (addD > 0.0006) {
                         const nextD = Math.min(0.42, curD + addD);
                         data[idx] = Math.round((nextD / MAX_SNOW_H) * 255);
-                        data[idx + 1] = Math.max(0, Math.round(data[idx + 1] * (1.0 - ridge * 0.22)));
+                        data[idx + 1] = Math.max(0, Math.round(data[idx + 1] * (1.0 - ridge * 0.24)));
                     }
                 }
             }
@@ -773,14 +798,20 @@ const SnowField = (function () {
         return 0;
     }
 
-    // Lightweight single-pass passenger-car wheel track for AI traffic (ZERO allocations, ultra-low CPU cost!)
+    // Backwards-compatible single-point wrapper
+    function carveWheel(wx, wz, fwdX, fwdZ, leftX, leftZ, halfW, floorD, loadFrac, wheelspin) {
+        return carveWheelSegment(wx, wz, wx, wz, halfW, floorD, loadFrac, wheelspin);
+    }
+
+    // Smooth single-pass passenger-car wheel track for AI traffic (ZERO allocations, smooth curves!)
     function carveLightWheel(wx, wz, fwdX, fwdZ, leftX, leftZ, halfW, floorD) {
         if (!ready || !data) return;
-        const maxR = halfW + 0.14;
-        const tx0 = _worldToTX(wx - maxR);
-        const tx1 = _worldToTX(wx + maxR);
-        const tz0 = _worldToTZ(wz - maxR);
-        const tz1 = _worldToTZ(wz + maxR);
+        const rutR = halfW + 0.08;
+        const rutR2 = rutR * rutR;
+        const tx0 = _worldToTX(wx - rutR);
+        const tx1 = _worldToTX(wx + rutR);
+        const tz0 = _worldToTZ(wz - rutR);
+        const tz1 = _worldToTZ(wz + rutR);
         let touched = false;
 
         for (let tz = tz0; tz <= tz1; tz++) {
@@ -789,23 +820,22 @@ const SnowField = (function () {
             for (let tx = tx0; tx <= tx1; tx++) {
                 const px = MIN_X + (tx / (TEX_W - 1)) * WORLD_W;
                 const dx = px - wx;
-                const lon = Math.abs(dx * fwdX + dz * fwdZ);
-                if (lon > 0.26) continue;
-                const lat = Math.abs(dx * leftX + dz * leftZ);
-                if (lat > halfW) continue;
+                const d2 = dx * dx + dz * dz;
+                if (d2 >= rutR2) continue;
 
+                const s = 1.0 - (d2 / rutR2);
+                const prof = s * s;
                 const idx = (tz * TEX_W + tx) * 4;
                 const curD = (data[idx] / 255.0) * MAX_SNOW_H;
-                if (curD <= floorD) continue;
-                const u = lat / halfW;
-                const prof = 1.0 - u * u * 0.7;
-                const nextD = Math.max(floorD, curD - (curD - floorD) * 0.42 * prof);
-                const nextR = Math.round((nextD / MAX_SNOW_H) * 255);
-                if (nextR < data[idx]) {
-                    data[idx] = nextR;
-                    touched = true;
+                if (curD > floorD) {
+                    const nextD = Math.max(floorD, curD - (curD - floorD) * 0.48 * prof);
+                    const nextR = Math.round((nextD / MAX_SNOW_H) * 255);
+                    if (nextR < data[idx]) {
+                        data[idx] = nextR;
+                        touched = true;
+                    }
                 }
-                const targetG = Math.round((0.46 + 0.18 * prof) * 255);
+                const targetG = Math.round(Math.sqrt(prof) * 0.56 * 255);
                 if (targetG > data[idx + 1]) {
                     data[idx + 1] = targetG;
                     touched = true;
@@ -815,11 +845,11 @@ const SnowField = (function () {
         if (touched) _markDirty(tx0, tz0, tx1, tz1);
     }
 
-    // Stamp a single realistic worker / attendant bootprint into the snow (with subtle raised heel/toe rim!)
+    // Stamp a smooth realistic worker / attendant bootprint into the snow
     function carveFootprint(wx, wz, fwdX, fwdZ) {
         if (!ready || !data) return;
         const leftX = -fwdZ, leftZ = fwdX;
-        const maxR = 0.42;
+        const maxR = 0.44;
         const tx0 = _worldToTX(wx - maxR), tx1 = _worldToTX(wx + maxR);
         const tz0 = _worldToTZ(wz - maxR), tz1 = _worldToTZ(wz + maxR);
         let touched = false;
@@ -830,8 +860,8 @@ const SnowField = (function () {
             for (let tx = tx0; tx <= tx1; tx++) {
                 const px = MIN_X + (tx / (TEX_W - 1)) * WORLD_W;
                 const dx = px - wx;
-                const lon = Math.abs(dx * fwdX + dz * fwdZ) / 0.22;
-                const lat = Math.abs(dx * leftX + dz * leftZ) / 0.15;
+                const lon = Math.abs(dx * fwdX + dz * fwdZ) / 0.24;
+                const lat = Math.abs(dx * leftX + dz * leftZ) / 0.17;
                 const r2 = lon * lon + lat * lat;
                 if (r2 >= 2.25) continue;
 
@@ -840,20 +870,20 @@ const SnowField = (function () {
                 if (curD < 0.015) continue;
 
                 if (r2 < 1.0) {
-                    const p = 1.0 - r2 * 0.65;
+                    const s = 1.0 - r2;
+                    const p = s * s;
                     const floorD = 0.022;
                     if (curD > floorD) {
-                        const nextD = Math.max(floorD, curD - (curD - floorD) * 0.72 * p);
+                        const nextD = Math.max(floorD, curD - (curD - floorD) * 0.78 * p);
                         data[idx] = Math.round((nextD / MAX_SNOW_H) * 255);
                     }
-                    const nextG = Math.round(_clamp(0.76 * p + 0.12, 0, 1) * 255);
+                    const nextG = Math.round(_clamp(Math.sqrt(p) * 0.80, 0, 1) * 255);
                     if (nextG > data[idx + 1]) data[idx + 1] = nextG;
                     touched = true;
                 } else {
-                    // Subtle displaced snow rim around the boot edge for crisp cavity AO!
                     const rim = Math.sin(((Math.sqrt(r2) - 1.0) / 0.5) * Math.PI);
                     if (rim > 0.05) {
-                        const nextD = Math.min(0.42, curD + 0.012 * rim);
+                        const nextD = Math.min(0.42, curD + 0.011 * rim * rim);
                         data[idx] = Math.round((nextD / MAX_SNOW_H) * 255);
                         touched = true;
                     }
@@ -863,7 +893,7 @@ const SnowField = (function () {
         if (touched) _markDirty(tx0, tz0, tx1, tz1);
     }
 
-    // Carve dual narrow caster tracks as a worker rolls a 1100L dumpster across snow!
+    // Carve smooth dual narrow caster tracks as a worker rolls a 1100L dumpster across snow
     function carveBinStep(bx, bz, dirX, dirZ, isFull) {
         if (!ready || !data) return;
         if (!binAnchor.valid) {
@@ -877,22 +907,24 @@ const SnowField = (function () {
             binAnchor.x = bx; binAnchor.z = bz;
             return;
         }
-        if (dist < 0.11) return;
+        if (dist < 0.10) return;
 
-        const steps = Math.min(6, Math.max(1, Math.ceil(dist / 0.14)));
         const fX = dx / dist, fZ = dz / dist;
         const lX = -fZ, lZ = fX;
-        const halfTrack = 0.46; // Matches EN-840 caster track spacing (±0.48m)
+        const halfTrack = 0.46;
         const floorD = isFull ? 0.026 : 0.048;
         const loadF = isFull ? 0.65 : 0.25;
 
-        for (let s = 1; s <= steps; s++) {
-            const t = s / steps;
-            const cx = binAnchor.x + dx * t;
-            const cz = binAnchor.z + dz * t;
-            carveWheel(cx + lX * halfTrack, cz + lZ * halfTrack, fX, fZ, lX, lZ, 0.135, floorD, loadF, 0);
-            carveWheel(cx - lX * halfTrack, cz - lZ * halfTrack, fX, fZ, lX, lZ, 0.135, floorD, loadF, 0);
-        }
+        carveWheelSegment(
+            binAnchor.x + lX * halfTrack, binAnchor.z + lZ * halfTrack,
+            bx + lX * halfTrack, bz + lZ * halfTrack,
+            0.13, floorD, loadF, 0
+        );
+        carveWheelSegment(
+            binAnchor.x - lX * halfTrack, binAnchor.z - lZ * halfTrack,
+            bx - lX * halfTrack, bz - lZ * halfTrack,
+            0.13, floorD, loadF, 0
+        );
         binAnchor.x = bx;
         binAnchor.z = bz;
     }
@@ -900,7 +932,7 @@ const SnowField = (function () {
     // Plow-Ready Mass-Conserving Snowplow Blade API (clears road to wet bare asphalt & builds 3D side windrow!)
     function plowBlade(cx, cz, fwdX, fwdZ, leftX, leftZ, halfWidth, dischargeSide) {
         if (!ready || !data) return { cleared: 0, dragN: 0, outX: cx, outZ: cz };
-        const steps = 14;
+        const steps = 16;
         let totalVol = 0;
         let minTX = TEX_W, maxTX = -1, minTZ = TEX_H, maxTZ = -1;
 
@@ -908,8 +940,8 @@ const SnowField = (function () {
             const u = (s / steps) * 2.0 - 1.0;
             const bx = cx + leftX * (u * halfWidth);
             const bz = cz + leftZ * (u * halfWidth);
-            const tx0 = _worldToTX(bx - 0.32), tx1 = _worldToTX(bx + 0.32);
-            const tz0 = _worldToTZ(bz - 0.32), tz1 = _worldToTZ(bz + 0.32);
+            const tx0 = _worldToTX(bx - 0.30), tx1 = _worldToTX(bx + 0.30);
+            const tz0 = _worldToTZ(bz - 0.30), tz1 = _worldToTZ(bz + 0.30);
             for (let tz = tz0; tz <= tz1; tz++) {
                 for (let tx = tx0; tx <= tx1; tx++) {
                     const idx = (tz * TEX_W + tx) * 4;
@@ -932,10 +964,10 @@ const SnowField = (function () {
         const outZ = cz + leftZ * (outSign * (halfWidth + 0.58)) - fwdZ * 0.25;
 
         if (totalVol > 0.01) {
-            const rPile = 0.78;
+            const rPile = 0.82;
             const px0 = _worldToTX(outX - rPile), px1 = _worldToTX(outX + rPile);
             const pz0 = _worldToTZ(outZ - rPile), pz1 = _worldToTZ(outZ + rPile);
-            const pileAdd = Math.min(0.14, totalVol * 0.028);
+            const pileAdd = Math.min(0.14, totalVol * 0.016);
             for (let tz = pz0; tz <= pz1; tz++) {
                 const pz = MIN_Z + (tz / (TEX_H - 1)) * WORLD_D;
                 for (let tx = px0; tx <= px1; tx++) {
@@ -959,7 +991,7 @@ const SnowField = (function () {
         if (maxTX >= minTX && maxTZ >= minTZ) _markDirty(minTX, minTZ, maxTX, maxTZ);
         return {
             cleared: totalVol,
-            dragN: Math.min(11000, totalVol * 420),
+            dragN: Math.min(11000, totalVol * 240),
             outX,
             outZ
         };
@@ -1006,7 +1038,7 @@ const SnowField = (function () {
             return;
         }
 
-        // 1. Snap high-res near mesh to exact world cell grid centered on truck (ZERO vertex crawling!)
+        // 1. Snap high-res near mesh to exact world cell grid centered on truck
         const rx = veh.renderPos ? veh.renderPos.x : veh.pos.x;
         const rz = veh.renderPos ? veh.renderPos.z : veh.pos.z;
         const snapX = Math.round(rx / nearStep) * nearStep;
@@ -1019,7 +1051,7 @@ const SnowField = (function () {
             sharedUniforms.uNearCenter.value.set(rx, rz, 0);
         }
 
-        // 2. Carve strictly under the 4 rolling wheels (NEVER the bumper!)
+        // 2. Carve smooth continuous capsule tracks under the 4 rolling wheels
         const fwdX = Math.sin(veh.heading), fwdZ = Math.cos(veh.heading);
         const leftX = Math.cos(veh.heading), leftZ = -Math.sin(veh.heading);
         const absSpd = Math.abs(veh.speed || 0);
@@ -1043,9 +1075,13 @@ const SnowField = (function () {
             }
 
             const anc = wheelAnchors[i];
+            const isRear = i >= 2;
+            const halfW = isRear ? 0.34 : 0.21;
+            const floorD = isRear ? (0.020 - spin * 0.008) : 0.032;
+
             if (!anc.valid) {
                 anc.x = wx; anc.z = wz; anc.valid = true;
-                carveWheel(wx, wz, fwdX, fwdZ, leftX, leftZ, i >= 2 ? 0.36 : 0.21, i >= 2 ? 0.032 : 0.044, loadFrac, 0);
+                carveWheelSegment(wx, wz, wx, wz, halfW, isRear ? 0.032 : 0.044, loadFrac, 0);
                 continue;
             }
             const dx = wx - anc.x;
@@ -1055,25 +1091,11 @@ const SnowField = (function () {
                 anc.x = wx; anc.z = wz;
                 continue;
             }
-            if (dist >= 0.12) {
-                const steps = Math.min(8, Math.max(1, Math.ceil(dist / 0.14)));
-                const dirX = dx / dist, dirZ = dz / dist;
-                const rgtX = dirZ, rgtZ = -dirX;
-                const isRear = i >= 2;
-                const halfW = isRear ? 0.36 : 0.21;
-                const floorD = isRear ? (0.020 - spin * 0.008) : 0.032;
-                let maxDisp = 0;
-
-                for (let s = 1; s <= steps; s++) {
-                    const t = s / steps;
-                    const sx = anc.x + dx * t;
-                    const sz = anc.z + dz * t;
-                    const disp = carveWheel(sx, sz, dirX, dirZ, rgtX, rgtZ, halfW, floorD, loadFrac, isRear ? spin : 0);
-                    if (disp > maxDisp) maxDisp = disp;
-                }
+            if (dist >= 0.10) {
+                const maxDisp = carveWheelSegment(anc.x, anc.z, wx, wz, halfW, floorD, loadFrac, isRear ? spin : 0);
                 anc.x = wx; anc.z = wz;
 
-                if (maxDisp > 0.024 && absSpd > 1.4 && typeof emitSnowChunk === 'function') {
+                if (maxDisp > 0.022 && absSpd > 1.4 && typeof emitSnowChunk === 'function') {
                     const sideSign = ox >= 0 ? 1 : -1;
                     const backDir = veh.speed >= -0.2 ? -1 : 1;
                     const pwr = Math.min(1.0, absSpd / 11.0);
@@ -1109,6 +1131,7 @@ const SnowField = (function () {
         sampleAt,
         getVisualHeightAt,
         carveWheel,
+        carveWheelSegment,
         carveLightWheel,
         carveFootprint,
         carveBinStep,
