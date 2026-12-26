@@ -209,6 +209,91 @@ function bindFreeCameraControls() {
     bindZoomBtn('btn-cam-zoom-out', 1);
 }
 
+let _radioToastTimer = null;
+function showRadioToast(msg, speak = false) {
+    const el = document.getElementById('radio-toast');
+    if (el) {
+        el.textContent = msg;
+        el.classList.add('show');
+        if (_radioToastTimer) clearTimeout(_radioToastTimer);
+        _radioToastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+    if (typeof audio.playRadioChirp === 'function') audio.playRadioChirp(false);
+    if (speak && state.radioVoiceEnabled && !audio.muted && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(msg.replace(/[^\p{L}\p{N}\s.,!?:-]/gu, ''));
+            u.lang = 'tr-TR';
+            u.rate = 1.05;
+            u.volume = Math.max(0.2, Math.min(1, state.masterVolume || 1));
+            window.speechSynthesis.speak(u);
+        } catch (e) {}
+    }
+}
+
+function toggleCabDrawer(forceVal) {
+    state.cabDrawerOpen = (forceVal !== undefined) ? !!forceVal : !state.cabDrawerOpen;
+    const d = document.getElementById('cab-drawer');
+    if (d) d.classList.toggle('hidden', !state.cabDrawerOpen);
+    updateDockUI();
+}
+
+function toggleHandbrake() {
+    audio.unlock();
+    if (state.childMode) { state.handbrakeOn = false; updateDockUI(); return; }
+    state.handbrakeOn = !state.handbrakeOn;
+    if (typeof audio.playHandbrake === 'function') audio.playHandbrake(state.handbrakeOn);
+    showCameraToast(state.handbrakeOn ? '🅿️ El Freni Çekildi' : 'El Freni Bırakıldı');
+    updateDockUI();
+}
+
+function toggleCabWindow() {
+    audio.unlock();
+    state.windowOpen = !state.windowOpen;
+    if (typeof audio.playWindowMotor === 'function') audio.playWindowMotor(state.windowOpen);
+    showCameraToast(state.windowOpen ? '🪟 Yan Cam Açık' : '🪟 Yan Cam Kapalı');
+    updateDockUI();
+}
+
+function toggleDomeLight() {
+    audio.unlock();
+    state.domeLightOn = !state.domeLightOn;
+    showCameraToast(state.domeLightOn ? '💡 Tavan Lambası Açık' : 'Tavan Lambası Kapalı');
+    updateDockUI();
+}
+
+function toggleChildMode() {
+    state.childMode = !state.childMode;
+    if (state.childMode) {
+        state.handbrakeOn = false;
+        state.fuel = 100;
+        state.sweeperWater = 100;
+    }
+    saveSettings();
+    syncSettingsUI();
+    updateDockUI();
+    if (typeof updateMissionUI === 'function') updateMissionUI();
+    showCameraToast(state.childMode ? '🧸 Çocuk Modu Açık (Sınırsız Yakıt/Su/Hazne)' : 'Çocuk Modu Kapalı');
+}
+
+function toggleDynamicTime() {
+    state.dynamicTimeEnabled = !state.dynamicTimeEnabled;
+    if (state.dynamicTimeEnabled) {
+        state.dayCyclePhase = state.timeOfDay === 0 ? 0.22 : (state.timeOfDay === 1 ? 0.50 : 0.80);
+    }
+    saveSettings();
+    syncSettingsUI();
+    showCameraToast(state.dynamicTimeEnabled ? '🕒 Dinamik Zaman Açık (12 dk döngü)' : 'Dinamik Zaman Kapalı');
+}
+
+function toggleCabRadio() {
+    audio.unlock();
+    state.radioOn = !state.radioOn;
+    if (typeof audio.setRadioEnabled === 'function') audio.setRadioEnabled(state.radioOn);
+    showCameraToast(state.radioOn ? '📻 Kabin Radyosu Açık' : '📻 Kabin Radyosu Kapalı');
+    updateDockUI();
+}
+
 function updateDockUI() {
     const trBtn = document.getElementById('dock-traffic');
     if (trBtn) trBtn.className = state.trafficEnabled ? 'dock-btn active-green' : 'dock-btn';
@@ -243,6 +328,19 @@ function updateDockUI() {
     }
     const pHint = document.getElementById('hint-plow-side');
     if (pHint) pHint.classList.toggle('plow-hint-on', isPlow);
+
+    const cabBtn = document.getElementById('dock-cab');
+    const anyCab = state.cabDrawerOpen || state.handbrakeOn || state.windowOpen || state.domeLightOn || state.radioOn;
+    if (cabBtn) cabBtn.className = anyCab ? 'dock-btn active-sky' : 'dock-btn';
+
+    const hbEl = document.getElementById('cab-handbrake');
+    if (hbEl) hbEl.className = state.handbrakeOn ? 'cab-pill-btn active-red' : 'cab-pill-btn';
+    const winEl = document.getElementById('cab-window');
+    if (winEl) winEl.className = state.windowOpen ? 'cab-pill-btn active-sky' : 'cab-pill-btn';
+    const domEl = document.getElementById('cab-dome');
+    if (domEl) domEl.className = state.domeLightOn ? 'cab-pill-btn active-amber' : 'cab-pill-btn';
+    const radEl = document.getElementById('cab-radio');
+    if (radEl) radEl.className = state.radioOn ? 'cab-pill-btn active-green' : 'cab-pill-btn';
 }
 
 function setGear(g) {
@@ -377,7 +475,11 @@ function saveSettings() {
             pedestriansEnabled: state.pedestriansEnabled,
             showFps: state.showFps,
             mirrorsEnabled: state.mirrorsEnabled,
-            desktopControlsVisible: state.desktopControlsVisible
+            desktopControlsVisible: state.desktopControlsVisible,
+            radioVoiceEnabled: state.radioVoiceEnabled,
+            childMode: state.childMode,
+            dynamicTimeEnabled: state.dynamicTimeEnabled,
+            customPlate: state.customPlate
         }));
     } catch (e) {}
 }
@@ -410,6 +512,10 @@ function loadSettings() {
         if (typeof d.showFps === 'boolean') state.showFps = d.showFps;
         if (typeof d.mirrorsEnabled === 'boolean') state.mirrorsEnabled = d.mirrorsEnabled;
         if (typeof d.desktopControlsVisible === 'boolean') state.desktopControlsVisible = d.desktopControlsVisible;
+        if (typeof d.radioVoiceEnabled === 'boolean') state.radioVoiceEnabled = d.radioVoiceEnabled;
+        if (typeof d.childMode === 'boolean') state.childMode = d.childMode;
+        if (typeof d.dynamicTimeEnabled === 'boolean') state.dynamicTimeEnabled = d.dynamicTimeEnabled;
+        if (typeof d.customPlate === 'string') state.customPlate = d.customPlate.slice(0, 13);
     } catch (e) {}
 }
 
@@ -613,6 +719,31 @@ function syncSettingsUI() {
             ? 'py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold'
             : 'py-2 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
     }
+    const rvB = document.getElementById('set-radio-voice-btn');
+    if (rvB) {
+        rvB.textContent = state.radioVoiceEnabled ? '📻 Telsiz Sesi: Açık' : '📻 Telsiz Sesi: Kapalı';
+        rvB.className = state.radioVoiceEnabled
+            ? 'w-full py-2.5 rounded-xl bg-sky-600/25 border border-sky-400/50 text-sky-200 font-semibold'
+            : 'w-full py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
+    }
+    const cmB = document.getElementById('set-child-mode-btn');
+    if (cmB) {
+        cmB.textContent = state.childMode ? '🧸 Çocuk Modu: Açık' : '🧸 Çocuk Modu: Kapalı';
+        cmB.className = state.childMode
+            ? 'w-full py-2.5 rounded-xl bg-amber-500/25 border border-amber-400/60 text-amber-200 font-semibold'
+            : 'w-full py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
+    }
+    const dtB = document.getElementById('set-dyn-time-btn');
+    if (dtB) {
+        dtB.textContent = state.dynamicTimeEnabled ? '🕒 Dinamik Zaman (12 dk): Açık' : '🕒 Dinamik Zaman (12 dk): Kapalı';
+        dtB.className = state.dynamicTimeEnabled
+            ? 'col-span-2 py-2.5 rounded-xl bg-sky-600/25 border border-sky-400/60 text-sky-200 font-semibold'
+            : 'col-span-2 py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold';
+    }
+    const plIn = document.getElementById('set-plate-input');
+    if (plIn && document.activeElement !== plIn) {
+        plIn.value = state.customPlate || (typeof CityExtras !== 'undefined' ? CityExtras.identity.plate : '');
+    }
 }
 
 function toggleSettingsModal(forceOpen) {
@@ -681,6 +812,10 @@ function resetShift() {
     state.sweeperCargo = 0;
     state.sweptCount = 0;
     state.plowedMeters = 0;
+    state.plowedRoadPct = 0;
+    state.sweeperWater = 100;
+    state.handbrakeOn = false;
+    if (typeof ExtraVehicles !== 'undefined') ExtraVehicles.reset();
     state.plowDown = false;
     state.plowSide = -1;
     state.fuel = 100;
@@ -760,6 +895,32 @@ function bindControls() {
     bindClick('dock-wipers', toggleWipers);
     bindClick('dock-action', triggerContextAction);
     bindClick('dock-plow-side', cyclePlowSide);
+    bindClick('dock-cab', () => toggleCabDrawer());
+    bindClick('cab-handbrake', toggleHandbrake);
+    bindClick('cab-window', toggleCabWindow);
+    bindClick('cab-dome', toggleDomeLight);
+    bindClick('cab-radio', toggleCabRadio);
+    bindClick('set-radio-voice-btn', () => { state.radioVoiceEnabled = !state.radioVoiceEnabled; saveSettings(); syncSettingsUI(); });
+    bindClick('set-child-mode-btn', toggleChildMode);
+    bindClick('set-dyn-time-btn', toggleDynamicTime);
+    const plIn = document.getElementById('set-plate-input');
+    if (plIn) {
+        plIn.addEventListener('change', e => {
+            const v = e.target.value.trim().toUpperCase();
+            if (v && typeof CityExtras !== 'undefined') {
+                state.customPlate = CityExtras.refreshVehiclePlates(v);
+                saveSettings();
+            }
+        });
+    }
+    bindClick('set-plate-rand', () => {
+        if (typeof CityExtras !== 'undefined') {
+            state.customPlate = CityExtras.refreshVehiclePlates('');
+            saveSettings();
+            syncSettingsUI();
+            showCameraToast('🚘 Yeni Plaka: ' + state.customPlate);
+        }
+    });
 
     bindClick('btn-action', triggerContextAction);
     bindClick('btn-cam-free', () => setCameraMode(6));
@@ -836,6 +997,7 @@ function bindControls() {
 
     // PC Keyboard: Simple automatic forward/reverse driving!
     window.addEventListener('keydown', e => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
         audio.unlock();
         const k = e.key.toLowerCase();
         const c = e.code || '';
@@ -859,6 +1021,10 @@ function bindControls() {
         if (c === 'KeyY' && typeof toggleTraffic === 'function') toggleTraffic();
         if (c === 'KeyX') toggleHazards();
         if (c === 'KeyB') toggleBeacon();
+        if (c === 'KeyP' && !e.repeat) toggleHandbrake();
+        if (c === 'KeyK' && !e.repeat) toggleCabWindow();
+        if (c === 'KeyG' && !e.repeat) toggleDomeLight();
+        if (c === 'KeyR' && !e.repeat) toggleCabRadio();
         if (c === 'KeyO') toggleSettingsModal();
         if (e.key === 'Escape') toggleSettingsModal(false);
         if (c === 'KeyH' && !e.repeat) {

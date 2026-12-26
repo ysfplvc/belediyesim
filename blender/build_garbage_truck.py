@@ -930,6 +930,9 @@ def _bm_add_text(bm, text, height, mat_idx, place, depth=0.0, bold=True, spacing
     bpy.data.meshes.remove(me)
 
 
+CAB_DEPT = "TEM\u0130ZL\u0130K \u0130\u015eLER\u0130"      # kapidaki mudurluk adi; ayni kabini kullanan araclar degistirir
+
+
 def build_door_and_brand(bm):
     """Kapi: gomme kol, kilit, mentese, alt citali, esik, tutamak, belediye yazisi. On: BORVAN amblemi (uydurma marka)."""
     GLOSS, CHROME, GREEN, RUBBER, AMBER = 8, 9, 10, 1, 4
@@ -957,7 +960,7 @@ def build_door_and_brand(bm):
         # belediye yazisi (kapi paneli, camin alti)
         side = lambda u, v, d, yc, zc, s=sx: (s * (X + 0.0012 + d), yc + s * u, zc + v)
         _bm_add_text(bm, "BELED\u0130YE", 0.074, GREEN, lambda u, v, d: side(u, v, d, -2.60, 1.585), spacing=1.08)
-        _bm_add_text(bm, "TEM\u0130ZL\u0130K \u0130\u015eLER\u0130", 0.034, GREEN, lambda u, v, d: side(u, v, d, -2.60, 1.505), spacing=1.10)
+        _bm_add_text(bm, CAB_DEPT, 0.034, GREEN, lambda u, v, d: side(u, v, d, -2.60, 1.505), spacing=1.10)
 
     # On: parlak siyah marka bandi + krom cizgi + harfler + amblem
     slope = -math.atan2(0.02, 0.72)

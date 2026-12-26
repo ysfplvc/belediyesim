@@ -66,7 +66,7 @@ const _COCKPIT_VERT = `
     }`;
 
 const _COCKPIT_FRAG = `
-    uniform vec3 uColor, uDetailCh, uEye, uAmb, uSunDir, uSunCol, uSky, uGround, uGlow;
+    uniform vec3 uColor, uDetailCh, uEye, uAmb, uSunDir, uSunCol, uSky, uGround, uGlow, uDomeGlow;
     uniform float uGloss, uSoft, uMetal, uDetailK, uDetailA;
     uniform sampler2D uDetail, uLight;
     #ifdef BAKED
@@ -143,6 +143,10 @@ const _COCKPIT_FRAG = `
         float a1 = dot(g1, g1), a2 = dot(g2, g2);
         light += uGlow * (max(dot(N, g1) / sqrt(a1 + 1e-4), 0.0) / (1.0 + 14.0 * a1)
                         + 0.7 * max(dot(N, g2) / sqrt(a2 + 1e-4), 0.0) / (1.0 + 14.0 * a2)) * (0.35 + 0.65 * occ);
+        // Kabin tavan lambasi (0 PointLight, yumusak sicak ic aydinlatma)
+        vec3 gDome = vec3(0.0, 2.66, 2.75) - vP;
+        float aDome = dot(gDome, gDome);
+        light += uDomeGlow * (0.28 + 0.72 * max(dot(N, gDome) / sqrt(aDome + 1e-4), 0.0)) / (1.0 + 1.45 * aDome);
 
         vec3 col = base * light * (1.0 - 0.75 * uMetal);
 
@@ -280,7 +284,7 @@ function _installBlenderCockpit(root, light, detail) {
     const u = cockpitGLB.u = {
         uLight: { value: light }, uDetail: { value: detail },
         uCabInv: { value: new THREE.Matrix4() },
-        uEye: v3(), uAmb: v3(), uSunDir: v3(), uSunCol: v3(), uSky: v3(), uGround: v3(), uGlow: v3()
+        uEye: v3(), uAmb: v3(), uSunDir: v3(), uSunCol: v3(), uSky: v3(), uGround: v3(), uGlow: v3(), uDomeGlow: v3()
     };
     const cache = {};
     const cabMat = (name, baked) => {
@@ -441,6 +445,30 @@ function _installBlenderCockpit(root, light, detail) {
     wheel.rotation.order = 'XYZ';
     steeringWheel = wheel;
 
+    // Sallanan nazar boncugu kabin susu (1 hafif mesh, surucunun onunu kapatmadan orta ustte)
+    const charmPivot = new THREE.Group();
+    charmPivot.name = 'Cab_Charm_Pivot';
+    charmPivot.position.set(0.0, 2.63, 3.24);
+    const cord = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0022, 0.0022, 0.11, 6),
+        new THREE.MeshBasicMaterial({ color: 0x1e293b })
+    );
+    cord.position.y = -0.055;
+    charmPivot.add(cord);
+    const bead = new THREE.Mesh(
+        new THREE.CircleGeometry(0.032, 18),
+        new THREE.MeshBasicMaterial({
+            map: (typeof Tex !== 'undefined' && Tex.nazarCharm) ? Tex.nazarCharm : null,
+            color: 0xffffff,
+            transparent: true,
+            side: THREE.DoubleSide
+        })
+    );
+    bead.position.y = -0.125;
+    charmPivot.add(bead);
+    root.add(charmPivot);
+    cockpitGLB.charmPivot = charmPivot;
+
     root.name = 'Blender_Cockpit';
     cockpitInteriorGroup.add(root);
     cockpitGLB.loaded = true;
@@ -476,7 +504,15 @@ function updateBlenderCockpit() {
         u.uSunCol.value.set(sunLight.color.r, sunLight.color.g, sunLight.color.b).multiplyScalar(s);
     }
     cockpitGLB.decalMat.color.setHex(m.icon);
-    cockpitGLB.domeMat.color.setHex(m.dome);
+    const domeVal = state.domeLightOn ? (state.timeOfDay === 2 ? 1.45 : 0.45) : 0.0;
+    u.uDomeGlow.value.set(1.0, 0.88, 0.68).multiplyScalar(domeVal);
+    cockpitGLB.domeMat.color.setHex(state.domeLightOn ? 0xfff3c4 : m.dome);
+
+    // Sol surucu cami acilinca yan yagis katmani yumusakca asagi iner
+    if (typeof sideWindowWeatherMeshes !== 'undefined' && sideWindowWeatherMeshes[0]) {
+        const wOpen = state.windowOpenAmt || 0;
+        sideWindowWeatherMeshes[0].position.y = 2.1475 - wOpen * 0.56;
+    }
     const ptoOn = state.sweeperActive || state.isAnimating || (state.activeVehicle === 'snowplow' && state.plowDown);
     cockpitGLB.ptoMat.color.setHex(ptoOn ? 0x22c55e : 0x14532d);
     if (cockpitGLB.idleMirrorMat) cockpitGLB.idleMirrorMat.color.setRGB(m.sky[0] * 0.85, m.sky[1] * 0.85, m.sky[2] * 0.85);
@@ -646,4 +682,10 @@ function bindCockpitLook() {
         pinch = read(e);
     }, { passive: true });
     canvas.addEventListener('touchcancel', () => { pinch = null; }, { passive: true });
+}
+
+function updateCabCharm() {
+    if (!cockpitGLB.charmPivot || typeof vehicle === 'undefined') return;
+    cockpitGLB.charmPivot.rotation.z = vehicle.charmRoll || 0;
+    cockpitGLB.charmPivot.rotation.x = vehicle.charmPitch || 0;
 }

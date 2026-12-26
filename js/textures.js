@@ -296,9 +296,41 @@ function updateDashboardTexture(kmh, rpmNorm, gear, lightsOn) {
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(text, px + 33, 264);
     };
-    drawPill(404, 'FAR', lightsOn, '#38bdf8');
-    drawPill(479, 'İKAZ', beaconOn, '#f59e0b');
-    drawPill(554, 'DÖRTLÜ', hazardsOn, '#ef4444');
+    const hbOn = (typeof state !== 'undefined' && !!state.handbrakeOn && !state.childMode);
+    const lowFuel = fuelVal < 20;
+    const isPlow = (typeof state !== 'undefined' && state.activeVehicle === 'snowplow');
+    const isSwp = (typeof state !== 'undefined' && state.activeVehicle === 'sweeper');
+    const workOn = isPlow ? !!state.plowDown : (isSwp ? !!state.sweeperActive : false);
+    const cargoFull = isSwp ? (state.sweeperCargo >= 90) : (state.totalBins > 0 && state.cargoCount >= state.totalBins);
+
+    // 2 satirli net gosterge paneli LED'leri
+    const drawLed = (px, py, pw, text, on, onCol) => {
+        ctx.fillStyle = on ? onCol : '#16202d';
+        ctx.fillRect(px, py, pw, 22);
+        ctx.fillStyle = on ? '#071018' : '#4b5b70';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(text, px + pw * 0.5, py + 11.5);
+    };
+    drawLed(396, 238, 54, 'FAR', lightsOn, '#38bdf8');
+    drawLed(455, 238, 54, 'İKAZ', beaconOn, '#f59e0b');
+    drawLed(514, 238, 58, 'DÖRTLÜ', hazardsOn, '#ef4444');
+    drawLed(577, 238, 50, 'P', hbOn, '#ef4444');
+
+    drawLed(396, 265, 72, isPlow ? 'BIÇAK' : 'SÜPÜR', workOn, '#22c55e');
+    drawLed(474, 265, 72, 'YAKIT', lowFuel, '#ef4444');
+    drawLed(552, 265, 75, 'DOLU', cargoFull, '#f59e0b');
+
+    // Geri vitesteyken kokpit LCD icinde mini park sensoru cubugu (0 GPU yuku)
+    if (gear === 'R' && typeof vehicle !== 'undefined' && vehicle.rearSensorDist < 5.5) {
+        const d = vehicle.rearSensorDist;
+        const bars = d < 0.85 ? 4 : (d < 1.8 ? 3 : (d < 3.1 ? 2 : 1));
+        const cols = ['#22c55e', '#facc15', '#f97316', '#ef4444'];
+        for (let b = 0; b < 4; b++) {
+            ctx.fillStyle = b < bars ? cols[b] : '#1c2836';
+            ctx.fillRect(408 + b * 52, 34, 46, 8);
+        }
+    }
 
     if (Tex.dashTex) Tex.dashTex.needsUpdate = true;
 }
@@ -2163,6 +2195,55 @@ function buildTextures() {
     Tex.snowRough.wrapS = Tex.snowRough.wrapT = THREE.RepeatWrapping;
     Tex.snowRough.repeat.set(16, 16);
     Tex.snowRough.anisotropy = 8;
+
+    // 15C. Asfalt uzeri doner cakar halesi (PointLight yerine 0 maliyetli Additive decal!)
+    const bgC = document.createElement('canvas');
+    bgC.width = 128; bgC.height = 128;
+    const bgX = bgC.getContext('2d');
+    const bgG = bgX.createRadialGradient(64, 64, 4, 64, 64, 62);
+    bgG.addColorStop(0.0, 'rgba(255, 165, 20, 0.65)');
+    bgG.addColorStop(0.35, 'rgba(255, 130, 0, 0.34)');
+    bgG.addColorStop(0.75, 'rgba(255, 105, 0, 0.10)');
+    bgG.addColorStop(1.0, 'rgba(255, 90, 0, 0.0)');
+    bgX.fillStyle = bgG; bgX.fillRect(0, 0, 128, 128);
+    // Yonlu donen isik huzmesi
+    const beamG = bgX.createLinearGradient(64, 64, 128, 64);
+    beamG.addColorStop(0, 'rgba(255, 210, 90, 0.52)');
+    beamG.addColorStop(1, 'rgba(255, 130, 0, 0.0)');
+    bgX.fillStyle = beamG;
+    bgX.beginPath(); bgX.moveTo(64, 64); bgX.arc(64, 64, 62, -0.42, 0.42); bgX.closePath(); bgX.fill();
+    Tex.beaconGlow = new THREE.CanvasTexture(bgC);
+    Tex.beaconGlow.encoding = THREE.sRGBEncoding;
+
+    // 15D. Kabin ici nazar boncugu susu dokusu (64x64)
+    const nzC = document.createElement('canvas');
+    nzC.width = 128; nzC.height = 128;
+    const nz = nzC.getContext('2d');
+    nz.clearRect(0, 0, 128, 128);
+    [[58, '#0c3b96'], [40, '#f8fafc'], [25, '#38bdf8'], [12, '#09111d']].forEach(([r, col]) => {
+        nz.fillStyle = col; nz.beginPath(); nz.arc(64, 64, r, 0, Math.PI * 2); nz.fill();
+    });
+    nz.fillStyle = 'rgba(255,255,255,0.65)';
+    nz.beginPath(); nz.arc(54, 52, 6, 0, Math.PI * 2); nz.fill();
+    Tex.nazarCharm = new THREE.CanvasTexture(nzC);
+    Tex.nazarCharm.encoding = THREE.sRGBEncoding;
+
+    // 15E. Kapali belediye garaji kepenk kapisi dokusu
+    const gdC = document.createElement('canvas');
+    gdC.width = 256; gdC.height = 256;
+    const gd = gdC.getContext('2d');
+    gd.fillStyle = '#475569'; gd.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 16) {
+        gd.fillStyle = y % 32 === 0 ? '#55657a' : '#3e4c5e';
+        gd.fillRect(4, y + 2, 248, 12);
+        gd.fillStyle = 'rgba(15,23,42,0.45)';
+        gd.fillRect(4, y + 14, 248, 2);
+    }
+    gd.strokeStyle = '#1e293b'; gd.lineWidth = 10; gd.strokeRect(5, 5, 246, 246);
+    gd.fillStyle = '#f59e0b';
+    for (let x = 16; x < 240; x += 32) gd.fillRect(x, 224, 16, 14);
+    Tex.garageDoor = new THREE.CanvasTexture(gdC);
+    Tex.garageDoor.encoding = THREE.sRGBEncoding;
 
     // 16. Dynamic Windshield & Side Window Weather Layers
     makeWindshieldWeatherCanvas();

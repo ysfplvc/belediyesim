@@ -11,6 +11,7 @@ const StreamWorld = (function () {
     let iceMesh = null;
 
     let waterUniforms = null;
+    let windUniform = { value: 0 };
 
     // Kivrimli kiyi: su kenarinin eksene uzakligi (side -1 bati, +1 dogu)
     function _shoreW(z, side) {
@@ -285,13 +286,29 @@ const StreamWorld = (function () {
             }
         }
         const d = new THREE.Object3D(), tint = new THREE.Color();
-        const plant = (list, map, snowMap, w, h, label, col) => {
+        const plant = (list, map, snowMap, w, h, label, col, sway = 0) => {
             const geo = new THREE.PlaneGeometry(w, h);
             geo.translate(0, h * 0.46, 0);
             const nr = geo.attributes.normal;                                  // isik yukaridan gelsin: iki yuz de ayni parlaklikta
             for (let i = 0; i < nr.count; i++) nr.setXYZ(i, 0, 1, 0);
             const mat = registerSnowMaterial(new THREE.MeshStandardMaterial({ map, alphaTest: 0.40, side: THREE.DoubleSide, roughness: 0.92 }),
                 { label, snowMap, snowColor: 0xf2f7fc, snowBlend: 0.55, snowRoughness: 0.95 });
+            if (sway > 0) {
+                mat.customProgramCacheKey = () => 'stream_reed_wind_' + sway.toFixed(2);
+                mat.onBeforeCompile = sh => {
+                    sh.uniforms.uWindT = windUniform;
+                    sh.vertexShader = sh.vertexShader
+                        .replace('#include <common>', '#include <common>\nuniform float uWindT;')
+                        .replace('#include <begin_vertex>', `
+                            #include <begin_vertex>
+                            float _tip = clamp(uv.y, 0.0, 1.0);
+                            vec4 _wBase = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+                            float _ph = uWindT * 2.1 + _wBase.z * 0.32 + _wBase.x * 0.5;
+                            transformed.x += sin(_ph) * ${sway.toFixed(3)} * _tip * _tip;
+                            transformed.z += cos(_ph * 0.8) * ${(sway * 0.6).toFixed(3)} * _tip * _tip;
+                        `);
+                };
+            }
             const im = new THREE.InstancedMesh(geo, mat, list.length * 2);
             list.forEach(([dx, z, s], i) => {
                 const yaw = rnd() * 3.14, sh = col[3] * (0.85 + rnd() * 0.3);
@@ -308,9 +325,9 @@ const StreamWorld = (function () {
             im.receiveShadow = true;
             scene.add(im);
         };
-        plant(tufts, Tex.grassTuft, Tex.grassTuftSnow, 0.95, 0.72, 'streamTuftMat (Dere Kıyısı Otları)', [1.0, 1.05, 0.80, 1.05]);
-        plant(reeds, Tex.reeds, Tex.reedsSnow, 0.95, 1.55, 'streamReedMat (Sazlar)', [1, 1, 1, 1]);
-        plant(bushes, Tex.bushCluster, Tex.bushSnow, 1.95, 1.38, 'streamBushMat (Dere Çalıları)', [1, 1, 0.9, 1]);
+        plant(tufts, Tex.grassTuft, Tex.grassTuftSnow, 0.95, 0.72, 'streamTuftMat (Dere Kıyısı Otları)', [1.0, 1.05, 0.80, 1.05], 0.05);
+        plant(reeds, Tex.reeds, Tex.reedsSnow, 0.95, 1.55, 'streamReedMat (Sazlar)', [1, 1, 1, 1], 0.16);
+        plant(bushes, Tex.bushCluster, Tex.bushSnow, 1.95, 1.38, 'streamBushMat (Dere Çalıları)', [1, 1, 0.9, 1], 0.0);
     }
 
     function _makeIceTex() {
@@ -597,6 +614,7 @@ const StreamWorld = (function () {
     }
 
     function update(dt) {
+        windUniform.value = (windUniform.value + dt) % 2000;
         if (waterMesh && waterMesh.visible) waterUniforms.uT.value = (waterUniforms.uT.value + dt) % 2000;
     }
 

@@ -746,7 +746,7 @@ function buildTailgateAndLifter() {
     beaconInnerBeam.position.y = 0.12;
     beaconLight.add(beaconInnerBeam);
     // Rotating amber PointLight reflecting on nearby buildings & road!
-    beaconPointLight = new THREE.PointLight(0xff8c00, 1.4, 18, 2);
+    beaconPointLight = new THREE.PointLight(0xff8c00, 0.0, 18, 2);
     beaconPointLight.position.set(0, 0.25, -0.35);
     beaconInnerBeam.add(beaconPointLight);
     // Red brake glow behind truck
@@ -860,6 +860,25 @@ function buildTruckHierarchy() {
     );
     contactShadowMesh.position.set(0, 0.072, -0.1);
     truckRoot.add(contactShadowMesh);
+
+    // 0-PointLight doner turuncu cakar asfalt halesi (Bloom + Additive decal)
+    if (typeof Tex !== 'undefined' && Tex.beaconGlow) {
+        const bgGeo = new THREE.PlaneGeometry(11.5, 11.5);
+        bgGeo.rotateX(-Math.PI / 2);
+        const bgMat = new THREE.MeshBasicMaterial({
+            map: Tex.beaconGlow,
+            color: 0xff9800,
+            transparent: true,
+            opacity: 0.0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+        beaconGroundGlow = new THREE.Mesh(bgGeo, bgMat);
+        beaconGroundGlow.name = 'Beacon_Ground_Glow';
+        beaconGroundGlow.position.set(0, 0.088, -0.4);
+        beaconGroundGlow.renderOrder = 10;
+        truckRoot.add(beaconGroundGlow);
+    }
 
     scene.add(truckRoot);
 

@@ -229,17 +229,29 @@ function animate(now) {
         updateVehiclePhysics(dt, elapsed);
         if (typeof updateFuelAttendant === 'function') updateFuelAttendant(dt, elapsed);
         if (typeof updateBlenderVehicles === 'function') updateBlenderVehicles(dt, elapsed);
+        if (typeof ExtraVehicles !== 'undefined') ExtraVehicles.update(dt, elapsed);
         if (typeof updateActiveSequence === 'function') updateActiveSequence(dt);
         if (typeof updateLivingCity === 'function') updateLivingCity(dt);
+        if (typeof CityExtras !== 'undefined' && typeof CityExtras.update === 'function') {
+            CityExtras.update(dt, elapsed);
+        }
         updateLandfillGate(dt, elapsed);
         updateHopperTrash(dt);
         DumpTrash.update(dt);
         updateParticles(dt);
         if (typeof updateWeather === 'function') updateWeather(dt, elapsed);
+        if (typeof updateDynamicTime === 'function') updateDynamicTime(dt);
+        if (typeof updateWashStation === 'function') updateWashStation(dt);
         if (typeof StreamWorld !== 'undefined' && typeof StreamWorld.update === 'function') StreamWorld.update(dt);
         if (typeof TrainWorld !== 'undefined' && typeof TrainWorld.update === 'function') TrainWorld.update(dt, elapsed);
         checkInteractions();
         updateCamera(dt, elapsed);
+        if (typeof updateCabCharm === 'function') updateCabCharm();
+        if (typeof updateParkSensorUI === 'function') updateParkSensorUI();
+        if (typeof audio.updateRadio === 'function') audio.updateRadio(dt);
+        if (typeof audio.updateAmbientEnvironment === 'function') {
+            audio.updateAmbientEnvironment(vehicle.pos.x, vehicle.pos.z, state.timeOfDay || 0, state.weather || 0, dt);
+        }
 
         // Shift timer starts once player accelerates
         if (!state.shiftStarted && Math.abs(vehicle.speed) > 0.35) state.shiftStarted = true;
@@ -256,14 +268,15 @@ function animate(now) {
         }
 
         const tod = TIME_MODES[state.timeOfDay] || TIME_MODES[0];
+        const sunPos = (typeof getActiveSunPos === 'function') ? getActiveSunPos() : tod.sunPos;
         const sunAnchor = vehicle.renderPos || vehicle.pos;
-        sunLight.position.set(sunAnchor.x + tod.sunPos[0], tod.sunPos[1], sunAnchor.z + tod.sunPos[2]);
+        sunLight.position.set(sunAnchor.x + sunPos[0], sunPos[1], sunAnchor.z + sunPos[2]);
         sunLight.target.position.copy(sunAnchor);
 
         // Keep sky dome & sun centered cleanly on camera (zero per-frame allocation)
         if (skyDomeMesh) skyDomeMesh.position.set(camera.position.x, 0, camera.position.z);
         if (sunDiscMesh && sunHaloMesh) {
-            _animSunDir.set(tod.sunPos[0], tod.sunPos[1], tod.sunPos[2]).normalize();
+            _animSunDir.set(sunPos[0], sunPos[1], sunPos[2]).normalize();
             sunDiscMesh.position.copy(camera.position).addScaledVector(_animSunDir, 410);
             sunHaloMesh.position.copy(camera.position).addScaledVector(_animSunDir, 395);
         }

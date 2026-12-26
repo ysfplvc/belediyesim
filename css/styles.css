@@ -617,3 +617,52 @@ body.tablet-mode #speedo-cluster {
 .action-pulse {
     animation: pulseAction 1.4s infinite;
 }
+
+.radio-toast {
+    margin-top: 4px;
+    padding: 4px 12px;
+    border-radius: 9999px;
+    background: rgba(10, 22, 36, 0.88);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #e0f2fe;
+    font-size: 11px;
+    font-weight: 700;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 0.22s ease, transform 0.22s ease;
+    white-space: nowrap;
+    max-width: 82vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.radio-toast.show { opacity: 1; transform: translateY(0); }
+
+.cab-pill-btn {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 10px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(15, 23, 36, 0.85);
+    color: #cbd5e1;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.cab-pill-btn:hover { background: rgba(30, 41, 59, 0.95); color: #ffffff; }
+.cab-pill-btn.active-red { background: rgba(239, 68, 68, 0.24); border-color: rgba(248, 113, 113, 0.72); color: #fecaca; }
+.cab-pill-btn.active-sky { background: rgba(14, 165, 233, 0.24); border-color: rgba(56, 189, 248, 0.72); color: #bae6fd; }
+.cab-pill-btn.active-amber { background: rgba(245, 158, 11, 0.24); border-color: rgba(251, 191, 36, 0.72); color: #fde68a; }
+.cab-pill-btn.active-green { background: rgba(34, 197, 94, 0.24); border-color: rgba(74, 222, 128, 0.72); color: #bbf7d0; }
+
+#park-sensor-bar.park-danger {
+    border-color: rgba(244, 63, 94, 0.85);
+    box-shadow: 0 0 14px rgba(244, 63, 94, 0.45);
+}

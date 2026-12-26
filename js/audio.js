@@ -45,6 +45,26 @@ class DieselTruckAudio {
         this._hydraulicBusyUntil = 0;
         this.wasBraking = false;
         this._lastWiperSfxMs = 0;
+        this.cabFilter = null;
+        this.echoSend = null;
+        this.echoDelay = null;
+        this.echoFeedback = null;
+        this.wetSprayGain = null;
+        this.snowCrunchGain = null;
+        this.streamWaterGain = null;
+        this.cricketGain = null;
+        this._hornStageTimer = null;
+        this._hornHeld = false;
+        this._lastParkBeepMs = 0;
+        this._lastRailClackMs = 0;
+        this._lastBumpSfxMs = 0;
+        this._lastGullMs = 0;
+        this._cricketTimer = 0;
+        this.radioOn = false;
+        this._radioTimer = 0;
+        this._radioStep = 0;
+        this.radioGain = null;
+        this.washGain = null;
     }
 
     unlock() {
@@ -83,6 +103,30 @@ class DieselTruckAudio {
             this.compressor.release.value = 0.18;
             this.masterGain.connect(this.compressor);
             this.compressor.connect(this.ctx.destination);
+
+            // Kabin disi sesler bu filtreden gecer: kokpitte cam kapaliyken boguk, cam acik/dis kamerada net!
+            this.cabFilter = this.ctx.createBiquadFilter();
+            this.cabFilter.type = 'lowpass';
+            this.cabFilter.frequency.value = 16000;
+            this.cabFilter.Q.value = 0.65;
+            this.cabFilter.connect(this.masterGain);
+
+            // Hangar / kopru / tunel icin hafif akustik yanki (0 GPU yuku)
+            this.echoSend = this.ctx.createGain();
+            this.echoSend.gain.value = 0.0001;
+            this.echoDelay = this.ctx.createDelay(0.5);
+            this.echoDelay.delayTime.value = 0.145;
+            const echoLP = this.ctx.createBiquadFilter();
+            echoLP.type = 'lowpass';
+            echoLP.frequency.value = 1350;
+            this.echoFeedback = this.ctx.createGain();
+            this.echoFeedback.gain.value = 0.28;
+            this.cabFilter.connect(this.echoSend);
+            this.echoSend.connect(this.echoDelay);
+            this.echoDelay.connect(echoLP);
+            echoLP.connect(this.echoFeedback);
+            this.echoFeedback.connect(this.echoDelay);
+            echoLP.connect(this.masterGain);
 
             // Warm diesel lowpass filter (cuts harsh buzz, keeps deep woody diesel growl!)
             this.engineFilter = this.ctx.createBiquadFilter();
@@ -146,7 +190,7 @@ class DieselTruckAudio {
 
             this.engineFilter.connect(this.engineFilter2);
             this.engineFilter2.connect(this.engineGain);
-            this.engineGain.connect(this.masterGain);
+            this.engineGain.connect(this.cabFilter);
 
             // Deep exhaust rumble noise (brown noise bandpass 110–300Hz)
             this.exhaustNoise = this.ctx.createBufferSource();
@@ -163,7 +207,7 @@ class DieselTruckAudio {
 
             this.exhaustNoise.connect(this.exhaustFilter);
             this.exhaustFilter.connect(this.exhaustGain);
-            this.exhaustGain.connect(this.masterGain);
+            this.exhaustGain.connect(this.cabFilter);
 
             // Road / Tire Rolling Hum (scales smoothly with vehicle speed!)
             this.roadNoise = this.ctx.createBufferSource();
@@ -173,7 +217,7 @@ class DieselTruckAudio {
             rFilter.type = 'bandpass'; rFilter.frequency.value = 340; rFilter.Q.value = 0.7;
             this.roadGain = this.ctx.createGain();
             this.roadGain.gain.value = 0.0;
-            this.roadNoise.connect(rFilter); rFilter.connect(this.roadGain); this.roadGain.connect(this.masterGain);
+            this.roadNoise.connect(rFilter); rFilter.connect(this.roadGain); this.roadGain.connect(this.cabFilter);
 
             // Subtle ambient city wind bed so idle moments feel alive
             const ambSrc = this.ctx.createBufferSource();
@@ -182,7 +226,7 @@ class DieselTruckAudio {
             ambF.type = 'lowpass'; ambF.frequency.value = 180;
             this.ambientGain = this.ctx.createGain();
             this.ambientGain.gain.value = 0.032;
-            ambSrc.connect(ambF); ambF.connect(this.ambientGain); this.ambientGain.connect(this.masterGain);
+            ambSrc.connect(ambF); ambF.connect(this.ambientGain); this.ambientGain.connect(this.cabFilter);
 
             // Road Sweeper vacuum suction & bristle brushing loop
             this.sweeperNoise = this.ctx.createBufferSource();
@@ -192,7 +236,7 @@ class DieselTruckAudio {
             swF.type = 'bandpass'; swF.frequency.value = 620; swF.Q.value = 1.2;
             this.sweeperGain = this.ctx.createGain();
             this.sweeperGain.gain.value = 0.0;
-            this.sweeperNoise.connect(swF); swF.connect(this.sweeperGain); this.sweeperGain.connect(this.masterGain);
+            this.sweeperNoise.connect(swF); swF.connect(this.sweeperGain); this.sweeperGain.connect(this.cabFilter);
 
             this.cylOsc1.start();
             this.cylOsc2.start();
@@ -202,6 +246,51 @@ class DieselTruckAudio {
             this.roadNoise.start();
             ambSrc.start();
             this.sweeperNoise.start();
+
+            // Islak asfalt su sicrama ugultusu
+            const wetSrc = this.ctx.createBufferSource();
+            wetSrc.buffer = this.whiteBuffer; wetSrc.loop = true;
+            const wetF = this.ctx.createBiquadFilter();
+            wetF.type = 'bandpass'; wetF.frequency.value = 1480; wetF.Q.value = 0.65;
+            this.wetSprayGain = this.ctx.createGain();
+            this.wetSprayGain.gain.value = 0.0001;
+            wetSrc.connect(wetF); wetF.connect(this.wetSprayGain); this.wetSprayGain.connect(this.cabFilter);
+            wetSrc.start();
+
+            // Karda ezilen kar kitirtisi
+            const snowSrc = this.ctx.createBufferSource();
+            snowSrc.buffer = this.whiteBuffer; snowSrc.loop = true;
+            const snowF = this.ctx.createBiquadFilter();
+            snowF.type = 'bandpass'; snowF.frequency.value = 690; snowF.Q.value = 1.45;
+            this.snowCrunchGain = this.ctx.createGain();
+            this.snowCrunchGain.gain.value = 0.0001;
+            snowSrc.connect(snowF); snowF.connect(this.snowCrunchGain); this.snowCrunchGain.connect(this.cabFilter);
+            snowSrc.start();
+
+            // Dere suyu akis sesi (x = -48 yakininda duyulur, karda donunca susar)
+            const strSrc = this.ctx.createBufferSource();
+            strSrc.buffer = this.brownBuffer; strSrc.loop = true;
+            const strF = this.ctx.createBiquadFilter();
+            strF.type = 'bandpass'; strF.frequency.value = 480; strF.Q.value = 0.55;
+            this.streamWaterGain = this.ctx.createGain();
+            this.streamWaterGain.gain.value = 0.0001;
+            strSrc.connect(strF); strF.connect(this.streamWaterGain); this.streamWaterGain.connect(this.cabFilter);
+            strSrc.start();
+
+            // Kabin radyosu cikis hatti (kabin icinde net, cabFilter disinda)
+            this.radioGain = this.ctx.createGain();
+            this.radioGain.gain.value = 0.0001;
+            this.radioGain.connect(this.masterGain);
+
+            // Yikama istasyonu tazyikli su sesi (0 GPU yuku)
+            const washSrc = this.ctx.createBufferSource();
+            washSrc.buffer = this.whiteBuffer; washSrc.loop = true;
+            const washF = this.ctx.createBiquadFilter();
+            washF.type = 'bandpass'; washF.frequency.value = 2150; washF.Q.value = 0.75;
+            this.washGain = this.ctx.createGain();
+            this.washGain.gain.value = 0.0001;
+            washSrc.connect(washF); washF.connect(this.washGain); this.washGain.connect(this.cabFilter);
+            washSrc.start();
         } catch (e) {}
     }
 
@@ -406,26 +495,57 @@ class DieselTruckAudio {
 
     startHorn() {
         this.unlock();
-        if (!this.ctx || this.muted || this.hornNodes) return;
+        if (!this.ctx || this.muted || this._hornHeld) return;
+        this._hornHeld = true;
         const now = this.ctx.currentTime;
-        const f = this.ctx.createBiquadFilter();
-        f.type = 'lowpass'; f.frequency.value = 1350;
-        const g = this.ctx.createGain();
-        g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.22, now + 0.03);
-        const oscs = [176, 222].map(freq => {
+        const out = this.cabFilter || this.masterGain;
+
+        // 1. Kademe: Kisa basista net sehir ici kornasi (392Hz + 494Hz)
+        const f1 = this.ctx.createBiquadFilter();
+        f1.type = 'lowpass'; f1.frequency.value = 1850;
+        const g1 = this.ctx.createGain();
+        g1.gain.setValueAtTime(0.001, now);
+        g1.gain.linearRampToValueAtTime(0.18, now + 0.025);
+        const cityOscs = [392, 494].map(freq => {
             const o = this.ctx.createOscillator();
-            o.type = 'sawtooth';
-            o.frequency.value = freq;
-            o.connect(f);
-            o.start(now);
+            o.type = 'sawtooth'; o.frequency.value = freq;
+            o.connect(f1); o.start(now);
             return o;
         });
-        f.connect(g); g.connect(this.masterGain);
-        this.hornNodes = { oscs, g };
+        f1.connect(g1); g1.connect(out);
+        this.hornNodes = { oscs: cityOscs, g: g1, stage: 1 };
+
+        // 2. Kademe: 260 ms basili tutulursa derin havali kamyon kornasina gecer!
+        if (this._hornStageTimer) clearTimeout(this._hornStageTimer);
+        this._hornStageTimer = setTimeout(() => {
+            if (!this._hornHeld || !this.ctx || this.muted) return;
+            const t = this.ctx.currentTime;
+            if (this.hornNodes && this.hornNodes.stage === 1) {
+                const prev = this.hornNodes;
+                prev.g.gain.cancelScheduledValues(t);
+                prev.g.gain.setTargetAtTime(0.0001, t, 0.035);
+                prev.oscs.forEach(o => { try { o.stop(t + 0.14); } catch (e) {} });
+            }
+            const f2 = this.ctx.createBiquadFilter();
+            f2.type = 'lowpass'; f2.frequency.value = 1280;
+            const g2 = this.ctx.createGain();
+            g2.gain.setValueAtTime(0.001, t);
+            g2.gain.linearRampToValueAtTime(0.26, t + 0.055);
+            const airOscs = [156, 196, 312].map((freq, idx) => {
+                const o = this.ctx.createOscillator();
+                o.type = idx === 2 ? 'triangle' : 'sawtooth';
+                o.frequency.value = freq;
+                o.connect(f2); o.start(t);
+                return o;
+            });
+            f2.connect(g2); g2.connect(out);
+            this.hornNodes = { oscs: airOscs, g: g2, stage: 2 };
+        }, 260);
     }
 
     stopHorn() {
+        this._hornHeld = false;
+        if (this._hornStageTimer) { clearTimeout(this._hornStageTimer); this._hornStageTimer = null; }
         if (!this.hornNodes || !this.ctx) return;
         const now = this.ctx.currentTime;
         const { oscs, g } = this.hornNodes;
@@ -696,7 +816,7 @@ class DieselTruckAudio {
             this.weatherGain.gain.value = 0.0001;
             src.connect(this.weatherFilter);
             this.weatherFilter.connect(this.weatherGain);
-            this.weatherGain.connect(this.masterGain);
+            this.weatherGain.connect(this.cabFilter || this.masterGain);
             src.start(now);
             this.weatherSrc = src;
         }
@@ -868,7 +988,7 @@ class DieselTruckAudio {
             lp.type = 'lowpass'; lp.frequency.value = 185;
             this.trainRumbleGain = this.ctx.createGain();
             this.trainRumbleGain.gain.value = 0.0001;
-            src.connect(lp); lp.connect(this.trainRumbleGain); this.trainRumbleGain.connect(this.masterGain);
+            src.connect(lp); lp.connect(this.trainRumbleGain); this.trainRumbleGain.connect(this.cabFilter || this.masterGain);
             src.start(now);
         }
         if (this.muted || !active || dist >= 72) {
@@ -877,6 +997,348 @@ class DieselTruckAudio {
             const att = Math.max(0, 1.0 - dist / 72.0);
             this.trainRumbleGain.gain.setTargetAtTime(att * att * 0.19, now, 0.14);
         }
+    }
+
+    updateCabinAcoustics(inCockpit, windowOpenAmt = 0, reverbAmt = 0) {
+        if (!this.ctx || !this.started) return;
+        const now = this.ctx.currentTime;
+        if (this.cabFilter) {
+            const w = Math.max(0, Math.min(1, windowOpenAmt));
+            const targetHz = inCockpit ? (740 + w * 4600) : 16000;
+            this.cabFilter.frequency.setTargetAtTime(targetHz, now, 0.09);
+        }
+        if (this.echoSend) {
+            const rev = this.muted ? 0.0001 : Math.max(0.0001, Math.min(0.30, reverbAmt * 0.28));
+            this.echoSend.gain.setTargetAtTime(rev, now, 0.14);
+        }
+    }
+
+    updateSurfaceAudio(kmh, surfId, weatherMode) {
+        if (!this.ctx || !this.started) return;
+        const now = this.ctx.currentTime;
+        const spd = Math.min(1, Math.max(0, (Math.abs(kmh) - 2.5) / 42));
+        const isWet = !this.muted && (weatherMode === 1 || surfId === 'asphalt_wet' || surfId === 'asphalt_slush');
+        const isSnow = !this.muted && (weatherMode === 2 && (surfId === 'snow_packed' || surfId === 'snow_deep_offroad' || surfId === 'asphalt_slush'));
+        if (this.wetSprayGain) {
+            this.wetSprayGain.gain.setTargetAtTime(isWet ? Math.max(0.0001, spd * 0.11) : 0.0001, now, 0.12);
+        }
+        if (this.snowCrunchGain) {
+            this.snowCrunchGain.gain.setTargetAtTime(isSnow ? Math.max(0.0001, spd * 0.095) : 0.0001, now, 0.10);
+        }
+    }
+
+    playRailClack(kmh = 20) {
+        if (!this.ctx || !this.started || this.muted) return;
+        const nowMs = performance.now();
+        if (nowMs - this._lastRailClackMs < 95) return;
+        this._lastRailClackMs = nowMs;
+        const now = this.ctx.currentTime;
+        const amp = Math.max(0.14, Math.min(0.42, 0.14 + Math.abs(kmh) * 0.006));
+        const out = this.cabFilter || this.masterGain;
+        // Cift ray darbesi ("tak-tuk")
+        [0, 0.055].forEach((off, idx) => {
+            const t0 = now + off;
+            const o = this.ctx.createOscillator();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(idx === 0 ? 155 : 132, t0);
+            o.frequency.exponentialRampToValueAtTime(42, t0 + 0.08);
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(amp * (idx === 0 ? 1.0 : 0.78), t0);
+            g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.095);
+            o.connect(g); g.connect(out);
+            o.start(t0); o.stop(t0 + 0.11);
+        });
+    }
+
+    playSpeedBumpThump(kmh = 18) {
+        if (!this.ctx || !this.started || this.muted) return;
+        const nowMs = performance.now();
+        if (nowMs - this._lastBumpSfxMs < 240) return;
+        this._lastBumpSfxMs = nowMs;
+        const now = this.ctx.currentTime;
+        const amp = Math.max(0.15, Math.min(0.42, 0.12 + Math.abs(kmh) * 0.008));
+        const o = this.ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(102, now);
+        o.frequency.exponentialRampToValueAtTime(34, now + 0.14);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(amp, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        o.connect(g); g.connect(this.masterGain);
+        o.start(now); o.stop(now + 0.18);
+    }
+
+    playParkSensorBeep(dist, nowMs) {
+        if (!this.ctx || !this.started || this.muted || dist > 4.6) return;
+        const interval = dist < 0.75 ? 95 : Math.round(115 + ((dist - 0.75) / 3.85) * 440);
+        if (nowMs - this._lastParkBeepMs < interval) return;
+        this._lastParkBeepMs = nowMs;
+        const now = this.ctx.currentTime;
+        const dur = dist < 0.75 ? 0.085 : 0.055;
+        const o = this.ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.value = dist < 0.85 ? 2150 : 1780;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.068, now + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        o.connect(g); g.connect(this.masterGain);
+        o.start(now); o.stop(now + dur + 0.015);
+    }
+
+    playHandbrake(engaged) {
+        this.unlock();
+        if (!this.ctx || !this.started || this.muted) return;
+        const now = this.ctx.currentTime;
+        // Mekanik mandala tiki + kisa hava tahliyesi
+        const o = this.ctx.createOscillator();
+        o.type = 'square';
+        o.frequency.setValueAtTime(engaged ? 420 : 280, now);
+        o.frequency.exponentialRampToValueAtTime(engaged ? 190 : 120, now + 0.055);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.08, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+        o.connect(g); g.connect(this.masterGain);
+        o.start(now); o.stop(now + 0.075);
+        if (this.whiteBuffer) {
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.whiteBuffer;
+            const bp = this.ctx.createBiquadFilter();
+            bp.type = 'bandpass'; bp.frequency.value = engaged ? 2400 : 1850; bp.Q.value = 1.6;
+            const ng = this.ctx.createGain();
+            ng.gain.setValueAtTime(0.001, now + 0.02);
+            ng.gain.linearRampToValueAtTime(0.12, now + 0.045);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            src.connect(bp); bp.connect(ng); ng.connect(this.masterGain);
+            src.start(now + 0.02, Math.random() * 0.5, 0.25);
+        }
+    }
+
+    playWindowMotor(opening) {
+        this.unlock();
+        if (!this.ctx || !this.started || this.muted) return;
+        const now = this.ctx.currentTime;
+        const o = this.ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(opening ? 210 : 175, now);
+        o.frequency.linearRampToValueAtTime(opening ? 170 : 225, now + 0.36);
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass'; lp.frequency.value = 520;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.045, now + 0.05);
+        g.gain.setValueAtTime(0.040, now + 0.28);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.40);
+        o.connect(lp); lp.connect(g); g.connect(this.masterGain);
+        o.start(now); o.stop(now + 0.42);
+    }
+
+    playRadioChirp(isEnd = false) {
+        if (!this.ctx || !this.started || this.muted || !this.whiteBuffer) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.whiteBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = 2100; bp.Q.value = 2.4;
+        const ng = this.ctx.createGain();
+        ng.gain.setValueAtTime(0.001, now);
+        ng.gain.linearRampToValueAtTime(0.065, now + 0.01);
+        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        src.connect(bp); bp.connect(ng); ng.connect(this.masterGain);
+        src.start(now, Math.random() * 0.6, 0.12);
+
+        const o = this.ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(isEnd ? 1180 : 1480, now + 0.04);
+        if (isEnd) o.frequency.setValueAtTime(920, now + 0.09);
+        const og = this.ctx.createGain();
+        og.gain.setValueAtTime(0.001, now + 0.04);
+        og.gain.linearRampToValueAtTime(0.045, now + 0.05);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        o.connect(og); og.connect(this.masterGain);
+        o.start(now + 0.04); o.stop(now + 0.17);
+    }
+
+    setRadioEnabled(on) {
+        this.radioOn = !!on;
+        if (this.radioOn) this.unlock();
+        if (this.radioGain && this.ctx) {
+            this.radioGain.gain.setTargetAtTime(this.radioOn && !this.muted ? 0.55 : 0.0001, this.ctx.currentTime, 0.15);
+        }
+    }
+
+    updateRadio(dt) {
+        if (!this.radioOn || !this.ctx || !this.started || this.muted || !this.radioGain) return;
+        this._radioTimer -= dt;
+        if (this._radioTimer > 0) return;
+        this._radioTimer = 2.15;
+        // Yumusak prosedurel lo-fi akor dongusu (Am7 - Fmaj7 - Cmaj7 - G6)
+        const chords = [
+            [220.0, 261.6, 329.6, 392.0],
+            [174.6, 220.0, 261.6, 329.6],
+            [261.6, 329.6, 392.0, 493.9],
+            [196.0, 246.9, 293.7, 329.6]
+        ];
+        const ch = chords[this._radioStep % chords.length];
+        this._radioStep++;
+        const now = this.ctx.currentTime;
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass'; lp.frequency.value = 980;
+        lp.connect(this.radioGain);
+        ch.forEach((freq, idx) => {
+            const o = this.ctx.createOscillator();
+            o.type = idx === 0 ? 'triangle' : 'sine';
+            o.frequency.value = freq;
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.linearRampToValueAtTime(idx === 0 ? 0.032 : 0.020, now + 0.22);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 2.08);
+            o.connect(g); g.connect(lp);
+            o.start(now); o.stop(now + 2.12);
+        });
+    }
+
+    updateAmbientEnvironment(x, z, tod, weather, dt) {
+        if (!this.ctx || !this.started) return;
+        const now = this.ctx.currentTime;
+        // 1. Dere suyu akisi (x = -48, karda donunca susar)
+        if (this.streamWaterGain) {
+            const dStream = Math.abs(x + 48.0);
+            const streamAtt = (weather === 2 || this.muted) ? 0 : Math.max(0, 1.0 - dStream / 32.0);
+            this.streamWaterGain.gain.setTargetAtTime(Math.max(0.0001, streamAtt * streamAtt * 0.13), now, 0.25);
+        }
+        // 2. Gece sakin havada hafif circir bocegi
+        if (!this.muted && tod === 2 && weather === 0) {
+            this._cricketTimer -= dt;
+            if (this._cricketTimer <= 0) {
+                this._cricketTimer = 1.6 + Math.random() * 2.4;
+                const out = this.cabFilter || this.masterGain;
+                for (let k = 0; k < 3; k++) {
+                    const t0 = now + k * 0.07;
+                    const o = this.ctx.createOscillator();
+                    o.type = 'sine'; o.frequency.value = 4150 + Math.random() * 220;
+                    const g = this.ctx.createGain();
+                    g.gain.setValueAtTime(0.0001, t0);
+                    g.gain.linearRampToValueAtTime(0.012, t0 + 0.012);
+                    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05);
+                    o.connect(g); g.connect(out);
+                    o.start(t0); o.stop(t0 + 0.055);
+                }
+            }
+        }
+        // 3. Dokum sahasi veya dere kenarinda gunduz uzak marti sesi
+        const nearGullZone = (x > 102 && z < -44) || Math.abs(x + 48) < 26;
+        const nowMs = performance.now();
+        if (!this.muted && tod !== 2 && weather !== 1 && nearGullZone && nowMs - this._lastGullMs > 9500) {
+            if (Math.random() < dt * 0.35) {
+                this._lastGullMs = nowMs;
+                const out = this.cabFilter || this.masterGain;
+                const o = this.ctx.createOscillator();
+                o.type = 'triangle';
+                o.frequency.setValueAtTime(1450 + Math.random() * 250, now);
+                o.frequency.exponentialRampToValueAtTime(920, now + 0.36);
+                const g = this.ctx.createGain();
+                g.gain.setValueAtTime(0.0001, now);
+                g.gain.linearRampToValueAtTime(0.022, now + 0.06);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+                o.connect(g); g.connect(out);
+                o.start(now); o.stop(now + 0.42);
+            }
+        }
+    }
+
+    updateWashAudio(active) {
+        if (!this.ctx || !this.started || !this.washGain) return;
+        const target = (!this.muted && active) ? 0.14 : 0.0001;
+        this.washGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.12);
+    }
+
+    playSchoolBell(dist = 18) {
+        if (!this.ctx || !this.started || this.muted) return;
+        const att = Math.max(0, 1.0 - dist / 42.0);
+        if (att <= 0.02) return;
+        const vol = att * att * 0.095;
+        const now = this.ctx.currentTime;
+        const out = this.cabFilter || this.masterGain;
+        // Klasik iki tonlu uzak okul zili (Mi - Do - Mi - Do)
+        [0, 0.38, 0.78, 1.16].forEach((off, i) => {
+            const t0 = now + off;
+            const o = this.ctx.createOscillator();
+            o.type = 'sine';
+            o.frequency.value = i % 2 === 0 ? 659.25 : 523.25;
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(0.0001, t0);
+            g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.34);
+            o.connect(g); g.connect(out);
+            o.start(t0); o.stop(t0 + 0.36);
+        });
+    }
+
+    playBusDoor(opening) {
+        this.unlock();
+        if (!this.ctx || !this.started || this.muted || !this.whiteBuffer) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.whiteBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = opening ? 2100 : 1550; bp.Q.value = 1.4;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.14, now + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        src.connect(bp); bp.connect(g); g.connect(this.masterGain);
+        src.start(now, Math.random() * 0.5, 0.48);
+    }
+
+    playBusChime() {
+        if (!this.ctx || !this.started || this.muted) return;
+        const now = this.ctx.currentTime;
+        [880, 1175].forEach((freq, i) => {
+            const o = this.ctx.createOscillator();
+            o.type = 'sine'; o.frequency.value = freq;
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(0.001, now + i * 0.14);
+            g.gain.linearRampToValueAtTime(0.08, now + i * 0.14 + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.28);
+            o.connect(g); g.connect(this.masterGain);
+            o.start(now + i * 0.14); o.stop(now + i * 0.14 + 0.30);
+        });
+    }
+
+    playCompactor(dur = 2.8) {
+        if (!this.ctx || !this.started || this.muted || !this.brownBuffer) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.brownBuffer; src.loop = true;
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'bandpass'; lp.frequency.value = 145; lp.Q.value = 2.2;
+        const lfo = this.ctx.createOscillator();
+        lfo.frequency.value = 18;
+        const lfoG = this.ctx.createGain(); lfoG.gain.value = 0.08;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.16, now);
+        g.gain.setValueAtTime(0.15, now + dur - 0.25);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        lfo.connect(lfoG); lfoG.connect(g.gain);
+        src.connect(lp); lp.connect(g); g.connect(this.cabFilter || this.masterGain);
+        src.start(now); lfo.start(now);
+        src.stop(now + dur + 0.05); lfo.stop(now + dur + 0.05);
+    }
+
+    playElectricFix() {
+        if (!this.ctx || !this.started || this.muted) return;
+        const now = this.ctx.currentTime;
+        [1320, 1760, 2093].forEach((freq, i) => {
+            const o = this.ctx.createOscillator();
+            o.type = 'triangle'; o.frequency.value = freq;
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(0.001, now + i * 0.07);
+            g.gain.linearRampToValueAtTime(0.075, now + i * 0.07 + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.18);
+            o.connect(g); g.connect(this.masterGain);
+            o.start(now + i * 0.07); o.stop(now + i * 0.07 + 0.20);
+        });
     }
 }
 

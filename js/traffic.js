@@ -115,8 +115,12 @@ const Traffic = (() => {
     // Iki dingil de serit yolunun ustunde: govde donusu dogal cikar
     function pose(tv) {
         at(tv.path, tv.s + AXLE, _f); at(tv.path, tv.s - AXLE, _r);
-        tv.group.position.x = (_f.x + _r.x) / 2; tv.group.position.z = (_f.z + _r.z) / 2;
-        tv.group.rotation.y = Math.atan2(_f.x - _r.x, _f.z - _r.z);
+        const heading = Math.atan2(_f.x - _r.x, _f.z - _r.z);
+        const off = tv.passOff || 0;
+        const leftX = Math.cos(heading), leftZ = -Math.sin(heading);
+        tv.group.position.x = (_f.x + _r.x) / 2 + leftX * off;
+        tv.group.position.z = (_f.z + _r.z) / 2 + leftZ * off;
+        tv.group.rotation.y = heading;
         tv.collider.cx = tv.group.position.x; tv.collider.cz = tv.group.position.z;
     }
 
@@ -137,9 +141,6 @@ const Traffic = (() => {
             workers.forEach(w => { if (w.group.parent === scene) put(w.group.position.x, w.group.position.z, w.group.rotation.y, 0.7, 0.7, 0, null, false); });
             bins.forEach(b => { if (b.state === 'animating' && b.group.parent === scene) put(b.group.position.x, b.group.position.z, b.group.rotation.y, 0.9, 0.9, 0, null, false); });
         }
-        if (typeof vehiclesState !== 'undefined') for (const k in vehiclesState) {
-            if (k !== state.activeVehicle) { const v = vehiclesState[k]; put(v.pos.x, v.pos.z, v.heading, 4.1, 1.35, 0, null, false); }
-        }
         bodies.length = n;
     }
     // Yolun [from, to] araligindaki her engel icin fn(uzaklik, engelin yol yonundeki hizi)
@@ -155,7 +156,7 @@ const Traffic = (() => {
                 const dx = _p.x - b.x, dz = _p.z - b.z, al = dx * b.fx + dz * b.fz, sd = Math.abs(dx * b.fz - dz * b.fx);
                 if (Math.abs(al) >= b.half || sd >= lim) continue;
                 at(P, tv.s + d + 1, _f);
-                fn(d, Math.max(0, b.speed * ((_f.x - _p.x) * b.fx + (_f.z - _p.z) * b.fz)));
+                fn(d, Math.max(0, b.speed * ((_f.x - _p.x) * b.fx + (_f.z - _p.z) * b.fz)), b.player);
                 break;
             }
         }
@@ -207,7 +208,37 @@ const Traffic = (() => {
             const vc = P.V[Math.floor(wrap(P, tv.s + d) / P.ds) % P.m];
             if (vc < 50) { want = Math.min(want, Math.sqrt(vc * vc + 2 * 2.2 * d)); break; }
         }
-        eachObstacle(tv, 1.0, 14 + v * v / (2 * BRAKE), (d, sp) => stopIn(d - L - 2.0, sp * 0.95));   // ondeki arac / kamyon
+        let blockedByWorkingPlayer = false;
+        const playerWorking = (state.beaconOn || state.hazardsOn) && Math.abs(vehicle.speed) < 1.5;
+
+        eachObstacle(tv, 1.0, 14 + v * v / (2 * BRAKE), (d, sp, isPlayer) => {
+            if (isPlayer && playerWorking && tv.held.length === 0) {
+                blockedByWorkingPlayer = true;
+                // 2.0 sn sabirla bekledikten sonra sol serit aciksa yavasca yanindan gecer
+                tv.workWait = (tv.workWait || 0) + dt;
+                if (tv.workWait > 2.0 && !state.isAnimating) {
+                    const fx = Math.sin(tv.group.rotation.y), fz = Math.cos(tv.group.rotation.y);
+                    const lx = Math.cos(tv.group.rotation.y), lz = -Math.sin(tv.group.rotation.y);
+                    const checkX = tv.group.position.x + fx * 5.0 + lx * 3.1;
+                    const checkZ = tv.group.position.z + fz * 5.0 + lz * 3.1;
+                    const laneBusy = bodies.some(b => b.tv !== tv && !b.player && Math.hypot(b.x - checkX, b.z - checkZ) < 11.0);
+                    if (!laneBusy) {
+                        tv.passTarget = 3.15;
+                        want = Math.min(want, 3.2);
+                        return;
+                    }
+                }
+                stopIn(d - L - 3.0, 0); // saygili takip mesafesinde korna calmadan bekle
+                return;
+            }
+            stopIn(d - L - 2.0, sp * 0.95);
+        });
+
+        if (!blockedByWorkingPlayer) {
+            tv.workWait = Math.max(0, (tv.workWait || 0) - dt * 1.5);
+            tv.passTarget = 0;
+        }
+        tv.passOff = (tv.passOff || 0) + ((tv.passTarget || 0) - (tv.passOff || 0)) * Math.min(1, dt * 2.2);
 
         // Siradaki kavsak
         const pass = P.passes[tv.next];

@@ -70,7 +70,7 @@ function resolveTruckCollisionsSAT() {
     const rightX = Math.cos(vehicle.heading);
     const rightZ = -Math.sin(vehicle.heading);
     const isPlow = state.activeVehicle === 'snowplow';
-    const ohx = 1.24, ohz = isPlow ? 3.75 : 3.60;
+    const ohx = 1.24, ohz = state.activeVehicle === 'bus' ? 4.65 : (isPlow ? 3.75 : 3.60);
 
     // Karla mucadele aracinda ikinci kutu: on bicak (kendi acisiyla doner)
     let bOff = 0, bFx = 0, bFz = 0, bRx = 0, bRz = 0;
@@ -312,7 +312,8 @@ function sampleVisualSnowSurfaceY(wx, wz) {
         const dLf = Math.abs(wz + 96);
         if (dLf < minRd) minRd = dLf;
     }
-    if (minRd <= 6.2) return Math.max(0.079 + roadDrift + bankH * 0.16, outerCurbH + 0.014);
+    const bumpH = typeof sampleSpeedBumpHeight === 'function' ? sampleSpeedBumpHeight(wx, wz) : 0;
+    if (minRd <= 6.2) return Math.max(0.079 + roadDrift + bumpH + bankH * 0.16, outerCurbH + 0.014);
     if (outerCurbH > 0.01) return outerCurbH + 0.014;
     if (wx >= 112 && wx <= 192 && wz >= -108 && wz <= -56) return 0.036 + relH;
     return 0.008 + relH;
@@ -1004,7 +1005,8 @@ function sampleSurfaceAndHeight(wx, wz, weatherMode, outObj) {
         }
         if (minRd < 6.0) {
             const u = minRd / 6.0;
-            baseH = 0.032 + (1.0 - u * u) * 0.014 + roadDrift;
+            const bumpH = typeof sampleSpeedBumpHeight === 'function' ? sampleSpeedBumpHeight(wx, wz) : 0;
+            baseH = 0.032 + (1.0 - u * u) * 0.014 + roadDrift + bumpH;
         } else {
             baseH = 0.005 + relH;
         }
@@ -1066,6 +1068,7 @@ const GEAR_RPM_BANDS = [
 ];
 
 function getCargoLoadFraction() {
+    if (state.childMode) return 0;
     if (state.activeVehicle === 'sweeper') {
         return Math.max(0, Math.min(1, (state.sweeperCargo || 0) / 100));
     }
@@ -1196,6 +1199,16 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
         vehicle.reverseHoldTimer = 0;
     }
 
+    const handbrakeActive = !!state.handbrakeOn && !state.childMode;
+    if (handbrakeActive) {
+        if (wantThrottle > 0.1 && absSpd < 0.4) {
+            const st = document.getElementById('status-msg');
+            if (st) st.textContent = '🅿️ El freni çekili! Bırakmak için P tuşuna basın.';
+        }
+        wantThrottle = 0;
+        wantBrake = 1.0;
+    }
+
     const thRate = wantThrottle > (vehicle.throttle || 0) ? 5.2 : 7.5;
     vehicle.throttle = (vehicle.throttle || 0) + (wantThrottle - (vehicle.throttle || 0)) * Math.min(1, dt * thRate);
     const brRate = wantBrake > (vehicle.brakePressure || 0) ? 4.4 : 8.5;
@@ -1289,6 +1302,7 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
     if (rawWheelForce > 0.01) {
         const spinLoss = 1.0 - vehicle.wheelspin * 0.38;
         driveForce = Math.min(rawWheelForce, maxTractionForce) * spinLoss * (vehicle.gear === 'R' ? -1 : 1);
+        if (state.activeVehicle === 'bus' && vehicle.throttle > 0.01) driveForce *= 0.80;
     }
 
     const rollCoeff = surf ? surf.rollingResistance : 0.014;
@@ -1326,7 +1340,13 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
     } else {
         vehicle.absActive = false;
     }
-    const maxAirBrakeForce = 50900 * brakeMult * winterBrakeTrim * absMod * vehicle.brakePressure;
+    const hFrontPrev = 0.5 * (vehicle.susp.groundY[0] + vehicle.susp.groundY[1]);
+    const hRearPrev  = 0.5 * (vehicle.susp.groundY[2] + vehicle.susp.groundY[3]);
+    const slopeSin = Math.max(-0.18, Math.min(0.18, (hFrontPrev - hRearPrev) / Math.max(2.4, (vehicle.kinematics && vehicle.kinematics.wheelbase) || 3.6)));
+    const slopeForce = (handbrakeActive || state.childMode || Math.abs(slopeSin) < 0.015) ? 0 : (-effRollMass * 9.81 * slopeSin * 1.15);
+
+    let maxAirBrakeForce = 50900 * brakeMult * winterBrakeTrim * absMod * vehicle.brakePressure;
+    if (handbrakeActive) maxAirBrakeForce = Math.max(maxAirBrakeForce, 74000);
 
     if (wantBrake > 0.01 && absSpd > 0.02) {
         const effResistBrake = isSnow ? Math.min(resistForce, 6400) : resistForce;
@@ -1335,10 +1355,10 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
         vehicle.speed -= Math.sign(vehicle.speed) * dv;
         netAccel = -Math.sign(prevSpeed || 1) * (dv / Math.max(0.001, dt));
     } else {
-        let totalForce = driveForce;
+        let totalForce = driveForce + slopeForce;
         if (absSpd > 0.02) {
             totalForce -= Math.sign(vehicle.speed) * resistForce;
-        } else if (Math.abs(driveForce) <= rollForce * 0.65) {
+        } else if (Math.abs(totalForce) <= rollForce * 0.55) {
             totalForce = 0;
             vehicle.speed = 0;
         }
@@ -1381,6 +1401,8 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
         } else {
             state.isRefueling = false;
         }
+    } else if (state.childMode) {
+        state.fuel = 100;
     } else if (typeof state.fuel === 'number') {
         const burn = Math.abs(vehicle.speed) > 0.3
             ? (0.14 + Math.abs(vehicle.speed) * 0.022 * (1.0 + loadFrac * 0.15))
@@ -1575,6 +1597,46 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
     const targetShakeR = Math.max(-0.004, Math.min(0.004, rawShakeR));
     vehicle.cabShakeY += (targetShakeY - vehicle.cabShakeY) * Math.min(1, dt * 16.0);
     vehicle.cabShakeRoll += (targetShakeR - vehicle.cabShakeRoll) * Math.min(1, dt * 16.0);
+
+    // 11. Kasis gecisi, demiryolu (z=-48) cift aks "tak-tuk" ve koltuk yaylanmasi
+    const frontAxZ = vehicle.pos.z + sFwdZ * ((kin && kin.frontZ) || 2.35);
+    const rearAxZ  = vehicle.pos.z + sFwdZ * ((kin && kin.rearZ) || -1.25);
+    if (Math.abs(vehicle.pos.x) <= 104 && absSpd > 0.8) {
+        const crossedFront = (vehicle.prevAxleFrontZ - RAIL_Z) * (frontAxZ - RAIL_Z) <= 0 && Math.abs(vehicle.prevAxleFrontZ - frontAxZ) < 3.0;
+        const crossedRear  = (vehicle.prevAxleRearZ - RAIL_Z) * (rearAxZ - RAIL_Z) <= 0 && Math.abs(vehicle.prevAxleRearZ - rearAxZ) < 3.0;
+        if (crossedFront || crossedRear) {
+            if (typeof audio.playRailClack === 'function') audio.playRailClack(kmhNow);
+            vehicle.seatBounceVel += Math.min(0.45, 0.14 + absSpd * 0.025);
+        }
+    }
+    vehicle.prevAxleFrontZ = frontAxZ;
+    vehicle.prevAxleRearZ = rearAxZ;
+
+    // Kasis darbesi -> kokpit yaylanmasi + kasis sesi
+    const fBump = Math.max(
+        sampleSpeedBumpHeight(vehicle.pos.x + sLeftX * 1.0 + sFwdX * 2.35, vehicle.pos.z + sLeftZ * 1.0 + sFwdZ * 2.35),
+        sampleSpeedBumpHeight(vehicle.pos.x - sLeftX * 1.0 + sFwdX * 2.35, vehicle.pos.z - sLeftZ * 1.0 + sFwdZ * 2.35)
+    );
+    if (fBump > 0.075 && absSpd > 1.2 && nowSuspMs - (vehicle.lastBumpThumpMs || 0) > 380) {
+        vehicle.lastBumpThumpMs = nowSuspMs;
+        if (typeof audio.playSpeedBumpThump === 'function') audio.playSpeedBumpThump(kmhNow);
+        vehicle.seatBounceVel += Math.min(0.85, 0.22 + absSpd * 0.055);
+    }
+
+    // Dikey koltuk/kabin yaylanma (spring-damper)
+    const sbAcc = -72.0 * vehicle.seatBounceY - 9.2 * vehicle.seatBounceVel;
+    vehicle.seatBounceVel += sbAcc * dt;
+    vehicle.seatBounceY = Math.max(-0.08, Math.min(0.10, vehicle.seatBounceY + vehicle.seatBounceVel * dt));
+
+    // Kabin susu (Nazar Boncugu) 2D sarkac fizigi
+    const latG = Math.max(-6, Math.min(6, yawRate * vehicle.speed));
+    const longG = Math.max(-6, Math.min(6, netAccel));
+    const tRoll = -latG * 0.095 - vehicle.roll * 0.6;
+    const tPitch = longG * 0.075 + vehicle.seatBounceVel * 0.28;
+    vehicle.charmRollVel += (26.0 * (tRoll - vehicle.charmRoll) - 3.6 * vehicle.charmRollVel) * dt;
+    vehicle.charmPitchVel += (26.0 * (tPitch - vehicle.charmPitch) - 3.6 * vehicle.charmPitchVel) * dt;
+    vehicle.charmRoll = Math.max(-0.55, Math.min(0.55, vehicle.charmRoll + vehicle.charmRollVel * dt));
+    vehicle.charmPitch = Math.max(-0.48, Math.min(0.48, vehicle.charmPitch + vehicle.charmPitchVel * dt));
 }
 
 let lastExhaustMs = 0;
@@ -1591,6 +1653,13 @@ function syncVehicleWeatherMatrices() {
     if (plowWorldRoot && plowWorldSusp) {
         plowWorldRoot.updateMatrixWorld(true);
         winterShaderUniforms.uPlowInvMat.value.copy(plowWorldSusp.matrixWorld).invert();
+    }
+    if (state.activeVehicle === 'bus' || state.activeVehicle === 'asphalt' || state.activeVehicle === 'bucket') {
+        const er = getActiveVehicleRoot(), es = getActiveVehicleSusp();
+        if (er && es) {
+            er.updateMatrixWorld(true);
+            winterShaderUniforms.uExtraVehInvMat.value.copy(es.matrixWorld).invert();
+        }
     }
     winterShaderUniforms.uSnowCoat.value = vehicle.snowCoat || 0;
     winterShaderUniforms.uSlushCoat.value = vehicle.slushCoat || 0;
@@ -1942,10 +2011,144 @@ function updateVehiclePhysics(dt, elapsed) {
         shiftDip: vehicle.shiftDipTimer > 0,
         inCockpit: state.cameraMode === 3
     });
+
+    // Yan cam acilma interpolasyonu + kabin ses yalitimi & hangar/kopru/tunel yankisi
+    const wTarget = state.windowOpen ? 1.0 : 0.0;
+    state.windowOpenAmt += (wTarget - (state.windowOpenAmt || 0)) * Math.min(1, clampedDt * 5.2);
+
+    let reverbAmt = 0;
+    if (typeof DEPOT_POS !== 'undefined' && vehicle.pos.distanceTo(DEPOT_POS) < 16) reverbAmt = Math.max(reverbAmt, 0.72);
+    if (typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 14) reverbAmt = Math.max(reverbAmt, 0.65);
+    if (Math.abs(vehicle.pos.x + 48) < 9.5) reverbAmt = Math.max(reverbAmt, 0.50);
+    if (Math.abs(vehicle.pos.z + 48) < 12 && (vehicle.pos.x < -118 || vehicle.pos.x > 192)) reverbAmt = Math.max(reverbAmt, 0.92);
+
+    if (typeof audio.updateCabinAcoustics === 'function') {
+        audio.updateCabinAcoustics(state.cameraMode === 3 && !state.isAnimating, state.windowOpenAmt || 0, reverbAmt);
+    }
+    if (typeof audio.updateSurfaceAudio === 'function') {
+        audio.updateSurfaceAudio(rawKmh, curSurf ? curSurf.id : 'asphalt_dry', state.weather || 0);
+    }
+
+    // Geri gorus park sensoru (yalnizca R vitesinde calisir -> 0 bosa islem)
+    if (vehicle.gear === 'R') {
+        vehicle.rearSensorDist = computeRearSensorDistance();
+        if (typeof audio.playParkSensorBeep === 'function') {
+            audio.playParkSensorBeep(vehicle.rearSensorDist, nowMs);
+        }
+    } else {
+        vehicle.rearSensorDist = 99;
+    }
+
     updateDashboardTexture(kmh, rpmNorm, displayGear, state.lightsOn);
     if (typeof updateSpeedometer === 'function') updateSpeedometer(kmh, rpmNorm);
     else {
         const sd = document.getElementById('speed-display');
         if (sd) sd.textContent = kmh;
+    }
+}
+
+// 0 GPU render maliyetli geri gorus park sensoru: arka tampondan 3 isinla en yakin engele mesafe olcer
+function computeRearSensorDistance() {
+    const fwdX = Math.sin(vehicle.heading), fwdZ = Math.cos(vehicle.heading);
+    const leftX = Math.cos(vehicle.heading), leftZ = -Math.sin(vehicle.heading);
+    const rearLen = state.activeVehicle === 'snowplow' ? 3.55 : 3.65;
+    const bx = vehicle.pos.x - fwdX * rearLen;
+    const bz = vehicle.pos.z - fwdZ * rearLen;
+    let minD = 6.5;
+
+    // 3 sensor noktasi: sol, orta, sag arka tampon
+    for (let s = -1; s <= 1; s++) {
+        const ox = bx + leftX * (s * 0.92);
+        const oz = bz + leftZ * (s * 0.92);
+        // 0.35m..6.0m boyunca 16 adimda hizli AABB/Circle kontrolu
+        for (let step = 1; step <= 16; step++) {
+            const d = step * 0.36;
+            if (d >= minD) break;
+            const px = ox - fwdX * d;
+            const pz = oz - fwdZ * d;
+            if (px < -107.8 || px > 187.8 || pz < -107.8 || pz > 107.8) { minD = d; break; }
+            let hit = false;
+            for (let i = 0; i < worldColliders.length; i++) {
+                const c = worldColliders[i];
+                if (!c.active) continue;
+                if (c.type === 'aabb') {
+                    if (Math.abs(px - c.cx) <= c.hx + 0.15 && Math.abs(pz - c.cz) <= c.hz + 0.15) { hit = true; break; }
+                } else {
+                    const ddx = px - c.cx, ddz = pz - c.cz, rr = c.r + 0.15;
+                    if (ddx * ddx + ddz * ddz <= rr * rr) { hit = true; break; }
+                }
+            }
+            if (hit) { minD = d; break; }
+        }
+    }
+    return minD;
+}
+
+let _lastWashPuffMs = 0;
+let _washDoneNotified = false;
+function updateWashStation(dt) {
+    if (typeof WASH_BAY_POS === 'undefined' || state.isAnimating) {
+        state.isWashing = false;
+        if (typeof audio.updateWashAudio === 'function') audio.updateWashAudio(false);
+        return;
+    }
+    const dx = Math.abs(vehicle.pos.x - WASH_BAY_POS.x);
+    const dz = Math.abs(vehicle.pos.z - WASH_BAY_POS.z);
+    const inside = dx < 2.25 && dz < 3.85 && Math.abs(vehicle.speed) < 3.8;
+
+    const needsClean = (vehicle.mudCoat || 0) > 0.02 || (vehicle.slushCoat || 0) > 0.02 || (vehicle.snowCoat || 0) > 0.02;
+    const needsWater = (state.activeVehicle === 'sweeper') && (state.sweeperWater || 0) < 99.5;
+    const active = inside && (needsClean || needsWater);
+
+    state.isWashing = active;
+    if (typeof audio.updateWashAudio === 'function') audio.updateWashAudio(active);
+
+    if (!inside) {
+        _washDoneNotified = false;
+        return;
+    }
+
+    if (active) {
+        _washDoneNotified = false;
+        // Basinc suyla camur, sulu kar ve kar katmanini temizle + parlak islaklik ekle
+        vehicle.mudCoat   = Math.max(0, (vehicle.mudCoat || 0)   - dt * 0.42);
+        vehicle.slushCoat = Math.max(0, (vehicle.slushCoat || 0) - dt * 0.42);
+        vehicle.snowCoat  = Math.max(0, (vehicle.snowCoat || 0)  - dt * 0.45);
+        vehicle.snowAccum = vehicle.snowCoat;
+        vehicle.dirtLevel = Math.max(vehicle.slushCoat, vehicle.mudCoat);
+        vehicle.wetness   = Math.min(0.95, (vehicle.wetness || 0) + dt * 0.55);
+
+        if (state.activeVehicle === 'sweeper') {
+            state.sweeperWater = Math.min(100, (state.sweeperWater || 0) + dt * 32.0);
+            const wb = document.getElementById('water-bar');
+            if (wb) wb.style.width = Math.round(state.sweeperWater) + '%';
+        }
+
+        // Su buhari spreyi (mevcut puff havuzunu kullanir, ekstra sistem yok)
+        const nowMs = performance.now();
+        if (nowMs - _lastWashPuffMs > 110 && typeof makePuffSprite === 'function') {
+            _lastWashPuffMs = nowMs;
+            [-1.9, 1.9].forEach(side => {
+                const p = makePuffSprite(0xd8f3ff, 0.28);
+                p.position.set(WASH_BAY_POS.x + side * 0.7, 1.3 + Math.random() * 1.9, WASH_BAY_POS.z + (Math.random() - 0.5) * 1.6);
+                p.scale.setScalar(0.95);
+                scene.add(p);
+                dustPuffs.push({ mesh: p, life: 0, baseSize: 0.95, baseOpacity: 0.28 });
+            });
+        }
+        const st = document.getElementById('status-msg');
+        if (st) {
+            st.textContent = state.activeVehicle === 'sweeper'
+                ? '🚿 Yıkanıyor ve su tankı doluyor... (%' + Math.round(state.sweeperWater) + ')'
+                : '🚿 Basınçlı su kemeri aracı yıkıyor...';
+        }
+    } else if (!_washDoneNotified) {
+        _washDoneNotified = true;
+        const msg = state.activeVehicle === 'sweeper'
+            ? '✨ Araç tertemiz yıkandı ve su tankı %100 doldu!'
+            : '✨ Araç basınçlı suyla tertemiz yıkandı!';
+        if (typeof showRadioToast === 'function') showRadioToast(msg);
+        const st = document.getElementById('status-msg');
+        if (st) st.textContent = msg;
     }
 }

@@ -25,6 +25,7 @@ let steeringWheel = null;
 let tailgateHinge, tailgateBody, compactorSlidePlate, compactorSweepBlade;
 let lifterPivot, containerLifterArms, binAttachPoint;
 let controlBoxR, beaconLight, beaconInnerBeam, beaconPointLight, brakePointLight;
+let beaconGroundGlow = null;
 let hydraulicTailgateL, hydraulicTailgateR;
 let lifterPistons = [];
 let steerPivotFL, steerPivotFR, rollingWheels = [];
@@ -69,6 +70,7 @@ const DUMP_BAY_CENTER = new THREE.Vector3(148, 0, -82);
 const DUMP_MOUND_CENTER = new THREE.Vector3(172, 0, -82);
 const FUEL_STATION_POS = new THREE.Vector3(-24, 0, 72);
 const DEPOT_POS = new THREE.Vector3(24, 0, -72);
+const WASH_BAY_POS = new THREE.Vector3(DEPOT_POS.x + 10.2, 0.24, DEPOT_POS.z - 9.5);
 // Arac kantari: duz tabla + iki ucta rampa + kisa yan pah. Model, fizik ve kar ayni olculeri kullanir.
 const WEIGHBRIDGE = Object.freeze({ x: 123, z: -96, hw: 5.75, hd: 2.2, h: 0.22, ramp: 2.1, side: 0.35 });
 function sampleWeighbridgeHeight(wx, wz) {
@@ -102,7 +104,8 @@ const winterShaderUniforms = {
     uMudSplatterTex: { value: null },
     uGarbageInvMat: { value: new THREE.Matrix4() },
     uSweeperInvMat: { value: new THREE.Matrix4() },
-    uPlowInvMat: { value: new THREE.Matrix4() }
+    uPlowInvMat: { value: new THREE.Matrix4() },
+    uExtraVehInvMat: { value: new THREE.Matrix4() }
 };
 
 function attachWinterWeatheringShader(mat, opts) {
@@ -132,7 +135,10 @@ function attachWinterWeatheringShader(mat, opts) {
         shader.uniforms.uWetness = winterShaderUniforms.uWetness;
         shader.uniforms.uMudSplatterTex = winterShaderUniforms.uMudSplatterTex;
         shader.uniforms.uInvBodyMat = vehKey === 'sweeper' ? winterShaderUniforms.uSweeperInvMat
-            : (vehKey === 'snowplow' ? winterShaderUniforms.uPlowInvMat : winterShaderUniforms.uGarbageInvMat);
+            : (vehKey === 'snowplow' ? winterShaderUniforms.uPlowInvMat
+            : (vehKey === 'bus' || vehKey === 'asphalt' || vehKey === 'bucket'
+                ? winterShaderUniforms.uExtraVehInvMat
+                : winterShaderUniforms.uGarbageInvMat));
         shader.uniforms.uUseVehLocal = { value: useVehLocal };
         shader.uniforms.uSplashMaxY = { value: splashMaxY };
         shader.uniforms.uSplashStrength = { value: splashStrength };
@@ -469,8 +475,35 @@ const SURFACES = Object.freeze({
 // STEP 1: SHARED 3D TERRAIN, SPEED BUMPS & SCULPTED SNOW RELIEF
 // Single source of truth for BOTH world.js meshes AND physics.js 4-corner suspension!
 // ============================================================
-const SPEED_BUMPS = Object.freeze([]);
-function sampleSpeedBumpHeight() { return 0; }
+// Okul (-24, -72) ve Hastane (72, -24) cevresinde 8 adet 3B hiz kesici kasis
+const SPEED_BUMPS = Object.freeze([
+    // Okul dogu caddesi (x = 0) & kuzey caddesi (z = -96)
+    { x:   0, z: -80, axis: 'ns' },
+    { x:   0, z: -64, axis: 'ns' },
+    { x: -32, z: -96, axis: 'ew' },
+    { x: -16, z: -96, axis: 'ew' },
+    // Hastane bati acil caddesi (x = 48) & guney poliklinik caddesi (z = 0)
+    { x:  48, z: -33, axis: 'ns' },
+    { x:  48, z: -15, axis: 'ns' },
+    { x:  64, z:   0, axis: 'ew' },
+    { x:  80, z:   0, axis: 'ew' }
+]);
+
+function sampleSpeedBumpHeight(wx, wz) {
+    if (!SPEED_BUMPS.length) return 0;
+    let maxH = 0;
+    for (let i = 0; i < SPEED_BUMPS.length; i++) {
+        const b = SPEED_BUMPS[i];
+        const across = b.axis === 'ew' ? Math.abs(wz - b.z) : Math.abs(wx - b.x);
+        if (across >= 5.5) continue;
+        const along = b.axis === 'ew' ? Math.abs(wx - b.x) : Math.abs(wz - b.z);
+        if (along >= 1.15) continue;
+        const edgeFade = across > 4.95 ? Math.max(0, (5.5 - across) / 0.55) : 1.0;
+        const h = 0.135 * 0.5 * (1.0 + Math.cos(Math.PI * (along / 1.15))) * edgeFade;
+        if (h > maxH) maxH = h;
+    }
+    return maxH;
+}
 
 // ============================================================
 // PHASE A: OUTER PERIMETER CONCRETE CURB (±102.2) & LIVE CRUSHABLE SNOW BANK HEIGHT
@@ -772,7 +805,27 @@ const state = {
     bloomEnabled: !IS_MOBILE_DEVICE,
     showFps: false,
     mirrorsEnabled: false,    // Mirrors OFF by default for max FPS (toggleable in Settings -> Görüntü)
-    desktopControlsVisible: false
+    desktopControlsVisible: false,
+    handbrakeOn: false,
+    domeLightOn: false,
+    windowOpen: false,
+    windowOpenAmt: 0,
+    radioOn: false,
+    radioVoiceEnabled: false,
+    cabDrawerOpen: false,
+    childMode: false,
+    sweeperWater: 100,        // 0..100 % yol supurgesi su tanki
+    plowedRoadPct: 0,         // 0..100 % gercek kurenen cadde yuzdesi
+    isWashing: false,         // yikama kemerinde aktif yikama
+    dynamicTimeEnabled: false,// Ayarlar'dan acilip kapanan 12 dk gun-gece dongusu
+    dayCyclePhase: 0.22,      // 0..1 (0.22 = gunduz, 0.50 = aksamustu, 0.80 = gece)
+    customPlate: '',
+    busNextStop: 0,
+    busStopsDone: 0,
+    busPassengersServed: 0,
+    busDoorsOpen: false,
+    potholesFixed: 0,
+    lampsFixed: 0
 };
 
 const vehiclesState = {
@@ -793,7 +846,10 @@ const vehiclesState = {
         heading: Math.PI,
         speed: 0, steerAngle: 0, gear: 'D',
         roll: 0, pitch: 0, fuel: 100
-    }
+    },
+    bus:     { pos: new THREE.Vector3(DEPOT_POS.x, 0.24, DEPOT_POS.z - 2.2), heading: Math.PI, speed: 0, steerAngle: 0, gear: 'D', roll: 0, pitch: 0, fuel: 100 },
+    asphalt: { pos: new THREE.Vector3(DEPOT_POS.x, 0.24, DEPOT_POS.z - 2.2), heading: Math.PI, speed: 0, steerAngle: 0, gear: 'D', roll: 0, pitch: 0, fuel: 100 },
+    bucket:  { pos: new THREE.Vector3(DEPOT_POS.x, 0.24, DEPOT_POS.z - 2.2), heading: Math.PI, speed: 0, steerAngle: 0, gear: 'D', roll: 0, pitch: 0, fuel: 100 }
 };
 
 const vehicle = {
@@ -877,7 +933,18 @@ const vehicle = {
         { x: 9999, z: 9999, valid: false }
     ],
     maxFwdSpeed: 12.2, // ~44 km/h realistic heavy municipal truck
-    maxRevSpeed: 4.2   // ~15 km/h
+    maxRevSpeed: 4.2,  // ~15 km/h
+    rearSensorDist: 99,
+    seatBounceY: 0,
+    seatBounceVel: 0,
+    charmRoll: 0,
+    charmRollVel: 0,
+    charmPitch: 0,
+    charmPitchVel: 0,
+    prevAxleFrontZ: 28,
+    prevAxleRearZ: 28,
+    lastBumpThumpMs: 0,
+    lastRailClackMs: 0
 };
 
 const input = { left: false, right: false, gas: false, brake: false };

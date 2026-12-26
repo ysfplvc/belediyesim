@@ -67,6 +67,8 @@ const SnowField = (function () {
     const binAnchor = { x: 9999, z: 9999, valid: false };
     let liveExtraDragN = 0;
     let liveSidePull = 0;
+    let totalRoadTexels = 0;
+    let clearedRoadTexels = 0;
 
     function _clamp(v, lo, hi) {
         return v < lo ? lo : (v > hi ? hi : v);
@@ -91,6 +93,8 @@ const SnowField = (function () {
     function _buildInitialField(roadCoords, blockCenters) {
         data = new Uint8Array(TEX_W * TEX_H * 4);
         initRG = new Uint8Array(TEX_W * TEX_H * 2);
+        totalRoadTexels = 0;
+        clearedRoadTexels = 0;
 
         const rcX = (typeof ROAD_COORDS_X !== 'undefined') ? ROAD_COORDS_X : [-96, 0, 48, 96];
         const rcZ = (typeof ROAD_COORDS_Z !== 'undefined') ? ROAD_COORDS_Z : [-96, 0, 48, 96];
@@ -320,6 +324,7 @@ const SnowField = (function () {
                 data[dIdx + 1] = gByte;
                 data[dIdx + 2] = bByte;
                 data[dIdx + 3] = roadFlag;
+                if (roadFlag === 255) totalRoadTexels++;
 
                 initRG[pIdx * 2] = rByte;
                 initRG[pIdx * 2 + 1] = gByte;
@@ -721,6 +726,7 @@ const SnowField = (function () {
             else if (a === FILM_SIDE) data[i * 4 + 3] = 0;
         }
         plowCarry = 0;
+        clearedRoadTexels = 0;
         dataTex.needsUpdate = true;
         dirty = false;
         dirtyMinX = TEX_W; dirtyMaxX = -1;
@@ -1052,8 +1058,12 @@ const SnowField = (function () {
                     if (nextB <= curB) continue;
                     data[idx] = nextB;
                     data[idx + 1] = Math.round(255 * _clamp(0.20 - 0.16 * lump - 0.12 * fine, 0.02, 0.48));   // topak aralari kirli-gri
-                    if (data[idx + 3] === FILM_ROAD) data[idx + 3] = 255;
-                    else if (data[idx + 3] === FILM_SIDE) data[idx + 3] = 0;
+                    if (data[idx + 3] === FILM_ROAD) {
+                        data[idx + 3] = 255;
+                        if (clearedRoadTexels > 0) clearedRoadTexels--;
+                    } else if (data[idx + 3] === FILM_SIDE) {
+                        data[idx + 3] = 0;
+                    }
                     placed += ((nextB - curB) / 255.0) * MAX_SNOW_H * CELL_AREA;
                 }
             }
@@ -1092,7 +1102,9 @@ const SnowField = (function () {
                 if (curD <= keep + 0.004) continue;
                 data[idx] = Math.round((keep / MAX_SNOW_H) * 255);
                 data[idx + 1] = 26;
-                data[idx + 3] = data[idx + 3] > 127 ? FILM_ROAD : FILM_SIDE;
+                const prevRoadFlag = data[idx + 3];
+                if (prevRoadFlag === 255) clearedRoadTexels++;
+                data[idx + 3] = prevRoadFlag > 127 ? FILM_ROAD : FILM_SIDE;
                 cut += curD - keep;
             }
         }
@@ -1265,6 +1277,9 @@ const SnowField = (function () {
         plowBlade,
         plowRelease,
         get plowCarry() { return plowCarry; },
+        getRoadClearedPct() {
+            return totalRoadTexels > 0 ? Math.min(100, (clearedRoadTexels / totalRoadTexels) * 100) : 0;
+        },
         flushDirty,
         updateForVehicle
     };

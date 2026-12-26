@@ -1177,6 +1177,7 @@ function buildCity() {
     streetLampBulbMats.push(bulbMat);
 
     const poleIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.16, 6.8, 7), poleMat, lampPositions.length);
+    window._cityLampCoords = lampPositions;
     const armIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 0.14, 0.16), poleMat, lampPositions.length);
     const bulbIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.68, 0.14, 0.34), bulbMat, lampPositions.length);
     regDetailShadow(poleIM);
@@ -1223,6 +1224,7 @@ function buildCity() {
 
     // 5B. Sweepable Road Litter & Dry Fallen Leaves along City Curbs (for Road Sweeper!)
     buildRoadLitter(roadCoordsX, roadCoordsZ);
+    if (typeof buildSpeedBumps === 'function') buildSpeedBumps();
 
     // 3-light dynamic nearest pool replaces 16 permanent PointLights (massive PBR heat reduction!)
     for (let li = 0; li < 3; li++) {
@@ -1234,6 +1236,9 @@ function buildCity() {
 
     // 6. Initialize Living City (16 AI Traffic Vehicles + 24 Pedestrians)
     if (typeof buildLivingCity === 'function') buildLivingCity(roadCoordsX, blockCenters);
+    if (typeof CityExtras !== 'undefined' && typeof CityExtras.build === 'function') {
+        CityExtras.build(lampPositions);
+    }
 }
 
 function buildRoadLitter(roadCoordsX, roadCoordsZ) {
@@ -1374,7 +1379,8 @@ function buildRoadLitter(roadCoordsX, roadCoordsZ) {
 
 const _litterDummy = new THREE.Object3D();
 function updateRoadLitter(dt, elapsed) {
-    if (state.activeVehicle !== 'sweeper' || !state.sweeperActive) return;
+    if (state.activeVehicle !== 'sweeper' || !state.sweeperActive || state.weather === 2) return;
+    if (!state.childMode && (state.sweeperWater <= 0.1 || state.sweeperCargo >= 99.9)) return;
     const fwdX = Math.sin(vehicle.heading), fwdZ = Math.cos(vehicle.heading);
     const rightX = Math.cos(vehicle.heading), rightZ = -Math.sin(vehicle.heading);
     // Sweeper brush / suction footprint centered beside both front gutter brushes & center nozzle
@@ -1405,7 +1411,9 @@ function updateRoadLitter(dt, elapsed) {
                 trashDirty = true;
             }
             state.sweptCount = (state.sweptCount || 0) + 1;
-            state.sweeperCargo = Math.min(100, state.sweeperCargo + 1.4);
+            if (!state.childMode) {
+                state.sweeperCargo = Math.min(100, state.sweeperCargo + 1.4);
+            }
             picked++;
             if (picked <= 2 && typeof spawnDustPuff === 'function') {
                 spawnDustPuff(new THREE.Vector3(it.x, 0.14, it.z), 0.58, 0.24);
@@ -1860,12 +1868,96 @@ function buildMunicipalDepot(bx, bz) {
     oRoof.position.set(bx, 3.85, bz + 13.0); scene.add(oRoof);
     addAABBCollider(bx, bz + 13.0, 15.4, 5.6, 4.0, true, true);
 
+    // Kapali belediye arac garaji (guney ofisin kuzey cephesine bitisik 3 kepenkli kapali bolme)
+    const garageWallMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72 });
+    const garageDoorMat = new THREE.MeshStandardMaterial({
+        map: (typeof Tex !== 'undefined' && Tex.garageDoor) ? Tex.garageDoor : null,
+        color: 0xffffff, roughness: 0.55, metalness: 0.35
+    });
+    const garageBody = new THREE.Mesh(new THREE.BoxGeometry(22.4, 4.8, 5.6), garageWallMat);
+    garageBody.position.set(bx, 2.65, bz + 7.2);
+    garageBody.castShadow = true; garageBody.receiveShadow = true;
+    scene.add(garageBody);
+    addAABBCollider(bx, bz + 7.2, 22.8, 5.8, 5.0, true, true);
+
+    [-6.8, 0, 6.8].forEach(dx => {
+        const door = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 4.1), garageDoorMat);
+        door.position.set(bx + dx, 2.35, bz + 4.38);
+        door.rotation.y = Math.PI;
+        scene.add(door);
+    });
+
     // Subtle cool-white depot floodlight
     lampLightDefs.push({
         x: bx, y: 4.8, z: bz - 1.5,
         color: 0xd8ecff, dayInt: 0.75, duskInt: 0.90, nightInt: 1.20,
         distance: 28, decay: 1.7
     });
+
+    buildWashStation();
+}
+
+function buildWashStation() {
+    if (typeof WASH_BAY_POS === 'undefined') return;
+    const wx = WASH_BAY_POS.x, wz = WASH_BAY_POS.z;
+    const parts = [];
+    const box = (x, y, z, w, h, d, hex) => {
+        const g = new THREE.BoxGeometry(w, h, d);
+        g.translate(wx + x, 0.24 + y, wz + z);
+        parts.push({ geo: g, hex });
+    };
+
+    // Zemin tahliye izgarasi ve kirmizi-beyaz kilavuz bordurleri
+    box(0, 0.02, 0, 4.4, 0.04, 7.2, 0x1e293b);
+    [-2.15, 2.15].forEach(sx => {
+        box(sx, 0.08, 0, 0.22, 0.14, 7.4, 0x0284c7);
+    });
+
+    // Basinc su kemeri (iki celik kolon, ust kiriş ve nozullar)
+    [-2.45, 2.45].forEach(sx => {
+        box(sx, 2.15, 0, 0.34, 4.3, 0.42, 0x0369a1);
+        box(sx, 0.22, 0, 0.56, 0.44, 0.62, 0x334155);
+        addAABBCollider(wx + sx, wz, 0.55, 0.65, 4.4, false, true);
+    });
+    box(0, 4.42, 0, 5.45, 0.48, 0.68, 0x0284c7);
+    box(0, 4.14, 0, 4.85, 0.12, 0.26, 0x38bdf8);
+
+    // Yan & ust su nozullari
+    [-1.4, 0, 1.4].forEach(nx => box(nx, 4.02, 0, 0.10, 0.14, 0.10, 0x94a3b8));
+    [-2.22, 2.22].forEach(sx => {
+        [1.2, 2.2, 3.2].forEach(ny => box(sx, ny, 0, 0.16, 0.10, 0.10, 0x94a3b8));
+    });
+
+    // Kucuk mavi su deposu (dogu kenarinda)
+    const tank = new THREE.CylinderGeometry(0.68, 0.68, 2.2, 12);
+    tank.translate(wx + 3.45, 0.24 + 1.1, wz + 0.6);
+    parts.push({ geo: tank, hex: 0x0ea5e9 });
+    addCircleCollider(wx + 3.45, wz + 0.6, 0.78, 2.4, false, true);
+
+    const archMesh = new THREE.Mesh(
+        _mergeColoredGeos(parts),
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 })
+    );
+    archMesh.name = 'Depot_Wash_Arch';
+    archMesh.castShadow = true;
+    archMesh.receiveShadow = true;
+    scene.add(archMesh);
+
+    // "ARAÇ YIKAMA • SU" cift yonlu tabela
+    const wc = document.createElement('canvas');
+    wc.width = 512; wc.height = 128;
+    const wctx = wc.getContext('2d');
+    wctx.fillStyle = '#0c4a6e'; wctx.fillRect(0, 0, 512, 128);
+    wctx.strokeStyle = '#38bdf8'; wctx.lineWidth = 8; wctx.strokeRect(8, 8, 496, 112);
+    wctx.fillStyle = '#ffffff'; wctx.font = 'bold 42px sans-serif';
+    wctx.textAlign = 'center'; wctx.textBaseline = 'middle';
+    wctx.fillText('ARAÇ YIKAMA • SU', 256, 66);
+    const wTex = new THREE.CanvasTexture(wc);
+    wTex.encoding = THREE.sRGBEncoding;
+    const wSignMat = new THREE.MeshStandardMaterial({ map: wTex, emissive: 0x0ea5e9, emissiveMap: wTex, emissiveIntensity: 0.35, roughness: 0.35 });
+    const wSignF = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.85, 0.12), wSignMat);
+    wSignF.position.set(wx, 5.15, wz - 0.36); wSignF.rotation.y = Math.PI; scene.add(wSignF);
+    const wSignB = wSignF.clone(); wSignB.position.set(wx, 5.15, wz + 0.36); wSignB.rotation.y = 0; scene.add(wSignB);
 }
 
 // Kantar govdesi: ust tabla, iki rampa ve yan pahlar; doku tepeden izdusum

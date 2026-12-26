@@ -181,6 +181,7 @@
                 </div>
                 <div class="w-0 h-0 border-l-[5px] border-r-[5px] border-b-[6px] border-l-transparent border-r-transparent border-b-amber-400 -mt-0.5 drop-shadow"></div>
                 <div id="cam-toast" class="cam-toast" aria-live="polite"></div>
+                <div id="radio-toast" class="radio-toast" aria-live="polite"></div>
             </div>
 
             <!-- TOP-RIGHT: Unified Whitepass-Style Monochrome SVG Toolbar -->
@@ -230,10 +231,18 @@
 
             <!-- BOTTOM-LEFT: Minimal Visual Cargo Bar + Circular Radar Mini-Map -->
             <div id="radar-widget" class="pointer-events-auto flex flex-col items-start gap-2">
-                <div id="cargo-pill" class="hud-glass rounded-full px-2.5 py-1 flex items-center gap-2" title="Kasa / Hazne Doluluğu">
-                    <span class="text-[11px] leading-none text-amber-400">📦</span>
-                    <div class="cargo-bar-track w-20 sm:w-24 h-1.5 bg-slate-800/90 rounded-full overflow-hidden border border-slate-700/70">
-                        <div id="cargo-bar" class="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-orange-500 transition-all duration-300" style="width: 0%"></div>
+                <div class="flex flex-col gap-1">
+                    <div id="cargo-pill" class="hud-glass rounded-full px-2.5 py-1 flex items-center gap-2" title="Kasa / Hazne Doluluğu">
+                        <span id="cargo-icon" class="text-[11px] leading-none text-amber-400">📦</span>
+                        <div class="cargo-bar-track w-20 sm:w-24 h-1.5 bg-slate-800/90 rounded-full overflow-hidden border border-slate-700/70">
+                            <div id="cargo-bar" class="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-orange-500 transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <div id="water-pill" class="hidden hud-glass rounded-full px-2.5 py-1 flex items-center gap-2" title="Su Tankı: 100%">
+                        <span class="text-[11px] leading-none text-sky-300">💧</span>
+                        <div class="cargo-bar-track w-20 sm:w-24 h-1.5 bg-slate-800/90 rounded-full overflow-hidden border border-slate-700/70">
+                            <div id="water-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-300 transition-all duration-300" style="width: 100%"></div>
+                        </div>
                     </div>
                 </div>
                 <div class="radar-frame">
@@ -243,6 +252,25 @@
 
             <!-- BOTTOM-CENTER: Minimal Keycap Hints + Whitepass-Style 9-Button SVG Icon Dock -->
             <div id="dock-wrap" class="pointer-events-auto flex flex-col items-center gap-1.5">
+                <!-- 0-Render Geri Gorus Park Sensoru (yalnizca R vitesinde gorunur) -->
+                <div id="park-sensor-bar" class="hidden hud-glass rounded-xl px-3 py-1.5 flex items-center gap-2.5 w-[220px] mb-1">
+                    <span class="text-[10px] font-black tracking-wider text-amber-300 mono">PARK</span>
+                    <div class="flex items-center gap-1 flex-1">
+                        <span id="ps-seg-1" class="h-2 flex-1 rounded-full bg-slate-700/70"></span>
+                        <span id="ps-seg-2" class="h-2 flex-1 rounded-full bg-slate-700/70"></span>
+                        <span id="ps-seg-3" class="h-2 flex-1 rounded-full bg-slate-700/70"></span>
+                        <span id="ps-seg-4" class="h-2 flex-1 rounded-full bg-slate-700/70"></span>
+                    </div>
+                    <span id="park-sensor-dist" class="mono text-[11px] font-bold text-white w-10 text-right">AÇIK</span>
+                </div>
+
+                <!-- Acilir Kabin Cekmecesi (El Freni, Yan Cam, Tavan Lambasi, Radyo) -->
+                <div id="cab-drawer" class="hidden hud-glass rounded-xl p-1.5 flex items-center gap-1 mb-1">
+                    <button id="cab-handbrake" class="cab-pill-btn" title="El Freni (P)">🅿️ <span>EL FRENİ</span></button>
+                    <button id="cab-window" class="cab-pill-btn" title="Yan Cam Aç/Kapat (K)">🪟 <span>CAM</span></button>
+                    <button id="cab-dome" class="cab-pill-btn" title="Tavan Lambası (G)">💡 <span>TAVAN</span></button>
+                    <button id="cab-radio" class="cab-pill-btn" title="Kabin Radyosu (R)">📻 <span>RADYO</span></button>
+                </div>
                 <div id="keycap-hints" class="hidden md:flex items-center gap-2.5 text-[11px] text-slate-200/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                     <span class="flex items-center gap-1"><kbd class="keycap">W</kbd><kbd class="keycap">S</kbd> <span class="text-slate-300">Sürüş</span></span>
                     <span class="flex items-center gap-1"><kbd class="keycap">A</kbd><kbd class="keycap">D</kbd> <span class="text-slate-300">Yön</span></span>
@@ -303,6 +331,11 @@
                         <span class="dock-dot"></span>
                         <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
                         <span class="dock-lbl">KORNA</span>
+                    </button>
+                    <button id="dock-cab" class="dock-btn" title="Kabin Kontrolleri (El Freni, Cam, Tavan, Radyo)">
+                        <span class="dock-dot"></span>
+                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="7" y1="9" x2="17" y2="9"/><circle cx="9" cy="14" r="1.5"/><circle cx="15" cy="14" r="1.5"/></svg>
+                        <span class="dock-lbl">KABİN</span>
                     </button>
                 </div>
             </div>
@@ -418,6 +451,12 @@
                     <button id="set-traffic-btn" class="w-full py-2.5 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🚗 Trafik: Açık</button>
                     <button id="set-peds-btn" class="w-full py-2.5 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🚶 Yayalar: Açık</button>
                     <button id="set-goto-depot" class="w-full py-2.5 rounded-xl bg-blue-600/25 border border-blue-400/50 text-blue-200 font-semibold">🅿️ Park Alanına Git</button>
+                    <button id="set-radio-voice-btn" class="w-full py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">📻 Telsiz Sesi: Kapalı</button>
+                    <button id="set-child-mode-btn" class="w-full py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">🧸 Çocuk Modu: Kapalı</button>
+                    <div class="flex items-center gap-1.5">
+                        <input id="set-plate-input" type="text" maxlength="13" placeholder="05 BLD 19" class="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-slate-900/90 border border-white/15 text-slate-100 mono font-bold text-xs uppercase text-center">
+                        <button id="set-plate-rand" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/15 text-amber-300 font-bold text-xs" title="Rastgele Plaka">🎲</button>
+                    </div>
                     <button id="btn-pwa-install" class="hidden w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-white font-bold text-xs shadow-lg">📲 Uygulama Olarak Yükle</button>
                 </div>
             </div>
@@ -453,6 +492,7 @@
                     <button id="set-weather-btn" class="py-2.5 rounded-xl bg-sky-600/25 border border-sky-400/50 text-sky-200 font-semibold">🌤️ Hava: Güneşli</button>
                     <button id="set-bloom-btn" class="py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">✨ Bloom: Kapalı</button>
                     <button id="set-fps-btn" class="py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">📊 FPS: Kapalı</button>
+                    <button id="set-dyn-time-btn" class="col-span-2 py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">🕒 Dinamik Zaman (12 dk): Kapalı</button>
                 </div>
             </div>
 
@@ -490,6 +530,7 @@
     <script src="js/traffic.js?v=1.10.2"></script>
     <script src="js/living-city.js?v=1.10.2"></script>
     <script src="js/city-districts.js?v=1.10.2"></script>
+    <script src="js/city-life-extras.js?v=1.10.2"></script>
     <script src="js/fuel-station.js?v=1.10.2"></script>
     <script src="js/bin-bays.js?v=1.10.2"></script>
     <script src="js/world.js?v=1.10.2"></script>
@@ -497,6 +538,7 @@
     <script src="js/truck.js?v=1.10.2"></script>
     <script src="js/blender-vehicles.js?v=1.10.2"></script>
     <script src="js/snow-plow.js?v=1.10.2"></script>
+    <script src="js/extra-vehicles.js?v=1.10.2"></script>
     <script src="js/cockpit.js?v=1.10.2"></script>
     <script src="js/workers.js?v=1.10.2"></script>
     <script src="js/physics.js?v=1.10.2"></script>

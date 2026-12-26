@@ -466,6 +466,11 @@ function setWeather(modeIdx) {
         if (winterShaderUniforms.uRainAmount) winterShaderUniforms.uRainAmount.value = (state.weather === 1) ? 1.0 : 0.0;
     }
     if (state.weather === 2) {
+        if (state.sweeperActive) {
+            state.sweeperActive = false;
+            if (typeof updateMissionUI === 'function') updateMissionUI();
+            if (typeof updateDockUI === 'function') updateDockUI();
+        }
         if (typeof SnowField !== 'undefined' && SnowField.ready) {
             SnowField.setVisible(true);
             SnowField.resetWheelAnchors();
@@ -835,5 +840,112 @@ function setTimeOfDay(modeIdx) {
 }
 
 function cycleTimeOfDay() {
-    setTimeOfDay((state.timeOfDay + 1) % TIME_MODES.length);
+    const next = (state.timeOfDay + 1) % TIME_MODES.length;
+    state.dayCyclePhase = next === 0 ? 0.22 : (next === 1 ? 0.50 : 0.80);
+    setTimeOfDay(next);
+}
+
+const _dynSunPos = [72, 46, -52];
+const _dynColA = new THREE.Color();
+const _dynColB = new THREE.Color();
+const _dynColOut = new THREE.Color();
+let _dynEnvTimer = 0;
+
+function getActiveSunPos() {
+    if (state.dynamicTimeEnabled) return _dynSunPos;
+    const tod = TIME_MODES[state.timeOfDay] || TIME_MODES[0];
+    return tod.sunPos;
+}
+
+// 12 dakikalik (720 sn) akici gun-gece dongusu (0 GPU stalli: PMREM & gokyuzu 8 sn'de bir yenilenir)
+function updateDynamicTime(dt) {
+    if (!state.dynamicTimeEnabled || !scene || !sunLight) return;
+
+    state.dayCyclePhase = ((state.dayCyclePhase || 0) + dt / 720.0) % 1.0;
+    const ph = state.dayCyclePhase; // 0.00=Sabah, 0.25=Oglen, 0.50=Aksamustu, 0.75=Gece yarisi
+
+    // Gunes/Ay yorungesi (dogudan dogar, batidan batar)
+    const ang = (ph - 0.02) * Math.PI * 2;
+    const sunElev = Math.sin(ang);
+    const isNight = sunElev < -0.06;
+    const elevPos = isNight ? Math.max(0.28, -sunElev) : Math.max(0.14, sunElev);
+    _dynSunPos[0] = Math.cos(ang) * 98;
+    _dynSunPos[1] = 16 + elevPos * 64;
+    _dynSunPos[2] = -46;
+
+    // 4 keyframe arasinda yumusak gecis: 0=Gunduz, 1=Aksamustu, 2=Gece
+    let fromIdx = 0, toIdx = 0, t = 0;
+    if (ph < 0.36) {
+        fromIdx = 0; toIdx = 0; t = 0;
+    } else if (ph < 0.52) {
+        fromIdx = 0; toIdx = 1; t = (ph - 0.36) / 0.16;
+    } else if (ph < 0.64) {
+        fromIdx = 1; toIdx = 2; t = (ph - 0.52) / 0.12;
+    } else if (ph < 0.88) {
+        fromIdx = 2; toIdx = 2; t = 0;
+    } else {
+        fromIdx = 2; toIdx = 0; t = (ph - 0.88) / 0.12;
+    }
+    const smoothT = t * t * (3 - 2 * t);
+    const mA = TIME_MODES[fromIdx], mB = TIME_MODES[toIdx];
+    const wm = WEATHER_MODES[state.weather || 0] || WEATHER_MODES[0];
+
+    // Kesikli timeOfDay durumu (kokpit/ikon/bloom uyumu icin)
+    const bucket = (ph >= 0.60 && ph < 0.92) ? 2 : ((ph >= 0.42 && ph < 0.60) || ph >= 0.92 ? 1 : 0);
+    const bucketChanged = bucket !== state.timeOfDay;
+    if (bucketChanged) state.timeOfDay = bucket;
+
+    // Ucuz her kare renk ve isik harmani
+    _dynColA.setHex(mA.bg); _dynColB.setHex(mB.bg);
+    _dynColOut.copy(_dynColA).lerp(_dynColB, smoothT);
+    if (wm.skyTint && bucket !== 2) _dynColOut.lerp(_dynColA.setHex(wm.skyTint), 0.38);
+    scene.background.copy(_dynColOut);
+
+    _dynColA.setHex(mA.fog); _dynColB.setHex(mB.fog);
+    _dynColOut.copy(_dynColA).lerp(_dynColB, smoothT);
+    if (wm.skyTint && bucket !== 2) _dynColOut.lerp(_dynColA.setHex(wm.skyTint), 0.40);
+    scene.fog.color.copy(_dynColOut);
+    scene.fog.density = (mA.fogDens + (mB.fogDens - mA.fogDens) * smoothT) * wm.fogMult;
+
+    _dynColA.setHex(mA.sunColor); _dynColB.setHex(mB.sunColor);
+    sunLight.color.copy(_dynColA).lerp(_dynColB, smoothT);
+    sunLight.intensity = mA.sunInt + (mB.sunInt - mA.sunInt) * smoothT;
+
+    if (hemiLightRef) {
+        _dynColA.setHex(mA.hemiSky); _dynColB.setHex(mB.hemiSky);
+        hemiLightRef.color.copy(_dynColA).lerp(_dynColB, smoothT);
+        _dynColA.setHex(mA.hemiGround); _dynColB.setHex(mB.hemiGround);
+        hemiLightRef.groundColor.copy(_dynColA).lerp(_dynColB, smoothT);
+        hemiLightRef.intensity = mA.hemiInt + (mB.hemiInt - mA.hemiInt) * smoothT;
+    }
+
+    const winGlow = mA.winGlow + (mB.winGlow - mA.winGlow) * smoothT;
+    for (let i = 0; i < nightWindowMats.length; i++) {
+        const mat = nightWindowMats[i];
+        const scale = (mat.userData && mat.userData.nightScale !== undefined) ? mat.userData.nightScale : 0.78;
+        mat.emissiveIntensity = winGlow * scale;
+    }
+    if (skyStarPoints) skyStarPoints.visible = (bucket === 2);
+
+    // Pahali gokyuzu gradyani + PMREM + sokak lambasi durumu yalnizca faz degisince / 8 sn'de bir yenilenir
+    _dynEnvTimer += dt;
+    if (bucketChanged || _dynEnvTimer >= 8.0) {
+        _dynEnvTimer = 0;
+        const mCur = TIME_MODES[state.timeOfDay];
+        streetLampBulbMats.forEach(mat => mat.color.setHex(mCur.lampsOn ? 0xfff3c4 : 0x64748b));
+        if (typeof updateNearestLampLights === 'function') updateNearestLampLights();
+        if (typeof syncHeadlightIntensity === 'function') syncHeadlightIntensity();
+        if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.syncLighting(state.timeOfDay);
+        const btn = document.getElementById('btn-time');
+        if (btn) {
+            btn.innerHTML = TOP_TIME_SVGS[state.timeOfDay] || TOP_TIME_SVGS[0];
+            btn.title = `Dinamik Zaman: ${mCur.label} (T)`;
+        }
+        if (bucketChanged && skyDomeMesh) {
+            if (skyDomeMesh.material.map) skyDomeMesh.material.map.dispose();
+            skyDomeMesh.material.map = _makeSkyTex(mCur.stops, mCur.envGround);
+            skyDomeMesh.material.needsUpdate = true;
+            updateEnvironmentMap(mCur, state.weather === 2);
+        }
+    }
 }

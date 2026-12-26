@@ -318,11 +318,21 @@ function buildLivingCity(roadCoords, blockCenters) {
 }
 
 function notifyTrafficHorn() {
+    const workSign = !!(state.beaconOn || state.hazardsOn);
     trafficVehicles.forEach(tv => {
-        if (tv.group.position.distanceTo(vehicle.pos) < 22) {
+        if (!workSign && tv.group.position.distanceTo(vehicle.pos) < 22) {
             tv.hornPanicTimer = 1.6;
         }
     });
+    if (state.pedestriansEnabled) {
+        pedestrians.forEach(p => {
+            const d = Math.hypot(p.group.position.x - vehicle.pos.x, p.group.position.z - vehicle.pos.z);
+            if (d < 16.5) {
+                p.startleTimer = 1.35;
+                p.startleJump = 1.0;
+            }
+        });
+    }
 }
 
 function setTrafficEnabled(enabled) {
@@ -418,6 +428,22 @@ function updateLivingCity(dt) {
         const vx = vehicle.pos.x, vz = vehicle.pos.z;
         for (let i = 0; i < pedestrians.length; i++) {
             const p = pedestrians[i];
+            if (p.startleTimer > 0) {
+                p.startleTimer = Math.max(0, p.startleTimer - dt);
+                const jumpY = Math.sin(Math.min(1, p.startleTimer / 0.45) * Math.PI) * 0.22 * (p.startleTimer > 0.9 ? 1 : 0);
+                // Kamyona donup kaldirimin ic tarafina hafifce cekilir
+                const angToTruck = Math.atan2(vx - p.group.position.x, vz - p.group.position.z);
+                p.group.rotation.y = angToTruck;
+                const evade = Math.min(1, p.startleTimer) * 0.55;
+                if (p.axis === 'x') p.group.position.z = p.line - p.sgn * evade;
+                else p.group.position.x = p.line - p.sgn * evade;
+                p.group.position.y = 0.24 + jumpY;
+                p.legL.rotation.x = 0; p.legR.rotation.x = 0;
+                if (p.armL) p.armL.rotation.x = -0.85;
+                if (p.armR) p.armR.rotation.x = -0.85;
+                if (p.shadow) p.shadow.position.y = (state.weather === 2 ? 0.078 : 0.015) - jumpY;
+                continue;
+            }
             const move = p.speed * dt;
             p.phase += move * 4.2;
             if (p.axis === 'x') {
