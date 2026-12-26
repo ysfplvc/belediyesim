@@ -700,8 +700,7 @@ function resetShift() {
         b.group.position.copy(b.homePos);
         b.group.rotation.set(0, b.homeRotY, 0);
     });
-    dumpPermanentItems.forEach(m => scene.remove(m));
-    dumpPermanentItems = [];
+    DumpTrash.clear();
     document.getElementById('shift-modal').classList.add('hidden');
     updateMissionUI();
     updateDockUI();

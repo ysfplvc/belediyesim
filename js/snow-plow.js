@@ -267,7 +267,7 @@ function _plowSnowAt(dt) {
         p.last.valid = false;
         p.volPerM = 0;
         // Kuru/yagmurlu asfaltta bicak yere surtunmesi (hafif hissedilir direnc)
-        dragT = 1800 + Math.min(1400, v * 160);
+        dragT = 900 + Math.min(700, v * 80);
     } else {
         if (!p.last.valid) { p.last.x = cx; p.last.z = cz; p.last.valid = true; }
         const dx = cx - p.last.x, dz = cz - p.last.z, dist = Math.hypot(dx, dz);
@@ -296,10 +296,11 @@ function _plowSnowAt(dt) {
         }
         const vpm = p.volPerM || 0;
         const carry = SnowField.plowCarry || 0;
-        const baseScrape = 2200 + Math.min(900, v * 140);
-        const cutAndHeap = vpm * 13500 + carry * 6800;
-        const throwQuad  = v * v * (24 + vpm * 205 + p.load * 82);
-        dragT = Math.min(18500, baseScrape + cutAndHeap + throwQuad);
+        // Taze karda ~30 km/sa ile kurenir; kalkista motoru bogmaz, hiz arttikca savrulan kar agirlasir
+        const baseScrape = 900 + Math.min(500, v * 70);
+        const cutAndHeap = vpm * 3600 + carry * 1500;
+        const throwQuad  = v * v * (10 + vpm * 110 + p.load * 22);
+        dragT = Math.min(9500, baseScrape + cutAndHeap + throwQuad);
         // Acili bicak taze kari yana iterken direksiyonda hafif karsi itki hissi
         if (Math.abs(p.yaw) > 0.2 && vpm > 0.05) {
             pullT = -Math.sign(p.yaw) * Math.min(0.52, vpm * 0.65 * Math.min(1, v / 6.5));

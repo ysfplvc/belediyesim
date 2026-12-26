@@ -29,14 +29,30 @@ function buildCity() {
         const cx = (x0 + x1) * 0.5;
         const g = new THREE.PlaneGeometry(w, 520, segsX, 120);
         g.rotateX(-Math.PI / 2);
-        const pos = g.attributes.position;
+        const pos = g.attributes.position, uv = g.attributes.uv;
+        // Dokum sahasinin kendi zemini var: ag cizgileri saha duvarlarina oturtulur, icerideki cim kesilip cikarilir
+        const L = LANDFILL_BOUNDS;
+        const snap = (v, start, cell, edges) => {
+            for (const e of edges) if (Math.round((e - start) / cell) === Math.round((v - start) / cell)) return e;
+            return v;
+        };
         for (let i = 0; i < pos.count; i++) {
-            const gx = pos.getX(i) + cx;
-            const gz = pos.getZ(i);
+            const gx = snap(pos.getX(i) + cx, x0, w / segsX, x1 > L.maxX ? [L.minX, L.maxX] : []);
+            const gz = snap(pos.getZ(i), -260, 520 / 120, x1 > L.maxX ? [L.minZ, L.maxZ] : []);
             pos.setX(i, gx);
+            pos.setZ(i, gz);
+            uv.setXY(i, (gx - x0) / w, 0.5 - gz / 520);
             pos.setY(i, typeof sampleTerrainRelief === 'function' ? sampleTerrainRelief(gx, gz, false) : 0);
         }
         g.computeVertexNormals();
+        const keep = [], ix = g.index.array;
+        for (let i = 0; i < ix.length; i += 3) {
+            const mx = (pos.getX(ix[i]) + pos.getX(ix[i + 1]) + pos.getX(ix[i + 2])) / 3;
+            const mz = (pos.getZ(ix[i]) + pos.getZ(ix[i + 1]) + pos.getZ(ix[i + 2])) / 3;
+            if (mx > L.minX && mx < L.maxX && mz > L.minZ && mz < L.maxZ) continue;
+            keep.push(ix[i], ix[i + 1], ix[i + 2]);
+        }
+        g.setIndex(keep);
         return g;
     };
     const groundGeo = _mergeLocalGeos([
@@ -1419,16 +1435,30 @@ function buildSurroundingMountains() {
         return r * r;
     };
 
+    // Arazi agi 6.3 m aralikli: tunel agizlarinda en yakin iki sutun, dag tam portalin arkasindan yukselecek sekilde kaydirilir
+    const cell = size / segs, colX = c => 32 - size / 2 + c * cell;
+    const portalCols = {};
+    [[TUNNEL_PORTAL_W, -1], [TUNNEL_PORTAL_E, 1]].forEach(([px, dir]) => {
+        const c = Math.round((px + dir * 0.7 - colX(0)) / cell - dir * 0.25);
+        portalCols[c] = px + dir * 0.7;
+        portalCols[c + dir] = px + dir * 5.2;
+    });
+
     for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i) + 32; // center roughly on city + landfill
+        let x = pos.getX(i) + 32; // center roughly on city + landfill
         const z = pos.getZ(i);
+        const snapX = portalCols[i % (segs + 1)];
+        if (snapX !== undefined) {
+            const k = Math.max(0, Math.min(1, (34 - Math.abs(z + 48.0)) / 16));
+            x += (snapX - x) * k * k * (3 - 2 * k);
+        }
         pos.setX(i, x);
 
         const dx = Math.max(0, -124 - x, x - 208);
         const dz = Math.max(0, -124 - z, z - 124);
         const distOut = Math.hypot(dx, dz);
 
-        let h = -0.16;
+        let h = -1.2;                       // sehir ve dokum sahasinin altinda gizli kalir
         if (distOut > 0.1) {
             const ramp = Math.min(1, distOut / 115);
             const smoothRamp = ramp * ramp * (3 - 2 * ramp);
@@ -1452,20 +1482,19 @@ function buildSurroundingMountains() {
         // 2. Tren yolu tunel koridoru (z = -48): acik hat duz, tunel arkasi gercek dagla tamamen ortulu!
         const dRail = Math.abs(z + 48.0);
         if (x > -205.0 && x < 275.0) {
-            if (x > -140.0 && x < 214.0) {
+            const behind = Math.max(TUNNEL_PORTAL_W - x, x - TUNNEL_PORTAL_E);   // portal yuzunun arkasindaki derinlik
+            if (behind < 1.2) {
                 if (dRail < 13.5) {
                     const rT = Math.max(0, Math.min(1, (dRail - 6.6) / 6.9));
                     const rSmooth = rT * rT * (3 - 2 * rT);
-                    h = -0.35 * (1.0 - rSmooth) + h * rSmooth;
+                    const flatH = dStream < 20.0 ? -3.8 : -0.35;      // dere yataginda arazi suyun altinda kalir
+                    h = flatH * (1.0 - rSmooth) + h * rSmooth;
                 }
             } else if (dRail < 22.0) {
                 // Portal arkasinda gercek dag sirti en az 11m yukselir -> tunel tupu asla disari tasmaz
-                const behind = x <= -140.0 ? (-140.0 - x) : (x - 214.0);
-                const rampB = Math.min(1.0, behind / 5.5);
                 const sideT = Math.max(0, Math.min(1, (dRail - 9.0) / 13.0));
                 const sideSmooth = 1.0 - sideT * sideT * (3 - 2 * sideT);
-                const minCover = 10.8 + rampB * 9.5;
-                const wantH = -0.35 * (1.0 - rampB) + minCover * rampB;
+                const wantH = 10.6 + Math.min(1.0, Math.max(0, behind - 5.0) / 12.0) * 9.7;
                 if (h < wantH * sideSmooth) {
                     h = h * (1.0 - sideSmooth) + wantH * sideSmooth;
                 }
@@ -2047,6 +2076,73 @@ function buildMunicipalDepot(bx, bz) {
     });
 }
 
+// Kantar govdesi: ust tabla, iki rampa ve yan pahlar; doku tepeden izdusum
+function _buildWeighbridgeGeo() {
+    const W = WEIGHBRIDGE, X = W.hw + W.ramp, Z = W.hd + W.side;
+    const T = [[-W.hw, -W.hd], [W.hw, -W.hd], [W.hw, W.hd], [-W.hw, W.hd]], B = [[-X, -Z], [X, -Z], [X, Z], [-X, Z]];
+    const pos = [], uv = [];
+    const put = (p, y) => { pos.push(p[0], y, p[1]); uv.push(p[0] / (2 * X) + 0.5, 0.5 - p[1] / (2 * Z)); };
+    const quad = (a, ya, b, yb, c, yc, d, yd) => { put(a, ya); put(c, yc); put(b, yb); put(a, ya); put(d, yd); put(c, yc); };
+    quad(T[0], W.h, T[1], W.h, T[2], W.h, T[3], W.h);
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; quad(B[i], 0, B[j], 0, T[j], W.h, T[i], W.h); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.computeVertexNormals();
+    return g;
+}
+function _speckle(x, w, h, n, alpha) {
+    for (let i = 0; i < n; i++) {
+        x.fillStyle = Math.random() < 0.6 ? `rgba(20,18,14,${alpha})` : `rgba(255,250,240,${alpha * 0.8})`;
+        const s = 1 + Math.random() * 3;
+        x.fillRect(Math.random() * w, Math.random() * h, s, s);
+    }
+}
+function _makeWeighbridgeTex() {
+    const W = WEIGHBRIDGE, k = 66, w = Math.round(2 * (W.hw + W.ramp) * k), h = Math.round(2 * (W.hd + W.side) * k);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d'), r = W.ramp * k, s = W.side * k, tw = w - 2 * r, th = h - 2 * s;
+    x.fillStyle = '#8d8a83'; x.fillRect(0, 0, w, h);                       // beton rampa
+    x.strokeStyle = 'rgba(40,38,34,0.45)'; x.lineWidth = 3;
+    for (let i = 1; i < 6; i++) [i * r / 6, w - i * r / 6].forEach(px => { x.beginPath(); x.moveTo(px, s); x.lineTo(px, h - s); x.stroke(); });
+    x.fillStyle = '#5b636b'; x.fillRect(r, s, tw, th);                     // celik tabla
+    x.fillStyle = 'rgba(255,255,255,0.10)';
+    for (let py = s + 8, o = 0; py < h - s - 4; py += 12, o ^= 1) for (let px = r + 6 + o * 9; px < w - r - 8; px += 18) x.fillRect(px, py, 8, 3);
+    x.strokeStyle = '#23282d'; x.lineWidth = 4;
+    for (let i = 1; i < 4; i++) { x.beginPath(); x.moveTo(r + tw * i / 4, s); x.lineTo(r + tw * i / 4, h - s); x.stroke(); }
+    x.beginPath(); x.moveTo(r, h / 2); x.lineTo(w - r, h / 2); x.stroke();
+    x.strokeStyle = '#d9a514'; x.lineWidth = 12; x.strokeRect(r + 6, s + 6, tw - 12, th - 12);
+    x.fillStyle = 'rgba(35,28,20,0.28)';                                   // lastik izleri
+    x.fillRect(0, h / 2 - 1.12 * k, w, 0.42 * k); x.fillRect(0, h / 2 + 0.70 * k, w, 0.42 * k);
+    _speckle(x, w, h, 2600, 0.14);
+    const t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding; t.anisotropy = 8;
+    return t;
+}
+// Dokum alani boyasi (18 x 16 m): ince sari cerceve, tarali kenar ve kapidan gelene donuk yazi
+function _makeDumpBayTex() {
+    const k = 56, w = 18 * k, h = 16 * k, c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d'), m = 0.3 * k, b = 0.9 * k;
+    x.fillStyle = 'rgba(214,164,32,0.10)'; x.fillRect(m, m, w - 2 * m, h - 2 * m);
+    x.save();                                                              // tarali serit
+    x.beginPath(); x.rect(m, m, w - 2 * m, h - 2 * m); x.rect(m + b, m + b, w - 2 * (m + b), h - 2 * (m + b)); x.clip('evenodd');
+    x.strokeStyle = 'rgba(226,172,30,0.80)'; x.lineWidth = 0.28 * k;
+    for (let i = -h; i < w; i += 0.8 * k) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + h, h); x.stroke(); }
+    x.restore();
+    x.strokeStyle = 'rgba(232,178,32,0.95)'; x.lineWidth = 0.16 * k;
+    x.strokeRect(m, m, w - 2 * m, h - 2 * m); x.strokeRect(m + b, m + b, w - 2 * (m + b), h - 2 * (m + b));
+    x.translate(w / 2, h / 2); x.rotate(Math.PI / 2);
+    x.fillStyle = 'rgba(236,184,40,0.85)'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = `bold ${1.7 * k}px Arial, sans-serif`; x.fillText('DÖKÜM ALANI', 0, 0, 12 * k);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.globalCompositeOperation = 'destination-out';                        // asinmis boya
+    for (let i = 0; i < 5200; i++) { x.fillStyle = `rgba(0,0,0,${Math.random() * 0.55})`; const s = 1 + Math.random() * 5; x.fillRect(Math.random() * w, Math.random() * h, s, s); }
+    const t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding; t.anisotropy = 8;
+    return t;
+}
+
 function buildLargeLandfill(fencePostPositions, bulbMat) {
     // 80m x 52m sculpted 3D rutted landfill pad: X = 112..192, Z = -108..-56 (Gate at z = -96!)
     const padGeo = new THREE.PlaneGeometry(80, 52, 48, 34);
@@ -2123,22 +2219,58 @@ function buildLargeLandfill(fencePostPositions, bulbMat) {
 
     gateObj.barrierPivot = new THREE.Group();
     gateObj.barrierPivot.position.set(109.5, 1.1, -89.4);
-    const barArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 12.6), new THREE.MeshStandardMaterial({ map: Tex.redWhiteStrip }));
-    barArm.position.set(0, 0, -6.3);
+    const barArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 12.4), new THREE.MeshStandardMaterial({ map: Tex.redWhiteStrip }));
+    barArm.position.set(0, 0, -6.5);
+    barArm.castShadow = true;
     gateObj.barrierPivot.add(barArm);
     scene.add(gateObj.barrierPivot);
 
+    // Bariyerin yere basan parcalari: beton kaide, motor kutusu, sinyal diregi ve karsi taraftaki dayama diregi
+    const barrierMat = registerSnowMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 }), {
+        label: 'barrierMat (Kapı Bariyeri)', snowColor: 0xdce6f0, snowBlend: 0.12, snowRoughness: 0.8
+    });
+    const stdParts = [], swingParts = [];
+    const barrierBox = (list, x, y, z, w, h, d, hex) => {
+        const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); list.push({ geo: g, hex });
+    };
+    const CX = 109.98, CZ = -89.05;
+    barrierBox(stdParts, CX, 0.10, CZ, 1.30, 0.32, 1.30, 0x8d8b84);       // beton kaide
+    barrierBox(stdParts, CX, 0.79, CZ, 0.62, 1.10, 0.78, 0xd08a06);       // motor kutusu
+    barrierBox(stdParts, CX, 1.37, CZ, 0.70, 0.07, 0.86, 0x23282d);       // kapak
+    barrierBox(stdParts, CX - 0.32, 0.72, CZ + 0.02, 0.02, 0.66, 0.54, 0x9a6503); // servis kapagi
+    barrierBox(stdParts, CX, 2.10, CZ + 0.24, 0.12, 1.50, 0.12, 0x3a4148);       // sinyal diregi
+    barrierBox(stdParts, CX, 3.12, CZ + 0.24, 0.42, 0.72, 0.46, 0x14181c);       // sinyal kutusu
+    barrierBox(stdParts, CX - 0.30, 3.40, CZ + 0.24, 0.26, 0.04, 0.44, 0x14181c); // siperlik
+    barrierBox(stdParts, 109.5, 0.04, -101.75, 0.55, 0.20, 0.55, 0x8d8b84);       // dayama diregi
+    barrierBox(stdParts, 109.5, 0.53, -101.75, 0.12, 0.88, 0.12, 0x3a4148);
+    [-0.13, 0.13].forEach(dx => barrierBox(stdParts, 109.5 + dx, 1.06, -101.75, 0.05, 0.26, 0.12, 0x3a4148));
+    barrierBox(stdParts, 109.5, 0.96, -101.75, 0.31, 0.05, 0.12, 0x3a4148);
+    const barrierStand = new THREE.Mesh(_mergeColoredGeos(stdParts), barrierMat);
+    barrierStand.castShadow = true; barrierStand.receiveShadow = true;
+    scene.add(barrierStand);
+
+    const hub = new THREE.CylinderGeometry(0.17, 0.17, 0.42, 14);         // mil + kolun baglandigi yuva + karsi agirlik
+    hub.rotateZ(Math.PI / 2); hub.translate(0.06, 0, 0);
+    swingParts.push({ geo: hub, hex: 0x23282d });
+    barrierBox(swingParts, 0, 0, -0.18, 0.22, 0.26, 0.66, 0x23282d);
+    barrierBox(swingParts, 0, 0, 0.42, 0.10, 0.14, 0.62, 0x23282d);
+    barrierBox(swingParts, 0, 0, 0.62, 0.24, 0.36, 0.36, 0x9b1c1c);
+    const barrierSwing = new THREE.Mesh(_mergeColoredGeos(swingParts), barrierMat);
+    barrierSwing.castShadow = true;
+    gateObj.barrierPivot.add(barrierSwing);
+    addAABBCollider(CX, CZ, 0.95, 0.95, 1.4, false, true);
+
     gateObj.statusLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-    const sigBox = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.2, 0.6), steelMat);
-    sigBox.position.set(109.5, 3.4, -89.4); scene.add(sigBox);
-    const sigLamp = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), gateObj.statusLightMat);
-    sigLamp.position.set(109.2, 3.4, -89.4); scene.add(sigLamp);
+    const sigLamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), gateObj.statusLightMat);
+    sigLamp.position.set(CX - 0.21, 3.12, CZ + 0.24); scene.add(sigLamp);
 
     gateObj.collider = addAABBCollider(112, -96, 1.2, 13.6, 3.5, true, true);
 
     // Weighbridge Scale Platform & Security Booth
-    const scale = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.22, 4.4), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.5 }));
-    scale.position.set(123, 0.11, -96); scale.receiveShadow = true; scene.add(scale);
+    const scale = new THREE.Mesh(_buildWeighbridgeGeo(), registerSnowMaterial(
+        new THREE.MeshStandardMaterial({ map: _makeWeighbridgeTex(), roughness: 0.72, metalness: 0.15 }),
+        { label: 'weighbridgeMat (Kantar)', snowColor: 0xdbe5ef, snowBlend: 0.45, snowRoughness: 0.9 }));
+    scale.position.set(WEIGHBRIDGE.x, 0, WEIGHBRIDGE.z); scale.receiveShadow = true; scene.add(scale);
 
     const booth = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.2, 3.6), new THREE.MeshStandardMaterial({ color: 0xd9dce0, roughness: 0.78 }));
     booth.position.set(122, 1.6, -88.5); booth.castShadow = true; scene.add(booth);
@@ -2148,8 +2280,13 @@ function buildLargeLandfill(fencePostPositions, bulbMat) {
     addAABBCollider(122, -88.5, 4.6, 3.8, 3.2, true, true);
 
     // Yellow Dump Bay Pad at X=148, Z=-82
-    const bayPad = new THREE.Mesh(new THREE.PlaneGeometry(18, 16), new THREE.MeshBasicMaterial({ map: Tex.binZone, transparent: true }));
-    bayPad.rotation.x = -Math.PI / 2; bayPad.position.set(DUMP_BAY_CENTER.x, 0.05, DUMP_BAY_CENTER.z); scene.add(bayPad);
+    const bayTex = _makeDumpBayTex();
+    const bayPad = new THREE.Mesh(new THREE.PlaneGeometry(18, 16), new THREE.MeshStandardMaterial({
+        map: bayTex, emissive: 0xffffff, emissiveMap: bayTex, emissiveIntensity: 0.10, roughness: 0.92, transparent: true,
+        depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+    }));
+    bayPad.receiveShadow = true;
+    bayPad.rotation.x = -Math.PI / 2; bayPad.position.set(DUMP_BAY_CENTER.x, 0.045, DUMP_BAY_CENTER.z); scene.add(bayPad);
 
     // Multi-faceted Rugged Garbage Mounds
     const moundMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
@@ -2294,6 +2431,68 @@ function _mergeColoredGeos(parts) {
     return out;
 }
 
+// Konteynerin on yuzundeki etiket: dokunun sol ceyregi duz beyaz (boya rengi kose renginden gelir), sag dort ucte uc etiket
+function _makeBinLabelTex() {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    const x = c.getContext('2d');
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, 512, 256);
+    x.fillStyle = '#0b3f94'; x.fillRect(136, 8, 368, 78);
+    x.lineWidth = 6; x.strokeStyle = '#0b3f94'; x.strokeRect(136, 8, 368, 240);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = '#ffffff'; x.font = 'bold 54px Arial, sans-serif'; x.fillText('BELEDİYE', 320, 50);
+    x.fillStyle = '#0b3f94'; x.font = 'bold 34px Arial, sans-serif';
+    x.fillText('EVSEL ATIK', 320, 116);
+    x.font = 'bold 22px Arial, sans-serif'; x.fillText('Çöpünüzü poşetle atınız', 320, 156);
+    for (let i = 0; i < 10; i++) {                       // reflektor serit
+        x.fillStyle = i % 2 ? '#f4f4f4' : '#d01f2a';
+        x.beginPath();
+        x.moveTo(142 + i * 36, 242); x.lineTo(178 + i * 36, 242); x.lineTo(196 + i * 36, 184); x.lineTo(160 + i * 36, 184);
+        x.closePath(); x.save(); x.clip(); x.fillRect(139, 184, 362, 58); x.restore();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.flipY = false;                                      // GLB'nin UV duzeni
+    t.encoding = THREE.sRGBEncoding;
+    t.anisotropy = 4;
+    return t;
+}
+
+// Mavi 770 L konteyner (assets/container/trash_container.glb, blender/build_trash_container.py).
+// Yuklenince her konteynerin basit yedek parcalarinin yerini alir; mentese, tasan cop ve teker dugumleri ayni kalir.
+function loadBinModel(loader) {
+    loader.load('assets/container/trash_container.glb?m=1', gltf => {   // model degisince artir (tarayici onbellegi)
+        const part = n => gltf.scene.getObjectByName(n);
+        const body = part('Bin_Body'), lid = part('Bin_Lid'), trash = part('Bin_Trash'), wheel = part('Bin_Wheel');
+        const seen = new Set();
+        [body, lid, trash, wheel].forEach(p => p.traverse(o => {
+            if (!o.isMesh) return;
+            o.castShadow = p === body || p === lid;
+            o.receiveShadow = true;
+            const m = o.material;
+            if (seen.has(m)) return;
+            seen.add(m);
+            if (m.name.indexOf('Plastic') >= 0) { m.map = _makeBinLabelTex(); m.envMapIntensity = 0.8; }
+            if (m.name.indexOf('Steel') >= 0) m.envMapIntensity = 1.3;
+            attachWinterWeatheringShader(m, { tag: 'bin', splashMaxY: 0.55, splashStrength: 0.5, snowTopStrength: 0.95 });
+        }));
+        lid.position.set(0, 0, 0);
+        bins.forEach(b => {
+            b.group.children.filter(o => o.isMesh && o !== b.marker).forEach(o => b.group.remove(o));
+            b.lidPivot.clear();
+            b.trashGroup.clear();
+            b.group.add(body.clone());
+            b.lidPivot.add(lid.clone());
+            b.trashGroup.add(trash.clone());
+            b.casterWheels = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => {
+                const w = wheel.clone();
+                w.position.set(sx * 0.47, 0.105, sz * 0.30);
+                b.group.add(w);
+                return w;
+            });
+        });
+    }, undefined, () => {});                              // yuklenemezse yedek konteynerler kalir
+}
+
 function buildFullDumpsters() {
     const spots = [
         { x: 7.4, z: 18, rotY: Math.PI / 2 },
@@ -2355,15 +2554,15 @@ function buildFullDumpsters() {
     // 1. Merged vertex-colored body + inner cavity + ribs + reflective strips (4 -> 1 mesh per bin!)
     const bodyParts = [];
     const bMain = new THREE.BoxGeometry(1.24, 0.86, 0.94); bMain.translate(0, 0.64, 0);
-    bodyParts.push({ geo: bMain, hex: 0x20553a });
+    bodyParts.push({ geo: bMain, hex: 0x2270ce });
     const bInner = new THREE.BoxGeometry(1.14, 0.14, 0.84); bInner.translate(0, 1.04, 0);
     bodyParts.push({ geo: bInner, hex: 0x1b2026 });
     [0.42, 0.68, 0.94].forEach(ry => {
         const g = new THREE.BoxGeometry(1.28, 0.045, 0.98); g.translate(0, ry, 0);
-        bodyParts.push({ geo: g, hex: 0x18422c });
+        bodyParts.push({ geo: g, hex: 0x195aae });
     });
     const topRimG = new THREE.BoxGeometry(1.34, 0.07, 1.04); topRimG.translate(0, 1.07, 0);
-    bodyParts.push({ geo: topRimG, hex: 0x18422c });
+    bodyParts.push({ geo: topRimG, hex: 0x195aae });
     [-0.645, 0.645].forEach(rx => {
         const g = new THREE.BoxGeometry(0.02, 0.10, 0.18); g.translate(rx, 0.72, 0.34);
         bodyParts.push({ geo: g, hex: 0xfbbf24 });
@@ -2401,12 +2600,12 @@ function buildFullDumpsters() {
     // 3. Merged hinged lid (base + dome + 3 ribs + steel handle = 1 mesh per bin!)
     const lidParts = [];
     const lidB = new THREE.BoxGeometry(1.32, 0.06, 1.02); lidB.translate(0, 0.03, 0.47);
-    lidParts.push({ geo: lidB, hex: 0x1b2026 });
+    lidParts.push({ geo: lidB, hex: 0x195aae });
     const lidD = new THREE.BoxGeometry(1.24, 0.11, 0.86); lidD.translate(0, 0.095, 0.47);
-    lidParts.push({ geo: lidD, hex: 0x1b2026 });
+    lidParts.push({ geo: lidD, hex: 0x2270ce });
     [-0.36, 0, 0.36].forEach(rx => {
         const g = new THREE.BoxGeometry(0.06, 0.13, 0.88); g.translate(rx, 0.10, 0.47);
-        lidParts.push({ geo: g, hex: 0x262d36 });
+        lidParts.push({ geo: g, hex: 0x2270ce });
     });
     const lidH = new THREE.CylinderGeometry(0.018, 0.018, 0.38, 8);
     lidH.rotateZ(Math.PI / 2); lidH.translate(0, 0.07, 0.99);

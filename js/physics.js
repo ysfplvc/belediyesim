@@ -233,10 +233,8 @@ function updateLandfillGate(dt, elapsed) {
 }
 
 function spawnExhaustPuff() {
-    const p = new THREE.Mesh(
-        new THREE.SphereGeometry(0.14, 6, 5),
-        new THREE.MeshBasicMaterial({ color: input.gas ? 0x4b5563 : 0x7c8794, transparent: true, opacity: input.gas ? 0.34 : 0.18 })
-    );
+    const p = makePuffSprite(input.gas ? 0x4b5563 : 0x7c8794, input.gas ? 0.34 : 0.18);
+    p.scale.setScalar(0.42);
     const exPos = new THREE.Vector3(-1.05, 0.52, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), vehicle.heading).add(vehicle.pos);
     p.position.copy(exPos);
     scene.add(p);
@@ -934,6 +932,7 @@ function getSurfaceAt(wx, wz, weatherMode) {
 
     // 3. East Landfill dirt/gravel compound (X = 112..192, Z = -108..-56)
     if (wx >= 112 && wx <= 192 && wz >= -108 && wz <= -56) {
+        if (sampleWeighbridgeHeight(wx, wz) > 0) return isSnow ? SURFACES.asphalt_slush : (isRain ? SURFACES.asphalt_wet : SURFACES.asphalt_dry);
         return isSnow ? SURFACES.snow_packed : SURFACES.grass_dirt;
     }
 
@@ -979,7 +978,7 @@ function sampleSurfaceAndHeight(wx, wz, weatherMode, outObj) {
         baseH = 0.032 + (t * t * (3 - 2 * t)) * (0.24 - 0.032);
     } else if (wx >= 112 && wx <= 192 && wz >= -108 && wz <= -56) {
         // 3D sculpted rutted landfill ground
-        baseH = 0.032 + relH;
+        baseH = Math.max(0.032 + relH, sampleWeighbridgeHeight(wx, wz));
     } else {
         // City road grid (crown + speed bumps + snow road drifts) vs outer sculpted off-road terrain
         let minRd = 999;

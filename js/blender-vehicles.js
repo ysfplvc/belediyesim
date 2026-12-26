@@ -1028,6 +1028,7 @@ function loadBlenderVehicles() {
 
     // 2b. Karla mucadele araci (js/snow-plow.js)
     loadSnowPlow(loader);
+    if (typeof loadBinModel === 'function') loadBinModel(loader);
 
     // 3. Load Blender Articulated Sanitation Worker (assets/worker/sanitation_worker.glb)
     loader.load(

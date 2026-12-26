@@ -284,9 +284,9 @@ const SnowField = (function () {
                 } else if (onLandfillPad) {
                     const rel = hasRelief ? sampleTerrainRelief(wx, wz, false) : 0;
                     baseY = 0.036 + rel;
-                    const onScale = (wx >= 117.2 && wx <= 128.8 && wz >= -98.2 && wz <= -93.8);
-                    if (onScale) {
-                        baseY = 0.22;
+                    const scaleH = sampleWeighbridgeHeight(wx, wz);
+                    if (scaleH > 0) {
+                        baseY = Math.max(baseY, scaleH);
                         depth = 0.025;
                         compact = 0.45;
                     } else {

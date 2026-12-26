@@ -32,7 +32,7 @@ let headlights = [], headlightSpots = [], headlightCones = [];
 let brakeLights = [], reverseLights = [], hazardLights = [];
 
 // World Dynamic Lists
-let workers = [], bins = [], activeTrashItems = [], dumpFallingItems = [], dumpPermanentItems = [];
+let workers = [], bins = [], activeTrashItems = [];
 let dustPuffs = [], exhaustPuffs = [], roadLitterItems = [];
 let roadMatRef = null, interMatRef = null, lfRoadMatRef = null;
 let roadLitterLeafIM = null, roadLitterTrashIM = null;
@@ -60,6 +60,8 @@ const ROAD_COORDS_X = Object.freeze([-96, 0, 48, 96]);
 const ROAD_COORDS_Z = Object.freeze([-96, 0, 48, 96]);
 const STREAM_X = -48;
 const RAIL_Z = -48;
+const TUNNEL_PORTAL_W = -142;     // tren tuneli agizlari (x); js/train.js ve dag arazisi ayni degeri kullanir
+const TUNNEL_PORTAL_E = 216;
 const LANDFILL_BOUNDS = Object.freeze({ minX: 112, maxX: 192, minZ: -108, maxZ: -56 });
 
 const LANDFILL_GATE_POS = new THREE.Vector3(112, 0, -96);
@@ -67,6 +69,13 @@ const DUMP_BAY_CENTER = new THREE.Vector3(148, 0, -82);
 const DUMP_MOUND_CENTER = new THREE.Vector3(172, 0, -82);
 const FUEL_STATION_POS = new THREE.Vector3(-24, 0, 72);
 const DEPOT_POS = new THREE.Vector3(24, 0, -72);
+// Arac kantari: duz tabla + iki ucta rampa + kisa yan pah. Model, fizik ve kar ayni olculeri kullanir.
+const WEIGHBRIDGE = Object.freeze({ x: 123, z: -96, hw: 5.75, hd: 2.2, h: 0.22, ramp: 2.1, side: 0.35 });
+function sampleWeighbridgeHeight(wx, wz) {
+    const W = WEIGHBRIDGE;
+    const d = Math.max((Math.abs(wx - W.x) - W.hw) / W.ramp, (Math.abs(wz - W.z) - W.hd) / W.side, 0);
+    return d >= 1 ? 0 : W.h * (1 - d);
+}
 let landfillMoundMesh = null;
 let mountainMeshRef = null;
 let parkGrassMats = [];
@@ -601,9 +610,9 @@ function sampleTerrainRelief(wx, wz, isSnow) {
         // Keep bulldozer (154, -64) pad flat
         const dDoz = Math.hypot(wx - 154, wz + 64);
         if (dDoz < 6.0) flatMask *= Math.max(0, (dDoz - 3.2) / 2.8);
-        // Gentler bumps inside yellow dump bay (148, -82)
-        const dBay = Math.hypot(wx - 148, wz + 82);
-        const bayScale = dBay < 10.0 ? 0.35 + 0.65 * Math.max(0, (dBay - 4.0) / 6.0) : 1.0;
+        // Sari dokum alani (18 x 16 m) duz zemindir; cevresine 3.5 m'de yumusak gecis
+        const bayOut = Math.hypot(Math.max(0, Math.abs(wx - 148) - 10.8), Math.max(0, Math.abs(wz + 82) - 9.8));
+        const bayScale = Math.min(1.0, bayOut / 3.5);
 
         const ruts = Math.sin(wx * 0.34 + Math.cos(wz * 0.22) * 1.3) * 0.11
             + Math.cos(wz * 0.46 - wx * 0.19) * 0.085

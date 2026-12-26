@@ -649,6 +649,75 @@ function makeGrassTuftCardTex() {
     return t;
 }
 
+// Saz ve kamis (kiyi bitkisi): uzun ince yapraklar, birkac kahverengi basak
+function makeReedCardTex() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 30; i++) {
+        const bx = 70 + Math.random() * 116, h = 210 + Math.random() * 250, bend = (bx - 128) * 0.7 + (Math.random() - 0.5) * 46;
+        const dry = Math.random() > 0.70;
+        const g = ctx.createLinearGradient(0, 508, 0, 508 - h);
+        g.addColorStop(0, '#39461f');
+        g.addColorStop(0.5, dry ? '#8d8449' : '#5b7a35');
+        g.addColorStop(1, dry ? '#b8a768' : '#86a04c');
+        ctx.fillStyle = g;
+        const w = 4 + Math.random() * 3.5, mx = bx + bend * 0.3, my = 508 - h * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(bx - w, 510); ctx.quadraticCurveTo(mx - w, my, bx + bend, 508 - h); ctx.quadraticCurveTo(mx + w, my, bx + w, 510);
+        ctx.fill();
+    }
+    for (let i = 0; i < 6; i++) {
+        const bx = 88 + i * 16 + Math.random() * 8, h = 330 + Math.random() * 120, tx = bx + (bx - 128) * 0.35;
+        ctx.strokeStyle = '#6c7a3c'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(bx, 510); ctx.lineTo(tx, 508 - h); ctx.stroke();
+        ctx.strokeStyle = '#5a3a1e'; ctx.lineWidth = 12;
+        ctx.beginPath(); ctx.moveTo(tx - (tx - bx) * 0.05, 508 - h + 22); ctx.lineTo(tx - (tx - bx) * 0.2, 508 - h + 74); ctx.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding;
+    return t;
+}
+
+// Kesme tas duvar (rihtim, kopru, tunel agzi): 4 sira blok, dikissiz tekrar eder
+function makeAshlarTextures() {
+    const N = 512, c = document.createElement('canvas'), b = document.createElement('canvas');
+    c.width = c.height = b.width = b.height = N;
+    const x = c.getContext('2d'), y = b.getContext('2d');
+    x.fillStyle = '#8b867c'; x.fillRect(0, 0, N, N);
+    y.fillStyle = '#404040'; y.fillRect(0, 0, N, N);
+    const H = N / 4;
+    for (let r = 0; r < 4; r++) {
+        const cuts = r % 2 ? [0.12, 0.46, 0.74] : [0.0, 0.30, 0.62];
+        cuts.forEach((a, k) => {
+            const x0 = a * N, w = ((k < 2 ? cuts[k + 1] : cuts[0] + 1) - a) * N;
+            const v = 196 + Math.random() * 44, warm = Math.random() * 14, bv = 150 + Math.random() * 60;
+            [x0, x0 - N].forEach(px => {
+                x.fillStyle = `rgb(${v | 0},${(v - warm * 0.4) | 0},${(v - warm) | 0})`;
+                x.fillRect(px + 3, r * H + 3, w - 6, H - 6);
+                x.fillStyle = 'rgba(255,255,255,0.20)'; x.fillRect(px + 3, r * H + 3, w - 6, 4);
+                x.fillStyle = 'rgba(40,36,30,0.22)'; x.fillRect(px + 3, r * H + H - 9, w - 6, 6);
+                y.fillStyle = `rgb(${bv | 0},${bv | 0},${bv | 0})`;
+                y.fillRect(px + 4, r * H + 4, w - 8, H - 8);
+            });
+        });
+    }
+    for (let i = 0; i < 5200; i++) {
+        const px = Math.random() * N, py = Math.random() * N, s = 1 + Math.random() * 3, k = Math.random();
+        x.fillStyle = k < 0.5 ? 'rgba(60,56,48,0.13)' : 'rgba(255,252,244,0.12)'; x.fillRect(px, py, s, s);
+        y.fillStyle = k < 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.10)'; y.fillRect(px, py, s, s);
+    }
+    const mk = (cv, srgb) => {
+        const t = new THREE.CanvasTexture(cv);
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        if (srgb) t.encoding = THREE.sRGBEncoding;
+        t.anisotropy = 8;
+        return t;
+    };
+    return { map: mk(c, true), bump: mk(b, false) };
+}
+
 function makeMountainRockTextures() {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 512;
@@ -1060,6 +1129,10 @@ function buildTextures() {
     Tex.leafCluster = makeLeafClusterCardTex();
     Tex.bushCluster = makeBushCardTex();
     Tex.grassTuft = makeGrassTuftCardTex();
+    Tex.reeds = makeReedCardTex();
+    const ashSet = makeAshlarTextures();
+    Tex.ashlar = ashSet.map;
+    Tex.ashlarBump = ashSet.bump;
     const mtnSet = makeMountainRockTextures();
     Tex.mountainRock = mtnSet.map;
     Tex.mountainBump = mtnSet.bump;
@@ -2043,6 +2116,7 @@ function buildTextures() {
     Tex.pineSnow = makeSnowFoliageTex(Tex.pineBranch, 0.94, 130);
     Tex.bushSnow = makeSnowFoliageTex(Tex.bushCluster, 0.90, 80);
     Tex.grassTuftSnow = makeSnowFoliageTex(Tex.grassTuft, 0.86, 50);
+    Tex.reedsSnow = makeSnowFoliageTex(Tex.reeds, 0.80, 50);
     Tex.awningsSnow = (Tex.awnings || []).map(makeSnowAwningTex);
 
     // 15B. Deep Sculpted Wind-Carved Sastrugi Snow Bump & Glazed Ice-Crust Roughness Maps!

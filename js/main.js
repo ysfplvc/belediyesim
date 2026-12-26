@@ -233,7 +233,7 @@ function animate(now) {
         if (typeof updateLivingCity === 'function') updateLivingCity(dt);
         updateLandfillGate(dt, elapsed);
         updateHopperTrash(dt);
-        updateDumpFallingTrash(dt);
+        DumpTrash.update(dt);
         updateParticles(dt);
         if (typeof updateWeather === 'function') updateWeather(dt, elapsed);
         if (typeof StreamWorld !== 'undefined' && typeof StreamWorld.update === 'function') StreamWorld.update(dt);

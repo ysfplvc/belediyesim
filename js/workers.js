@@ -226,12 +226,13 @@ function enforceWorkerTruckExclusion(pos) {
 }
 
 // Multi-waypoint exterior path builder with smooth rounded corners around truck perimeter
-function buildExteriorPath(startW, endW) {
+// sideX: kamyonun yanindan gecerken eksene uzaklik (itilen konteyner, kumandadaki gorevliyi acmak icin daha genis gecer)
+function buildExteriorPath(startW, endW, sideX = 2.08) {
     const s = worldToTruckLocalXZ(startW);
     const e = worldToTruckLocalXZ(endW);
     const locPts = [{ x: s.x, z: s.z }];
 
-    const SAFE_X = 2.08;
+    const SAFE_X = sideX;
     const SAFE_REAR_Z = -4.88;
     const sameSide = (s.x * e.x > 0) && Math.abs(s.x) > 1.62 && Math.abs(e.x) > 1.62;
     const bothBehind = s.z <= -4.40 && e.z <= -4.40;
@@ -295,36 +296,47 @@ function buildExteriorPath(startW, endW) {
     return out.length ? out : [endW.clone()];
 }
 
-// Konteynerin (veya baska bir noktanin) icinden gecmemek icin yol segmentini disindan dolandirir
+// Konteynerin icinden gecmemek icin yolu, konteyneri saran cemberin (yaricap clearR) uzerinden dolastirir.
+// Hedef cemberin icindeyse (itme kolu) gorevli once dogru tarafa dolanir, ancak ondan sonra yaklasir.
 function avoidPointInPath(startW, pathPts, obstacleW, clearR = 1.18) {
     if (!pathPts || !pathPts.length || !obstacleW) return pathPts;
+    const ox = obstacleW.x, oz = obstacleW.z;
+    const segDist = (ax, az, bx, bz) => {
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+        const t = l2 > 1e-6 ? Math.max(0, Math.min(1, ((ox - ax) * dx + (oz - az) * dz) / l2)) : 0;
+        return Math.hypot(ax + dx * t - ox, az + dz * t - oz);
+    };
+    const inTruck = p => {
+        const l = worldToTruckLocalXZ(p);
+        return Math.abs(l.x) < 1.65 && l.z > -4.35 && l.z < 4.0;
+    };
+    // a0'dan a1'e dir yonunde cember uzerindeki ara noktalar
+    const arc = (a0, a1, dir) => {
+        const TAU = Math.PI * 2;
+        const sweep = ((dir * (a1 - a0)) % TAU + TAU) % TAU;
+        const n = Math.max(1, Math.ceil(sweep / 0.45));
+        const pts = [];
+        for (let i = 0; i <= n; i++) {
+            const a = a0 + dir * sweep * i / n;
+            pts.push(new THREE.Vector3(ox + Math.cos(a) * clearR, 0.05, oz + Math.sin(a) * clearR));
+        }
+        pts.cost = sweep + pts.filter(inTruck).length * 10;
+        return pts;
+    };
     const out = [];
     let prev = startW;
     for (let i = 0; i < pathPts.length; i++) {
         const cur = pathPts[i];
-        const dx = cur.x - prev.x, dz = cur.z - prev.z;
-        const len2 = dx * dx + dz * dz;
-        if (len2 > 0.04) {
-            const t = Math.max(0.05, Math.min(0.95, ((obstacleW.x - prev.x) * dx + (obstacleW.z - prev.z) * dz) / len2));
-            const px = prev.x + dx * t, pz = prev.z + dz * t;
-            const ox = px - obstacleW.x, oz = pz - obstacleW.z;
-            const dObs = Math.hypot(ox, oz);
-            if (dObs < clearR) {
-                const len = Math.sqrt(len2);
-                const nx = -dz / len, nz = dx / len;
-                // Kamyonun arka/yol tarafina daha yakin olan yana dolan
-                const c1 = new THREE.Vector3(obstacleW.x + nx * (clearR + 0.16), 0.05, obstacleW.z + nz * (clearR + 0.16));
-                const c2 = new THREE.Vector3(obstacleW.x - nx * (clearR + 0.16), 0.05, obstacleW.z - nz * (clearR + 0.16));
-                const l1 = worldToTruckLocalXZ(c1), l2 = worldToTruckLocalXZ(c2);
-                const inTruck1 = Math.abs(l1.x) < 1.65 && l1.z > -4.35 && l1.z < 4.0;
-                const inTruck2 = Math.abs(l2.x) < 1.65 && l2.z > -4.35 && l2.z < 4.0;
-                let detour;
-                if (inTruck1 && !inTruck2) detour = c2;
-                else if (inTruck2 && !inTruck1) detour = c1;
-                else detour = (c1.distanceTo(vehicle.pos) >= c2.distanceTo(vehicle.pos)) ? c1 : c2;
-                enforceWorkerTruckExclusion(detour);
-                out.push(detour);
-            }
+        const dPrev = Math.hypot(prev.x - ox, prev.z - oz), dCur = Math.hypot(cur.x - ox, cur.z - oz);
+        const need = Math.min(clearR, dPrev, dCur) - 0.02;            // uclardan daha yakina girme
+        if (dPrev > 0.05 && dCur > 0.05 && segDist(prev.x, prev.z, cur.x, cur.z) < need) {
+            const a0 = Math.atan2(prev.z - oz, prev.x - ox), a1 = Math.atan2(cur.z - oz, cur.x - ox);
+            const l = arc(a0, a1, 1), r = arc(a0, a1, -1);
+            const pts = l.cost <= r.cost ? l : r;
+            // Uzaktan gelirken cembere teget gir: dogrudan gorulebilen ilk noktalari atla
+            let from = 0;
+            while (from < pts.length - 1 && segDist(prev.x, prev.z, pts[from + 1].x, pts[from + 1].z) >= Math.min(clearR * 0.96, dPrev - 0.02)) from++;
+            for (let k = from; k < pts.length; k++) { enforceWorkerTruckExclusion(pts[k]); out.push(pts[k]); }
         }
         out.push(cur);
         prev = cur;

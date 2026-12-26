@@ -7,8 +7,8 @@
 const TrainWorld = (function () {
     const RAIL_Z = -48.0;
     const CROSSING_XS = [-96, 0, 48, 96];
-    const WEST_PORTAL_X = -142.0;     // Bati tunel agzi (gercek dag yamacinda)
-    const EAST_PORTAL_X =  216.0;     // Dogu tunel agzi (gercek dag yamacinda)
+    const WEST_PORTAL_X = TUNNEL_PORTAL_W;     // Bati tunel agzi (gercek dag yamacinda)
+    const EAST_PORTAL_X = TUNNEL_PORTAL_E;     // Dogu tunel agzi (gercek dag yamacinda)
     const TUNNEL_LEN    =   52.0;     // Dag icine gomulu karanlik tunel derinligi
     const TRACK_MIN_X   = WEST_PORTAL_X - TUNNEL_LEN; // -194
     const TRACK_MAX_X   = EAST_PORTAL_X + TUNNEL_LEN; // +268
@@ -106,7 +106,7 @@ const TrainWorld = (function () {
             metalness: 0.02
         }), {
             label: 'railBallastMat (Tren Yolu Balastı)',
-            snowColor: 0xdbe6f2, snowBlend: 0.72, snowRoughness: 0.94
+            snowMap: Tex.snowParkGrass || null, snowColor: 0xdbe6f2, snowBlend: 0.85, snowRoughness: 0.94
         });
         const ballastSpans = [
             [TRACK_MIN_X, -102.0],
@@ -206,8 +206,8 @@ const TrainWorld = (function () {
             snowColor: 0xd2dfec, snowBlend: 0.34, snowRoughness: 0.72
         });
         const abutMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
-            map: Tex.sidewalk || null,
-            color: 0x94989e,
+            map: Tex.ashlar,
+            color: 0xb4afa3,
             roughness: 0.90
         }), {
             label: 'railBridgeStoneMat (Tren Köprüsü Ayakları)',
@@ -274,7 +274,7 @@ const TrainWorld = (function () {
         bridgeSteel.receiveShadow = true;
         scene.add(bridgeSteel);
 
-        const bridgeStone = new THREE.Mesh(_mergeSimple(stoneParts), abutMat);
+        const bridgeStone = new THREE.Mesh(worldBoxUV(_mergeSimple(stoneParts), 1 / 2.4, 1 / 1.2), abutMat);
         bridgeStone.name = 'Rail_Iron_Bridge_Abutments';
         bridgeStone.receiveShadow = true;
         scene.add(bridgeStone);
@@ -282,16 +282,15 @@ const TrainWorld = (function () {
 
     function _buildTunnels() {
         const portalMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
-            map: Tex.sidewalk || null,
-            color: 0x7b8086,
-            roughness: 0.90,
-            metalness: 0.04
+            map: Tex.ashlar, bumpMap: Tex.ashlarBump, bumpScale: 0.05,
+            color: 0xa9a498,
+            roughness: 0.90
         }), {
             label: 'railTunnelPortalMat (Tren Tüneli Portali)',
             snowColor: 0xd6e2ee, snowBlend: 0.45, snowRoughness: 0.92
         });
         const trimMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
-            color: 0x4c535b,
+            color: 0x8d877a,
             roughness: 0.84
         }), {
             label: 'railTunnelTrimMat (Tünel Kemer Taşı)',
@@ -325,23 +324,24 @@ const TrainWorld = (function () {
             const g = new THREE.ExtrudeGeometry(s, { depth: collarDepth, bevelEnabled: false, curveSegments: 20 });
             g.translate(0, 0, -collarDepth * 0.5);
             g.rotateY(Math.PI / 2); // ekstrüzyon X ekseninde, genislik Z ekseninde
-            return g;
+            return worldBoxUV(g, 1 / 2.4, 1 / 2.4);
         };
 
         // 2. Pürüzsüz tek parça kemer pervaz halkası (sıfır tırtık!)
         const buildArchRingGeo = () => {
             const rOutX = openHalfW + 0.42;
             const rOutY = archRY + 0.42;
+            const inX = openHalfW - 0.05, inY = archRY - 0.05;      // govdenin ic yuzunden 5 cm iceride: ayni duzlemde titremez
             const s = new THREE.Shape();
             s.moveTo(-rOutX, 0);
-            s.lineTo(-openHalfW, 0);
-            s.lineTo(-openHalfW, straightH);
+            s.lineTo(-inX, 0);
+            s.lineTo(-inX, straightH);
             const segs = 20;
             for (let i = 1; i <= segs; i++) {
                 const a = Math.PI - (i / segs) * Math.PI;
-                s.lineTo(Math.cos(a) * openHalfW, straightH + Math.sin(a) * archRY);
+                s.lineTo(Math.cos(a) * inX, straightH + Math.sin(a) * inY);
             }
-            s.lineTo(openHalfW, 0);
+            s.lineTo(inX, 0);
             s.lineTo(rOutX, 0);
             s.lineTo(rOutX, straightH);
             for (let i = 1; i <= segs; i++) {
@@ -367,7 +367,7 @@ const TrainWorld = (function () {
             const g = new THREE.ExtrudeGeometry(s, { depth: 0.65, bevelEnabled: false });
             g.translate(0, 0, -0.325);
             if (outDir < 0) g.rotateY(Math.PI);
-            return g;
+            return worldBoxUV(g, 1 / 2.4, 1 / 2.4);
         };
 
         // 4. Kemerli kapkaranlik ic tunel tupu (sadece portal arkasinda, dagin icine tamamen gomulu!)
@@ -381,7 +381,7 @@ const TrainWorld = (function () {
             pts.push([openHalfW, straightH], [openHalfW, 0]);
 
             const cols = pts.length;
-            const x0 = inDir * 0.25;
+            const x0 = inDir * (collarDepth - 0.05);      // beton govdenin bittigi yerde baslar (ic yuzeyler ust uste binmez)
             const x1 = inDir * TUNNEL_LEN;
             const positions = [];
             const indices = [];
@@ -400,6 +400,10 @@ const TrainWorld = (function () {
             for (let c = 0; c < cols - 1; c++) {
                 indices.push(backStart, backStart + 1 + c, backStart + 2 + c);
             }
+            // Zemin: balastin iki yanindan disari bosluk gorunmesin
+            const f = positions.length / 3;
+            [[0, -1], [0, 1], [x1, -1], [x1, 1]].forEach(([fx, s]) => positions.push(fx, -0.02, s * openHalfW));
+            indices.push(f, f + 1, f + 2, f + 1, f + 3, f + 2);
             const g = new THREE.BufferGeometry();
             g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
             g.setIndex(indices);

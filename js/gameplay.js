@@ -146,7 +146,8 @@ function runCollectionSequence(bin) {
     attachWorld.y = 0.06;
 
     // Konteynerin ilk itme yonunun 0.80m arkasina (tutma kolu tarafina) konteynerin ETRAFINDAN dolanarak yaklas
-    const previewPush = buildExteriorPath(bin.homePos, rearCenterStaging);
+    const BIN_SIDE_X = 3.05;   // kumandadaki gorevli 1.92 m'de duruyor: konteyner ona degmeden gecer
+    const previewPush = buildExteriorPath(bin.homePos, rearCenterStaging, BIN_SIDE_X);
     const pFirst = previewPush[0] || rearCenterStaging;
     const pDx = pFirst.x - bin.homePos.x, pDz = pFirst.z - bin.homePos.z;
     const pLen = Math.hypot(pDx, pDz) || 1;
@@ -188,7 +189,7 @@ function runCollectionSequence(bin) {
             }
             if (done0 && done1) {
                 phase = 1; phaseT = 0;
-                w0Path = buildExteriorPath(bin.homePos, rearCenterStaging);
+                w0Path = buildExteriorPath(bin.homePos, rearCenterStaging, BIN_SIDE_X);
                 if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.resetBinAnchor();
                 if (typeof audio.playBinRoll === 'function') audio.playBinRoll(1.6);
                 statusEl.textContent = 'Görevli konteyneri arka kaldırıcıya getiriyor...';
@@ -336,7 +337,7 @@ function runCollectionSequence(bin) {
                 scene.add(bin.group);
                 bin.group.position.set(curW.x, 0.06, curW.z);
                 bin.group.rotation.set(0, vehicle.heading, 0);
-                binReturnPath = buildExteriorPath(bin.group.position, bin.homePos);
+                binReturnPath = buildExteriorPath(bin.group.position, bin.homePos, BIN_SIDE_X);
                 const rFirst = binReturnPath[0] || bin.homePos;
                 const rDx = rFirst.x - bin.group.position.x, rDz = rFirst.z - bin.group.position.z;
                 const rLen = Math.hypot(rDx, rDz) || 1;
@@ -455,83 +456,245 @@ function runCollectionSequence(bin) {
     };
 }
 
+// ------------------------------------------------------------
+// Dokulen copler: poset, koli, sise, burusuk kagit. Her tur tek cizimdir (InstancedMesh);
+// parcalar yere ve birbirine carpar, yuvarlanip yigin olusturur.
+// ------------------------------------------------------------
+const DumpTrash = (() => {
+    const kinds = [];
+    const items = [];                       // hem dusen hem duran parcalar
+    const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _ax = new THREE.Vector3(), _v = new THREE.Vector3(), _c = new THREE.Color();
+    const rnd = (a, b) => a + Math.random() * (b - a);
+
+    // Ayni noktadaki koselerin normallerini ortalar (yumusak yuzey)
+    function smooth(g) {
+        const p = g.attributes.position, n = g.attributes.normal, map = new Map();
+        const key = i => Math.round(p.getX(i) * 500) + '_' + Math.round(p.getY(i) * 500) + '_' + Math.round(p.getZ(i) * 500);
+        for (let i = 0; i < p.count; i++) {
+            const k = key(i), v = map.get(k) || new THREE.Vector3();
+            v.x += n.getX(i); v.y += n.getY(i); v.z += n.getZ(i);
+            map.set(k, v);
+        }
+        map.forEach(v => v.normalize());
+        for (let i = 0; i < p.count; i++) { const v = map.get(key(i)); n.setXYZ(i, v.x, v.y, v.z); }
+        return g;
+    }
+    // Agzi bagli cop poseti: basik govde, agza dogru toplanan kirisiklar, dugum ve iki kulak
+    function bagGeo(seed) {
+        const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, v = new THREE.Vector3();
+        for (let i = 0; i < p.count; i++) {
+            v.fromBufferAttribute(p, i).normalize();
+            const a = Math.atan2(v.z, v.x), up = Math.max(0, v.y);
+            let r = 1 + 0.09 * Math.sin(a * 2 + seed) * (1 - up) + 0.07 * Math.sin(v.y * 5 + a * 3 + seed * 2.1);
+            r *= 1 + 0.10 * Math.sin(a * 8 + seed) * Math.pow(up, 0.7);
+            const neck = Math.max(0, (v.y - 0.72) / 0.28);
+            const rad = Math.hypot(v.x, v.z) * r * (1 - 0.62 * neck);
+            const y = Math.max(-0.60, v.y * 0.80 * r) + neck * neck * 0.30;
+            p.setXYZ(i, Math.cos(a) * rad, y, Math.sin(a) * rad);
+        }
+        g.computeVertexNormals();
+        smooth(g);
+        const ear = s => { const e = new THREE.ConeGeometry(0.13, 0.42, 5, 1, true); e.rotateZ(Math.PI); e.translate(0, 0.17, 0); e.rotateZ(s * 0.75); e.translate(0, 1.04, 0); return e; };
+        return _mergeColoredGeos([{ geo: g, hex: 0xffffff }, { geo: ear(1), hex: 0xe0e0e0 }, { geo: ear(-1), hex: 0xe0e0e0 }]);
+    }
+    // Acik kapakli, bantli koli
+    function boxGeo() {
+        const parts = [];
+        const body = new THREE.BoxGeometry(1.5, 1.05, 1.15), p = body.attributes.position;
+        for (let i = 0; i < p.count; i++) if (p.getY(i) > 0 && p.getX(i) > 0) p.setX(i, p.getX(i) - 0.10);
+        body.computeVertexNormals();
+        parts.push({ geo: body, hex: 0xffffff });
+        [[0, 0.55], [Math.PI, -0.35]].forEach(([ry, droop]) => {      // kapaklar govdenin ust kenarina menteseli
+            const f = new THREE.BoxGeometry(1.38, 0.03, 0.55);
+            f.translate(0, 0, 0.275); f.rotateX(droop); f.translate(0, 0.52, 0.56); f.rotateY(ry); f.translate(-0.05, 0, 0);
+            parts.push({ geo: f, hex: 0xe6e2dc });
+        });
+        const tape = new THREE.BoxGeometry(1.52, 0.80, 0.14); tape.translate(-0.05, -0.10, 0);
+        parts.push({ geo: tape, hex: 0xb8a68c });
+        const inside = new THREE.BoxGeometry(1.20, 0.02, 0.96); inside.translate(-0.10, 0.52, 0);
+        parts.push({ geo: inside, hex: 0x4a3a2a });
+        return _mergeColoredGeos(parts);
+    }
+    function bottleGeo() {
+        const pr = [[0, -1.0], [0.30, -1.0], [0.34, -0.92], [0.34, -0.25], [0.30, -0.18], [0.34, -0.10], [0.34, 0.35], [0.13, 0.78], [0.13, 0.86]].map(a => new THREE.Vector2(a[0], a[1]));
+        const cap = new THREE.CylinderGeometry(0.16, 0.16, 0.16, 8); cap.translate(0, 0.94, 0);
+        const lab = new THREE.CylinderGeometry(0.352, 0.352, 0.34, 8, 1, true); lab.translate(0, 0.12, 0);
+        return _mergeColoredGeos([{ geo: new THREE.LatheGeometry(pr, 8), hex: 0xffffff }, { geo: cap, hex: 0x2a3f80 }, { geo: lab, hex: 0xd8d2c4 }]);
+    }
+    function paperGeo() {
+        const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, j = {};
+        for (let i = 0; i < p.count; i++) {
+            const k = p.getX(i).toFixed(2) + p.getY(i).toFixed(2) + p.getZ(i).toFixed(2);
+            const r = j[k] || (j[k] = rnd(0.66, 1.12));
+            p.setXYZ(i, p.getX(i) * r, p.getY(i) * r * 0.75, p.getZ(i) * r);
+        }
+        g.computeVertexNormals();
+        return _mergeColoredGeos([{ geo: g, hex: 0xffffff }]);
+    }
+
+    function init() {
+        const bagCols = [0x23262a, 0x292d31, 0x32373d, 0x3b4148, 0x2453a6, 0xc4c8c8, 0xb4bbbc, 0x2f6b4b];
+        const def = (geo, cap, rough, w, r, col, sit) => kinds.push({ geo, cap, rough, w, r, col, sit, used: [] });
+        //   sekil         adet  puruz  agirlik boy (r)        renkler                                              yere oturma
+        def(bagGeo(0.4), 150, 0.42, 0.30, [0.30, 0.44], bagCols, 0.62);
+        def(bagGeo(2.7), 150, 0.42, 0.28, [0.24, 0.38], bagCols, 0.62);
+        def(boxGeo(), 90, 0.92, 0.17, [0.24, 0.38], [0xb48650, 0xa87a48, 0xbd9160, 0x97744c], 0.60);
+        def(bottleGeo(), 80, 0.25, 0.12, [0.13, 0.18], [0x9fc0cc, 0x4f8f64, 0xbccbcf, 0x4b7d96], 0.42);
+        def(paperGeo(), 80, 0.95, 0.13, [0.10, 0.19], [0xd0cdc4, 0xc0c6c8, 0xc8b994, 0xa84c42], 0.70);
+        kinds.forEach(k => {
+            k.mesh = new THREE.InstancedMesh(k.geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: k.rough, side: THREE.DoubleSide }), k.cap);
+            k.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(k.cap * 3), 3);   // setColorAt yalnizca o anki sayi kadar yer acar
+            k.mesh.count = 0;
+            k.mesh.visible = false;
+            k.mesh.frustumCulled = false;
+            k.mesh.castShadow = k.mesh.receiveShadow = true;
+            scene.add(k.mesh);
+        });
+    }
+
+    function write(it) {
+        _s.setScalar(it.s);
+        it.k.mesh.setMatrixAt(it.slot, _m.compose(it.p, it.q, _s));
+        it.k.mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    function spawn(pos, vel) {
+        if (!kinds.length) init();
+        let u = Math.random(), k = kinds[0];
+        for (const c of kinds) { if ((u -= c.w) <= 0) { k = c; break; } }
+        let it;
+        if (k.used.length >= k.cap) {                       // yer kalmadi: en eski parca yeniden kullanilir
+            it = k.used.shift();
+        } else {
+            it = { k, slot: k.used.length, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3() };
+            items.push(it);
+            k.mesh.count = k.used.length + 1;
+            k.mesh.visible = true;
+        }
+        k.used.push(it);
+        it.s = rnd(k.r[0], k.r[1]);
+        it.p.copy(pos); it.v.copy(vel);
+        it.q.setFromEuler(new THREE.Euler(rnd(0, 6.3), rnd(0, 6.3), rnd(0, 6.3)));
+        it.w.set(rnd(-4, 4), rnd(-4, 4), rnd(-4, 4));
+        it.rest = false; it.calm = 0; it.age = 0;
+        _c.setHex(k.col[Math.floor(Math.random() * k.col.length)]).convertSRGBToLinear();
+        k.mesh.setColorAt(it.slot, _c);
+        k.mesh.instanceColor.needsUpdate = true;
+        write(it);
+    }
+
+    const TR_X = 1.42, TR_BACK = -4.75, TR_FRONT = 4.3;     // aracin yerdeki izi (basamaklar dahil)
+    // Parca aracin izindeyse en yakin kenardan disari iter; ittiyse true
+    function clearTruck(it, k) {
+        const dx = it.p.x - vehicle.pos.x, dz = it.p.z - vehicle.pos.z;
+        if (it.p.y > 1.0 || dx * dx + dz * dz > 32) return false;
+        const sh = Math.sin(vehicle.heading), ch = Math.cos(vehicle.heading);
+        const lx = dx * ch - dz * sh, lz = dx * sh + dz * ch, r = it.s * 0.7;
+        const ox = TR_X + r - Math.abs(lx), ob = lz - (TR_BACK - r), of = TR_FRONT + r - lz;
+        if (ox <= 0 || ob <= 0 || of <= 0) return false;
+        let mx = 0, mz = 0;
+        if (state.animType === 'dump' ? lz < 0 : (ob <= ox && ob <= of)) mz = -ob;    // bosaltirken hep kapagin arkasina
+        else if (of < ox) mz = of;
+        else mx = (lx < 0 ? -1 : 1) * ox;
+        mx *= k; mz *= k;
+        it.p.x += mx * ch + mz * sh;
+        it.p.z += -mx * sh + mz * ch;
+        return true;
+    }
+
+    function stepItem(it, dt) {
+        it.age += dt;
+        it.v.y -= 13.5 * dt;
+        it.p.addScaledVector(it.v, dt);
+        let hit = clearTruck(it, Math.min(1, dt * (state.isAnimating ? 9 : 40)));
+        const floor = sampleGroundHeightAt(it.p.x, it.p.z) + it.s * it.k.sit;
+        if (it.p.y < floor) {
+            if (it.v.y < -3.4 && Math.random() < 0.22) spawnDustPuff(it.p, 0.9, 0.30);
+            it.p.y = floor;
+            if (it.v.y < 0) it.v.y *= -0.18;
+            const f = Math.exp(-7 * dt);
+            it.v.x *= f; it.v.z *= f;
+            hit = true;
+        }
+        for (let j = 0; j < items.length; j++) {
+            const o = items[j];
+            if (o === it || !o.rest) continue;
+            _v.subVectors(it.p, o.p);
+            const R = (it.s + o.s) * 0.74, d2 = _v.lengthSq();
+            if (d2 >= R * R || d2 < 1e-6) continue;
+            const d = Math.sqrt(d2);
+            _v.multiplyScalar(1 / d);
+            it.p.addScaledVector(_v, (R - d) * 0.6);
+            const vn = it.v.dot(_v);
+            if (vn < 0) it.v.addScaledVector(_v, -vn * 1.12);
+            it.v.multiplyScalar(Math.exp(-3.2 * dt));
+            hit = true;
+        }
+        if (hit) it.w.multiplyScalar(Math.exp(-6 * dt));
+        const w = it.w.length();
+        if (w > 0.02) it.q.premultiply(_q.setFromAxisAngle(_ax.copy(it.w).multiplyScalar(1 / w), w * dt));
+        it.calm = hit && it.v.lengthSq() < 0.55 ? it.calm + dt : 0;
+        if (it.calm > 0.22 || (hit && it.age > 5)) { it.rest = true; it.v.set(0, 0, 0); }
+        write(it);
+    }
+
+    function update(dt) {
+        if (!items.length) return;
+        // Arac yiginin icinden gecerse parcalari onune/yanina iter, usttekiler asagi iner
+        if (Math.abs(vehicle.speed) > 0.15 && !state.isAnimating) {
+            for (let i = 0; i < items.length; i++) {
+                const it = items[i];
+                if (!it.rest || !clearTruck(it, 1)) continue;
+                for (let j = 0; j < items.length; j++) {
+                    const o = items[j];
+                    if (o.rest && o.p.distanceToSquared(it.p) < 1.0) { o.rest = false; o.calm = 0; o.age = 0; o.w.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)); }
+                }
+            }
+        }
+        const n = dt > 0.024 ? 2 : 1;
+        for (let i = 0; i < items.length; i++) {
+            for (let s = 0; s < n && !items[i].rest; s++) stepItem(items[i], Math.min(dt, 0.066) / n);
+        }
+    }
+
+    function clear() {
+        items.length = 0;
+        kinds.forEach(k => { k.used.length = 0; k.mesh.count = 0; k.mesh.visible = false; });
+    }
+    return { spawn, update, clear, get items() { return items; } };
+})();
+
 function spawnDumpTrashChunk() {
-    const localExit = new THREE.Vector3(
-        (Math.random() - 0.5) * 1.68,
-        1.35 + Math.random() * 0.95,
-        -2.08
-    );
-    const worldExit = localExit.clone();
+    const worldExit = new THREE.Vector3(rnd01(1.68), 1.35 + Math.random() * 0.95, -2.08);
     compactorBody.localToWorld(worldExit);
-
-    const backDir = new THREE.Vector3(-Math.sin(vehicle.heading), 0, -Math.cos(vehicle.heading));
-    const rightDir = new THREE.Vector3(Math.cos(vehicle.heading), 0, -Math.sin(vehicle.heading));
-
-    const palette = [0x1c2128, 0x1e3a8a, 0x14532d, 0xd6d3d1, 0x7c4a21, 0x3f3f46];
-    const kind = Math.floor(Math.random() * 3);
-    let geo;
-    if (kind === 0) geo = new THREE.DodecahedronGeometry(0.28 + Math.random() * 0.14, 0);
-    else if (kind === 1) geo = new THREE.BoxGeometry(0.46 + Math.random() * 0.24, 0.32 + Math.random() * 0.18, 0.42 + Math.random() * 0.22);
-    else geo = new THREE.CylinderGeometry(0.14, 0.16, 0.44, 7);
-
-    const mesh = new THREE.Mesh(
-        geo,
-        new THREE.MeshStandardMaterial({ color: palette[Math.floor(Math.random() * palette.length)], roughness: 0.88 })
-    );
-    mesh.position.copy(worldExit);
-    mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    scene.add(mesh);
-
-    const vel = backDir.clone().multiplyScalar(2.6 + Math.random() * 2.8)
-        .addScaledVector(rightDir, (Math.random() - 0.5) * 2.1);
-    vel.y = -0.5 - Math.random() * 1.1;
-
-    dumpFallingItems.push({
-        mesh: mesh,
-        vel: vel,
-        rotVel: new THREE.Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6)
-    });
+    const sh = Math.sin(vehicle.heading), ch = Math.cos(vehicle.heading);
+    const back = 3.6 + Math.random() * 2.2, side = rnd01(1.3);
+    DumpTrash.spawn(worldExit, new THREE.Vector3(-sh * back + ch * side, -0.4 - Math.random() * 0.8, -ch * back - sh * side));
 }
+function rnd01(w) { return (Math.random() - 0.5) * w; }
 
-const _sharedDustGeo = new THREE.SphereGeometry(0.32, 7, 6);
+// Toz ve egzoz: yumusak kenarli duman lekesi (her zaman kameraya bakar)
+function makePuffSprite(color, opacity) {
+    if (!Tex.softPuff) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 128;
+        const x = c.getContext('2d');
+        for (let i = 0; i < 26; i++) {
+            const a = Math.random() * 6.3, d = Math.pow(Math.random(), 0.7) * 34, r = 14 + Math.random() * 16;
+            const px = 64 + Math.cos(a) * d, py = 64 + Math.sin(a) * d, g = x.createRadialGradient(px, py, 0, px, py, r);
+            g.addColorStop(0, 'rgba(255,255,255,0.26)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+            x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+        }
+        Tex.softPuff = new THREE.CanvasTexture(c);
+    }
+    return new THREE.Sprite(new THREE.SpriteMaterial({ map: Tex.softPuff, color, transparent: true, opacity, depthWrite: false, rotation: Math.random() * 6.3 }));
+}
 function spawnDustPuff(pos, sizeMult = 1.0, baseOpacity = 0.36) {
-    const p = new THREE.Mesh(
-        _sharedDustGeo,
-        new THREE.MeshBasicMaterial({ color: 0x9b8e80, transparent: true, opacity: baseOpacity, depthWrite: false })
-    );
+    const p = makePuffSprite(0x9b8e80, baseOpacity);
     p.position.set(pos.x + (Math.random() - 0.5) * 0.55, pos.y + 0.22, pos.z + (Math.random() - 0.5) * 0.55);
     p.scale.setScalar(sizeMult);
     scene.add(p);
     dustPuffs.push({ mesh: p, life: 0, baseSize: sizeMult, baseOpacity });
-}
-
-function updateDumpFallingTrash(dt) {
-    for (let i = dumpFallingItems.length - 1; i >= 0; i--) {
-        const it = dumpFallingItems[i];
-        it.vel.y -= 13.5 * dt;
-        it.mesh.position.addScaledVector(it.vel, dt);
-        it.mesh.rotation.x += it.rotVel.x * dt;
-        it.mesh.rotation.y += it.rotVel.y * dt;
-        it.mesh.rotation.z += it.rotVel.z * dt;
-
-        const distToMound = Math.hypot(it.mesh.position.x - DUMP_MOUND_CENTER.x, it.mesh.position.z - DUMP_MOUND_CENTER.z);
-        const floorY = distToMound < 8.5 ? 0.35 + (1 - distToMound / 8.5) * 2.1 : 0.32;
-
-        if (it.mesh.position.y <= floorY) {
-            it.mesh.position.y = floorY;
-            if (Math.abs(it.vel.y) > 2.2) {
-                it.vel.y = -it.vel.y * 0.25;
-                it.vel.x *= 0.65;
-                it.vel.z *= 0.65;
-                if (Math.random() < 0.35) spawnDustPuff(it.mesh.position);
-            } else {
-                dumpPermanentItems.push(it.mesh);
-                dumpFallingItems.splice(i, 1);
-            }
-        }
-    }
 }
 
 function updateParticles(dt) {
@@ -552,11 +715,12 @@ function updateParticles(dt) {
         const p = exhaustPuffs[i];
         p.life += dt;
         p.mesh.position.y += dt * 0.6;
-        const sc = 1 + p.life * 1.8;
+        const sc = 0.42 * (1 + p.life * 1.8);
         p.mesh.scale.set(sc, sc, sc);
         p.mesh.material.opacity = Math.max(0, 0.30 * (1 - p.life / 0.9));
         if (p.life >= 0.9) {
             scene.remove(p.mesh);
+            p.mesh.material.dispose();
             exhaustPuffs.splice(i, 1);
         }
     }
