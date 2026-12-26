@@ -68,6 +68,7 @@ function loadSnowPlow(loader) {
 
         const p = blenderPlow;
         p.bodyGroup = bodyGrp;
+        addFuelFillers('snowplow', bodyGrp);
         p.wheelsGroup = wheelsGrp;
         p.steerPivotFL = corners[0];
         p.steerPivotFR = corners[1];

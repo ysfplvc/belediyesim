@@ -367,6 +367,7 @@ function buildCity() {
     let shopIdx = 0;
     blockCenters.forEach((bx, bi) => {
         blockCenters.forEach((bz, bj) => {
+            if (!BIN_BAYS.some(b => b.bx === bx && b.bz === bz)) {         // cepli bloklar: buildBinBayPaving
             slabTransforms.push({ x: bx, z: bz });
             curbEdgeTransforms.push(
                 { x: bx, z: bz - 18.02, ry: 0 },
@@ -374,6 +375,7 @@ function buildCity() {
                 { x: bx - 18.02, z: bz, ry: Math.PI / 2 },
                 { x: bx + 18.02, z: bz, ry: Math.PI / 2 }
             );
+            }
 
             // Municipal storm drain grates along asphalt road gutters (skip x=-48 stream & z=-48 rail)
             if (Math.abs((bx - 18.6) + 48) > 6.5) drainPositions.push({ x: bx - 18.6, z: bz - 9.0, rotY: 0 });
@@ -656,6 +658,7 @@ function buildCity() {
         mergedBldg.receiveShadow = true;
         scene.add(mergedBldg);
     });
+    buildBinBayPaving(sidewalkMat, curbStoneMat);
     if (slabTransforms.length > 0) {
         const slabIM = new THREE.InstancedMesh(new THREE.BoxGeometry(36, 0.24, 36), sidewalkMat, slabTransforms.length);
         slabIM.receiveShadow = true;
@@ -1686,237 +1689,6 @@ function buildSurroundingMountains() {
     scene.add(valleyMistMesh);
 }
 
-function buildFuelStation(bx, bz) {
-    // Concrete drive-through forecourt apron (sits flush over block slab at y=0.25)
-    const apron = new THREE.Mesh(
-        new THREE.BoxGeometry(33, 0.04, 33),
-        new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.88 })
-    );
-    apron.position.set(bx, 0.25, bz);
-    apron.receiveShadow = true;
-    scene.add(apron);
-
-    // Subtle glowing yellow diesel refueling stop zone (centered drive-through lane!)
-    const zoneMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.28, depthWrite: false });
-    const zonePad = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), zoneMat);
-    zonePad.rotation.x = -Math.PI / 2;
-    zonePad.position.set(bx, 0.285, bz - 2.0);
-    scene.add(zonePad);
-
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.4 });
-    [[-7, 14, 0.25], [7, 14, 0.25]].forEach(([ox, _, w]) => {
-        const l = new THREE.Mesh(new THREE.PlaneGeometry(w, 10), frameMat);
-        l.rotation.x = -Math.PI / 2; l.position.set(bx + ox, 0.288, bz - 2.0); scene.add(l);
-    });
-
-    // Overhead AKARYAKIT Canopy (wide tall 5.6m clearance for garbage truck!)
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.35, roughness: 0.45 });
-    const redMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.38 });
-    const ledMat = new THREE.MeshBasicMaterial({ color: 0xfff8e1 });
-    const canopyY = 5.9;
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(19, 0.95, 13), redMat);
-    canopy.position.set(bx, canopyY, bz - 2.0);
-    canopy.castShadow = true; canopy.receiveShadow = true;
-    scene.add(canopy);
-    const fasciaTrim = new THREE.Mesh(new THREE.BoxGeometry(19.2, 0.26, 13.2), frameMat);
-    fasciaTrim.position.set(bx, canopyY - 0.38, bz - 2.0);
-    scene.add(fasciaTrim);
-    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(18.2, 0.12, 12.2), steelMat);
-    ceiling.position.set(bx, canopyY - 0.50, bz - 2.0);
-    scene.add(ceiling);
-    // Bright under-canopy LED strips
-    [-5.5, 0, 5.5].forEach(lx => {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 8.6), ledMat);
-        strip.position.set(bx + lx, canopyY - 0.56, bz - 2.0);
-        scene.add(strip);
-    });
-    // Canopy sign boards on North & East faces
-    const fSignMat = new THREE.MeshStandardMaterial({ map: Tex.fuelSign, emissive: 0x7c2d12, emissiveMap: Tex.fuelSign, emissiveIntensity: 0.35, roughness: 0.38 });
-    const fSignN = new THREE.Mesh(new THREE.BoxGeometry(10, 0.95, 0.14), fSignMat);
-    fSignN.position.set(bx, canopyY + 0.05, bz - 8.58); scene.add(fSignN);
-    const fSignS = fSignN.clone(); fSignS.position.set(bx, canopyY + 0.05, bz + 4.58); fSignS.rotation.y = Math.PI; scene.add(fSignS);
-    const fSignE = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 9.2), fSignMat);
-    fSignE.position.set(bx + 9.58, canopyY + 0.05, bz - 2.0); scene.add(fSignE);
-
-    // 4 Canopy support columns (colliders placed tightly on outer islands only!)
-    const colMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.5, roughness: 0.35 });
-    [[-8.2, -7.2], [8.2, -7.2], [-8.2, 3.2], [8.2, 3.2]].forEach(([ox, oz]) => {
-        const col = new THREE.Mesh(new THREE.BoxGeometry(0.55, 5.4, 0.55), colMat);
-        col.position.set(bx + ox, 2.95, bz + oz); col.castShadow = true; scene.add(col);
-        addAABBCollider(bx + ox, bz + oz, 0.7, 0.7, 5.4, false, true);
-    });
-
-    // Two detailed fuel pump islands flanking the wide central drive-through lane
-    const pumpBodyMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35 });
-    const pumpScreenMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-    const islandMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 });
-    [-6.6, 6.6].forEach(ox => {
-        const isl = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.22, 7.2), islandMat);
-        isl.position.set(bx + ox, 0.36, bz - 2.0); scene.add(isl);
-        [-1.8, 1.8].forEach(oz => {
-            const pump = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.75, 0.62), pumpBodyMat);
-            pump.position.set(bx + ox, 1.32, bz - 2.0 + oz); pump.castShadow = true; scene.add(pump);
-            const top = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.28, 0.68), redMat);
-            top.position.set(bx + ox, 2.22, bz - 2.0 + oz); scene.add(top);
-            const scr = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.26, 0.38), pumpScreenMat);
-            scr.position.set(bx + ox, 1.72, bz - 2.0 + oz); scene.add(scr);
-        });
-        addAABBCollider(bx + ox, bz - 2.0, 1.8, 7.2, 2.2, false, true);
-    });
-
-    // Small market / kiosk building tucked cleanly at south edge (bz + 11.5)
-    const kiosk = new THREE.Mesh(new THREE.BoxGeometry(16, 3.8, 6.2), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.68 }));
-    kiosk.position.set(bx, 2.15, bz + 11.5); kiosk.castShadow = true; kiosk.receiveShadow = true; scene.add(kiosk);
-    const kRoof = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.55, 6.8), redMat);
-    kRoof.position.set(bx, 4.18, bz + 11.5); scene.add(kRoof);
-    const kGlass = new THREE.Mesh(new THREE.BoxGeometry(11.5, 2.2, 0.14), new THREE.MeshStandardMaterial({ color: 0x1e3a5f, emissive: 0xd99b52, emissiveIntensity: 0.28, roughness: 0.2 }));
-    kGlass.position.set(bx, 1.65, bz + 8.38); scene.add(kGlass);
-    addAABBCollider(bx, bz + 11.5, 16.4, 6.6, 4.2, true, true);
-
-    // Tall AKARYAKIT totem pole sign facing the central boulevard (x = 0)
-    const totemPole = new THREE.Mesh(new THREE.BoxGeometry(0.45, 7.2, 0.45), colMat);
-    totemPole.position.set(bx + 14.5, 3.8, bz - 11.5); scene.add(totemPole);
-    const totemBox = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.6, 0.55), fSignMat);
-    totemBox.position.set(bx + 14.5, 6.2, bz - 11.5); totemBox.rotation.y = Math.PI / 2; scene.add(totemBox);
-    addAABBCollider(bx + 14.5, bz - 11.5, 0.8, 0.8, 7.2, false, true);
-
-    // Soft warm canopy PointLight
-    lampLightDefs.push({
-        x: bx, y: canopyY - 1.1, z: bz - 2.0,
-        color: 0xffe8b8, dayInt: 0.85, duskInt: 0.95, nightInt: 1.25,
-        distance: 28, decay: 1.7
-    });
-
-    // Animated Fuel Station Attendant (Akaryakıt Görevlisi) with nozzle & flexible black hose!
-    buildFuelAttendant(bx, bz);
-}
-
-function buildFuelAttendant(bx, bz) {
-    const pumps = [
-        { x: bx - 6.6, z: bz - 3.8 },
-        { x: bx - 6.6, z: bz - 0.2 },
-        { x: bx + 6.6, z: bz - 3.8 },
-        { x: bx + 6.6, z: bz - 0.2 }
-    ];
-    const homePos = new THREE.Vector3(bx - 5.20, 0.26, bz - 0.2);
-    const pumpAnchor = new THREE.Vector3(bx - 6.17, 1.62, bz - 0.2);
-    const holsterPos = new THREE.Vector3(bx - 6.16, 1.24, bz - 0.2);
-    const grp = new THREE.Group();
-    grp.position.copy(homePos);
-
-    const suitMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.72 }); // Red attendant polo
-    const vestMat = new THREE.MeshStandardMaterial({ color: 0xeef200, emissive: 0x3b3e00, emissiveIntensity: 0.2, roughness: 0.55 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe2b18c, roughness: 0.7 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.75 });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.65 });
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 });
-    const hoseMat = new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.68, metalness: 0.12 });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.85, roughness: 0.28 });
-
-    // Pump holster brackets on both sides of all 4 real fuel pumps
-    pumps.forEach(pm => {
-        [-0.43, 0.43].forEach(sx => {
-            const hMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.12), metalMat);
-            hMesh.position.set(pm.x + sx, 1.24, pm.z);
-            scene.add(hMesh);
-        });
-    });
-
-    const pelvis = new THREE.Group();
-    pelvis.position.set(0, 0.92, 0);
-    grp.add(pelvis);
-
-    const makeLeg = (sx) => {
-        const hip = new THREE.Group(); hip.position.set(sx, 0, 0); pelvis.add(hip);
-        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 0.44, 12), pantsMat);
-        thigh.position.y = -0.22; thigh.castShadow = true; hip.add(thigh);
-        const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee);
-        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.40, 12), pantsMat);
-        shin.position.y = -0.20; shin.castShadow = true; knee.add(shin);
-        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.22), bootMat);
-        boot.position.set(0, -0.42, 0.05); boot.castShadow = true; knee.add(boot);
-        return { hip, knee };
-    };
-    const legL = makeLeg(0.10);
-    const legR = makeLeg(-0.10);
-
-    const torso = new THREE.Group(); pelvis.add(torso);
-    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.22), suitMat);
-    chest.position.y = 0.28; chest.castShadow = true; torso.add(chest);
-    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.26, 0.235), vestMat);
-    vest.position.y = 0.22; torso.add(vest);
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.08, 12), skinMat);
-    neck.position.y = 0.56; torso.add(neck);
-    const head = new THREE.Group(); head.position.y = 0.68; torso.add(head);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 14), skinMat);
-    skull.castShadow = true; head.add(skull);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.126, 0.132, 0.08, 16), capMat);
-    cap.position.y = 0.08; head.add(cap);
-    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.12), capMat);
-    brim.position.set(0, 0.045, 0.12); head.add(brim);
-
-    const makeArm = (sx) => {
-        const sh = new THREE.Group(); sh.position.set(sx, 0.46, 0); torso.add(sh);
-        const uArm = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.30, 12), suitMat);
-        uArm.position.y = -0.15; uArm.castShadow = true; sh.add(uArm);
-        const el = new THREE.Group(); el.position.y = -0.30; sh.add(el);
-        const fArm = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.038, 0.26, 12), skinMat);
-        fArm.position.y = -0.13; fArm.castShadow = true; el.add(fArm);
-        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), skinMat);
-        hand.position.y = -0.27; el.add(hand);
-        return { sh, el, hand };
-    };
-    const armL = makeArm(0.24);
-    const armR = makeArm(-0.24);
-
-    // 3D Diesel Fuel Nozzle (always exists: hangs on pump holster when idle, held by attendant when fueling!)
-    const nozzleGrp = new THREE.Group();
-    const nHandle = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.15, 0.075), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.42 }));
-    nozzleGrp.add(nHandle);
-    const nCoupling = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.05, 10), brassMat);
-    nCoupling.position.set(0, -0.095, 0); nozzleGrp.add(nCoupling);
-    const nSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.26, 12), metalMat);
-    nSpout.rotation.x = Math.PI / 2; nSpout.position.set(0, 0.045, 0.14); nozzleGrp.add(nSpout);
-    nozzleGrp.position.set(0, -0.28, 0.06);
-    nozzleGrp.visible = false;
-    armR.el.add(nozzleGrp);
-
-    // Parked nozzle mesh hanging visibly on pump holster when idle/waving
-    const parkedNozzle = nozzleGrp.clone(true);
-    parkedNozzle.visible = true;
-    parkedNozzle.position.copy(holsterPos);
-    parkedNozzle.rotation.set(0.35, Math.PI / 2, 0);
-    scene.add(parkedNozzle);
-
-    // True 3D thick flexible rubber fuel hose (16 articulated cylindrical segments -> NEVER vanishes on WebGL/mobile!)
-    const segCount = 16;
-    const hoseGroup = new THREE.Group();
-    hoseGroup.name = 'Fuel_Hose_3D';
-    const segGeo = new THREE.CylinderGeometry(0.024, 0.024, 1.0, 10);
-    const hoseSegments = [];
-    for (let i = 0; i < segCount; i++) {
-        const seg = new THREE.Mesh(segGeo, hoseMat);
-        seg.castShadow = false;
-        seg.frustumCulled = false;
-        hoseGroup.add(seg);
-        hoseSegments.push(seg);
-    }
-    scene.add(hoseGroup);
-
-    scene.add(grp);
-    fuelAttendant = {
-        group: grp, pelvis, torso, head, armL, armR, legL, legR,
-        nozzleGrp, parkedNozzle, hoseGroup, hoseSegments,
-        homePos, pumpAnchor, holsterPos,
-        activePumpAnchor: pumpAnchor.clone(),
-        activeHolsterPos: holsterPos.clone(),
-        pumps, stationX: bx, stationZ: bz, lockedPump: false,
-        phase: 'idle', timer: 0, walkPhase: 0,
-        targetPos: homePos.clone(), tankPos: holsterPos.clone()
-    };
-}
-
 function buildSpeedBumps() {
     if (typeof SPEED_BUMPS === 'undefined' || !SPEED_BUMPS.length) return;
     // Build smooth raised-cosine speed bump geometry matching sampleSpeedBumpHeight 1:1
@@ -2514,23 +2286,7 @@ function loadBinModel(loader) {
 }
 
 function buildFullDumpsters() {
-    const spots = [
-        { x: 7.4, z: 18, rotY: Math.PI / 2 },
-        { x: -7.4, z: -22, rotY: -Math.PI / 2 },
-        { x: 40.6, z: -18, rotY: -Math.PI / 2 },
-        { x: 55.4, z: 22, rotY: Math.PI / 2 },
-        { x: -88.6, z: -22, rotY: Math.PI / 2 },
-        { x: -24, z: 7.4, rotY: 0 },
-        { x: 18, z: -7.4, rotY: 0 },
-        { x: -24, z: 40.6, rotY: 0 },
-        { x: 24, z: 55.4, rotY: Math.PI },
-        { x: 88.6, z: 16, rotY: -Math.PI / 2 },
-        { x: 88.6, z: -22, rotY: -Math.PI / 2 },
-        { x: -88.6, z: 20, rotY: Math.PI / 2 },
-        { x: -88.6, z: -68, rotY: Math.PI / 2 },
-        { x: -20, z: -88.6, rotY: 0 },
-        { x: 64, z: -88.6, rotY: 0 }
-    ];
+    const spots = BIN_BAYS;                                   // konum ve yon: js/bin-bays.js
     state.totalBins = spots.length;
 
     const binMergedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.34 });
@@ -2540,36 +2296,25 @@ function buildFullDumpsters() {
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.88 });
     const markerMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.86 });
 
-    // Instanced curb slots & ground contact shadows (30 -> 2 draw calls)
-    const slotGeo = new THREE.PlaneGeometry(2.1, 1.9);
-    slotGeo.rotateX(-Math.PI / 2);
-    const slotIM = new THREE.InstancedMesh(slotGeo, new THREE.MeshBasicMaterial({ map: Tex.binZone, transparent: true }), spots.length);
-
+    // Zemin golgeleri (tek cizim)
     const binShadowGeo = new THREE.PlaneGeometry(1.9, 1.55);
     binShadowGeo.rotateX(-Math.PI / 2);
     const binShadowIM = new THREE.InstancedMesh(binShadowGeo, new THREE.MeshBasicMaterial({
         map: Tex.contactShadow, transparent: true, opacity: 0.85, depthWrite: false
     }), spots.length);
-    binShadowIM.position.y = 0.26;
+    binShadowIM.position.y = 0.05;
     binShadowIM.renderOrder = 6;
 
     const sDummy = new THREE.Object3D();
     spots.forEach((sp, i) => {
-        sDummy.position.set(sp.x, 0.255, sp.z);
-        sDummy.rotation.set(0, 0, 0);
-        sDummy.scale.set(1, 1, 1);
-        sDummy.updateMatrix();
-        slotIM.setMatrixAt(i, sDummy.matrix);
-
         sDummy.position.set(sp.x, 0, sp.z);
         sDummy.rotation.set(0, sp.rotY, 0);
         sDummy.updateMatrix();
         binShadowIM.setMatrixAt(i, sDummy.matrix);
     });
-    slotIM.instanceMatrix.needsUpdate = true;
     binShadowIM.instanceMatrix.needsUpdate = true;
-    scene.add(slotIM, binShadowIM);
-    snowContactLiftRefs.push({ obj: binShadowIM, dryY: 0.26, snowY: 0.342 });
+    scene.add(binShadowIM);
+    snowContactLiftRefs.push({ obj: binShadowIM, dryY: 0.05, snowY: 0.15 });
 
     // 1. Merged vertex-colored body + inner cavity + ribs + reflective strips (4 -> 1 mesh per bin!)
     const bodyParts = [];
@@ -2648,7 +2393,7 @@ function buildFullDumpsters() {
 
     spots.forEach((sp, idx) => {
         const binGroup = new THREE.Group();
-        binGroup.position.set(sp.x, 0.24, sp.z);
+        binGroup.position.set(sp.x, BIN_BAY.floorY, sp.z);
         binGroup.rotation.y = sp.rotY;
 
         const body = new THREE.Mesh(binBodyMergedGeo, binMergedMat);
@@ -2682,7 +2427,7 @@ function buildFullDumpsters() {
 
         scene.add(binGroup);
 
-        const col = addAABBCollider(sp.x, sp.z, 1.35, 1.15, 1.3, false, true);
+        const col = addAABBCollider(sp.x, sp.z, sp.nx ? 1.10 : 1.35, sp.nx ? 1.35 : 1.10, 1.3, false, true);
         bins.push({
             id: idx,
             group: binGroup,
@@ -2691,7 +2436,7 @@ function buildFullDumpsters() {
             casterWheels,
             marker,
             collider: col,
-            homePos: new THREE.Vector3(sp.x, 0.24, sp.z),
+            homePos: new THREE.Vector3(sp.x, BIN_BAY.floorY, sp.z),
             homeRotY: sp.rotY,
             state: 'full'
         });

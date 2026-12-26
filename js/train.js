@@ -94,20 +94,76 @@ const TrainWorld = (function () {
         return out;
     }
 
+    const _gr = n => { const s = Math.sin(n * 127.1 + 74.7) * 43758.5453; return s - Math.floor(s); };
+
+    // Cakil dokusu: ust uste binmis kose koseli gri taslar (renk + kabartma), kenarlari kesintisiz tekrar eder
+    function _makeGravelTextures() {
+        const N = 512, mk = () => { const c = document.createElement('canvas'); c.width = c.height = N; return c; };
+        const cc = mk(), cb = mk(), g = cc.getContext('2d'), h = cb.getContext('2d');
+        g.fillStyle = '#4a4641'; g.fillRect(0, 0, N, N);
+        h.fillStyle = '#101010'; h.fillRect(0, 0, N, N);
+        for (let i = 0; i < 2300; i++) {
+            const x = _gr(i) * N, y = _gr(i + 0.13) * N, r = 5 + _gr(i + 0.27) * 9, k = 5 + Math.floor(_gr(i + 0.31) * 3), rot = _gr(i + 0.43) * 6.28;
+            const v = 84 + _gr(i + 0.57) * 66, warm = _gr(i + 0.61) * 14, lift = 90 + Math.floor(i / 2300 * 120 + _gr(i + 0.71) * 40);
+            const pts = [];
+            for (let j = 0; j < k; j++) { const a = rot + j / k * 6.28, q = r * (0.72 + _gr(i + j * 0.017 + 0.9) * 0.45); pts.push([Math.cos(a) * q, Math.sin(a) * q * 0.82]); }
+            for (let ox = -N; ox <= N; ox += N) for (let oy = -N; oy <= N; oy += N) {
+                const px = x + ox, py = y + oy;
+                if (px < -16 || px > N + 16 || py < -16 || py > N + 16) continue;
+                const poly = (ctx, dx, dy, s) => { ctx.beginPath(); pts.forEach(([a, b], j) => ctx[j ? 'lineTo' : 'moveTo'](px + dx + a * s, py + dy + b * s)); ctx.closePath(); ctx.fill(); };
+                g.fillStyle = 'rgba(24,22,19,0.42)'; poly(g, 1.8, 2.2, 1.06);
+                g.fillStyle = 'rgb(' + Math.round(v + warm) + ',' + Math.round(v + warm * 0.55) + ',' + Math.round(v) + ')'; poly(g, 0, 0, 1);
+                g.fillStyle = 'rgba(255,252,244,0.16)'; poly(g, -r * 0.14, -r * 0.16, 0.62);
+                h.fillStyle = 'rgb(' + lift + ',' + lift + ',' + lift + ')'; poly(h, 0, 0, 1);
+                h.fillStyle = 'rgba(255,255,255,0.18)'; poly(h, -r * 0.1, -r * 0.1, 0.6);
+            }
+        }
+        const tex = c => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
+        const map = tex(cc);
+        map.encoding = THREE.sRGBEncoding;
+        return { map, bump: tex(cb) };
+    }
+
+    // Yatak kesiti: ortada pas/yag lekeli koyu serit, kenarlarda acik cakil, disa dogru egim
+    function _buildBallastGeo(spans) {
+        const prof = [[-2.75, -0.03, 0.72], [-1.85, 0.105, 1.0], [-1.15, 0.108, 0.98], [-0.78, 0.106, 0.66], [0, 0.104, 0.80], [0.78, 0.106, 0.66], [1.15, 0.108, 0.98], [1.85, 0.105, 1.0], [2.75, -0.03, 0.72]];
+        const pos = [], uv = [], col = [], idx = [], TILE = 2.3;
+        spans.forEach(([x0, x1]) => {
+            const rows = [[x0, 0], [x0 + 0.45, 1]];
+            for (let x = Math.max(x0 + 1.8, -170); x < Math.min(x1 - 1.6, 170); x += 1.5) rows.push([x, 1]);
+            rows.push([x1 - 0.45, 1], [x1, 0]);
+            rows.forEach(([x, up], r) => {
+                const o = pos.length / 3;
+                prof.forEach(([z0, y, c]) => {
+                    // Etek kenari cetvelle cizilmis gibi durmasin: disa dogru duzensiz dokulme
+                    const z = Math.abs(z0) > 2 ? z0 + Math.sign(z0) * (_gr(x + z0) - 0.45) * 0.55 : z0;
+                    pos.push(x, up ? y : Math.min(y, 0.0), RAIL_Z + z);
+                    uv.push(x / TILE, z / TILE);
+                    const rust = Math.abs(z) < 1 ? 1 : 0;
+                    col.push(c * (rust ? 1.04 : 1), c * (rust ? 0.93 : 0.99), c * (rust ? 0.84 : 0.96));
+                });
+                if (r) for (let i = 0; i < prof.length - 1; i++) { const p = o - prof.length + i, q = o + i; idx.push(p, p + 1, q, p + 1, q + 1, q); }
+            });
+        });
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        g.setIndex(idx);
+        g.computeVertexNormals();
+        return g;
+    }
+
     function _buildTracksAndBridge() {
         const isCrossing = x => CROSSING_XS.some(cx => Math.abs(x - cx) < 6.1);
         const isStream = x => Math.abs(x + 48.0) < 6.0;
 
-        // 1. Gravel Ballast Bed (segments outside roads & stream -> 1 DC)
+        // 1. Cakil yatak: ustu duz, kenarlari egimli tek serit + kenara dokulmus taslar (2 cizim)
+        const gravel = _makeGravelTextures();
+        const gravelSnow = { snowMap: Tex.snowParkGrass || null, snowColor: 0xdbe6f2, snowBlend: 0.85, snowRoughness: 0.94 };
         const ballastMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
-            map: Tex.dirt || null,
-            color: 0x7b7872,
-            roughness: 0.96,
-            metalness: 0.02
-        }), {
-            label: 'railBallastMat (Tren Yolu Balastı)',
-            snowMap: Tex.snowParkGrass || null, snowColor: 0xdbe6f2, snowBlend: 0.85, snowRoughness: 0.94
-        });
+            map: gravel.map, bumpMap: gravel.bump, bumpScale: 0.035, vertexColors: true, roughness: 0.97, metalness: 0.0
+        }), { label: 'railBallastMat (Tren Yolu Balastı)', ...gravelSnow });
         const ballastSpans = [
             [TRACK_MIN_X, -102.0],
             [-90.0, -54.2],
@@ -116,21 +172,39 @@ const TrainWorld = (function () {
             [ 54.0,  90.0],
             [102.0, TRACK_MAX_X]
         ];
-        const ballastParts = [];
-        ballastSpans.forEach(([x0, x1]) => {
-            const w = x1 - x0;
-            const g = new THREE.BoxGeometry(w, 0.14, 4.8);
-            g.translate((x0 + x1) * 0.5, 0.035, RAIL_Z);
-            ballastParts.push(g);
-        });
-        const ballastMesh = new THREE.Mesh(_mergeSimple(ballastParts), ballastMat);
+        const ballastMesh = new THREE.Mesh(_buildBallastGeo(ballastSpans), ballastMat);
         ballastMesh.name = 'Rail_Ballast_Bed';
         ballastMesh.receiveShadow = true;
         scene.add(ballastMesh);
 
+        const stoneMat = registerSnowMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }),
+            { label: 'railStoneMat (Balast Taşları)', ...gravelSnow });
+        const stoneAt = [];
+        ballastSpans.forEach(([x0, x1], si) => {
+            for (let x = Math.max(x0, -170) + 0.3, i = 0; x < Math.min(x1, 170) - 0.3; x += 0.30, i++) {
+                const n = si * 1000 + i, side = _gr(n) < 0.5 ? -1 : 1;
+                stoneAt.push([x + _gr(n + 0.1) * 0.4, side * (2.2 + Math.pow(_gr(n + 0.2), 1.6) * 0.95), n]);
+            }
+        });
+        const stoneIM = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), stoneMat, stoneAt.length);
+        const sd = new THREE.Object3D(), sc = new THREE.Color();
+        stoneAt.forEach(([x, z, n], i) => {
+            const s = 0.045 + _gr(n + 0.3) * 0.055;
+            sd.position.set(x, Math.max(0.008, 0.10 - (Math.abs(z) - 1.80) * 0.15) + s * 0.25, RAIL_Z + z);
+            sd.rotation.set(_gr(n + 0.4) * 6, _gr(n + 0.5) * 6, 0);
+            sd.scale.set(s * 1.25, s * 0.75, s);
+            sd.updateMatrix();
+            stoneIM.setMatrixAt(i, sd.matrix);
+            const g = 0.10 + _gr(n + 0.6) * 0.13;
+            stoneIM.setColorAt(i, sc.setRGB(g * 1.03, g, g * 0.95));
+        });
+        stoneIM.name = 'Rail_Ballast_Stones';
+        stoneIM.receiveShadow = true;
+        scene.add(stoneIM);
+
         // 2. Wooden Sleepers / Ties (InstancedMesh -> 1 DC)
         const tieMat = registerSnowMaterial(new THREE.MeshStandardMaterial({
-            color: 0x4b3a2c,
+            color: new THREE.Color(0x66503c).convertSRGBToLinear(),
             roughness: 0.92
         }), {
             label: 'railTieMat (Traversler)',
@@ -798,23 +872,10 @@ const TrainWorld = (function () {
     }
 
     // AI Traffic stop helper: stops cars cleanly BEFORE the closed barrier (never traps cars on the tracks!)
-    function shouldTrafficStop(px, pz, fwdX, fwdZ) {
-        if (!built || Math.abs(fwdZ) < 0.5) return false;
-        for (let i = 0; i < crossings.length; i++) {
-            const c = crossings[i];
-            if (!c.warnActive && c.closeAmt < 0.08) continue;
-            if (Math.abs(px - c.x) > 5.4) continue;
-            if (fwdZ < -0.5) {
-                // Northbound (-Z): stop between z = -43.6 + 2.4 and z = -43.6 + 13.5
-                const d = pz - c.southZ;
-                if (d > 2.2 && d < 13.5) return true;
-            } else if (fwdZ > 0.5) {
-                // Southbound (+Z): stop between z = -52.4 - 2.4 and z = -52.4 - 13.5
-                const d = c.northZ - pz;
-                if (d > 2.2 && d < 13.5) return true;
-            }
-        }
-        return false;
+    // Gecit kapali mi ya da kapanmak uzere mi (js/traffic.js)
+    function isCrossingClosing(x) {
+        const c = built && crossings.find(k => k.x === x);
+        return !!c && (c.warnActive || c.closeAmt > 0.08);
     }
 
     function getMapInfo() {
@@ -826,5 +887,5 @@ const TrainWorld = (function () {
         };
     }
 
-    return { build, update, shouldTrafficStop, getMapInfo };
+    return { build, update, isCrossingClosing, getMapInfo };
 })();

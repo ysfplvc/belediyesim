@@ -201,7 +201,10 @@ const SnowField = (function () {
                     const isDepot = (bi === 2 && bj === 0);
                     const isFuelOrDepot = isFuel || isDepot;
                     const isPark = (bi === 1 && bj === 2) || (bi === 2 && bj === 1);
-                    if (edge <= 17.96) {
+                    if (edge > 16.6 && binBayAt(wx, wz, -0.20)) {       // konteyner cebi: yol hizasinda (kar, cep bordurunu orter)
+                        baseY = 0.044;
+                        depth = 0.092 + windDrift * 0.014;
+                    } else if (edge <= 17.96) {
                         const rel = (isPark && hasRelief) ? sampleTerrainRelief(wx, wz, false) : 0;
                         baseY = isPark ? (0.285 + rel) : (isFuelOrDepot ? 0.274 : 0.244);
                         if (isFuelOrDepot) {
@@ -426,7 +429,7 @@ const SnowField = (function () {
             polygonOffsetFactor: isNear ? -2 : -1,
             polygonOffsetUnits: isNear ? -2 : -1
         });
-        mat.customProgramCacheKey = () => 'snowfield_' + level + '_v6';
+        mat.customProgramCacheKey = () => 'snowfield_' + level + '_v7';
         mat.onBeforeCompile = shader => {
             shader.uniforms.uSnowMap = sharedUniforms.uSnowMap;
             shader.uniforms.uSnowBounds = sharedUniforms.uSnowBounds;
@@ -437,6 +440,7 @@ const SnowField = (function () {
             shader.uniforms.uIsNear = { value: isNear ? 1.0 : 0.0 };
             shader.uniforms.uRing = sharedUniforms.uRing[level];
             shader.uniforms.uFastFar = sharedUniforms.uFastFar;
+            if (level === 'far') shader.uniforms.uBays = sharedUniforms.uBays;
 
             shader.vertexShader = shader.vertexShader
                 .replace(
@@ -447,6 +451,7 @@ const SnowField = (function () {
                     uniform vec3 uNearCenter;
                     uniform float uMaxSnowH;
                     uniform float uIsNear;
+                    ${level !== 'far' ? '' : 'uniform vec4 uBays[' + BIN_BAYS.length + '];'}
                     varying vec2 vSfUV;
                     varying vec2 vSfWorldXZ;`
                 )
@@ -462,6 +467,11 @@ const SnowField = (function () {
                     float _sfEZ = min(_sfW.z - ${MIN_Z.toFixed(1)}, ${MAX_Z.toFixed(1)} - _sfW.z);
                     float _sfBorder = smoothstep(0.0, 4.0, min(_sfEX, _sfEZ));
                     transformed.y = _sfBaseY + _sfDepth * _sfBorder;
+                    ${level !== 'far' ? '' : `// Uzak ortu kaba ucgenli: konteyner cebini duz kaldirim gibi ortmeli, yoksa taslar acikta kalir
+                    for (int i = 0; i < ${BIN_BAYS.length}; i++) {
+                        vec2 _bq = abs(_sfW.xz - uBays[i].xy) - uBays[i].zw;
+                        if (max(_bq.x, _bq.y) < 0.0) transformed.y += 0.2;
+                    }`}
                     vSfUV = _sfUV;
                     vSfWorldXZ = _sfW.xz;`
                 );
@@ -604,6 +614,7 @@ const SnowField = (function () {
             uMaxSnowH: { value: MAX_SNOW_H },
             uDayNightMix: { value: 1.0 },
             uFastFar: { value: 0.0 },
+            uBays: { value: BIN_BAYS.map(b => new THREE.Vector4(b.bx + b.nx * 17.56 + b.tx * b.a, b.bz + b.nz * 17.56 + b.tz * b.a, b.nx ? 0.56 : 0.94, b.nx ? 0.94 : 0.56)) },
             uRing: {
                 near: { value: new THREE.Vector2(-1, NEAR_R + 0.05) },
                 mid: { value: new THREE.Vector2(NEAR_R - 0.05, MID_R + 0.05) },

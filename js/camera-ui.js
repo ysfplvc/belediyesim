@@ -84,6 +84,9 @@ function checkInteractions() {
 
     const stopped = Math.abs(vehicle.speed) < 1.3;
     inFuelZone = typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 15.5;
+    const fuelText = state.isRefueling
+        ? (typeof fuelAttendant !== 'undefined' && fuelAttendant && fuelAttendant.phase === 'fueling' ? 'YAKITI KES (BOŞLUK)' : 'YAKIT DOLDURULUYOR...')
+        : (inFuelZone && state.fuel < 99.5 && !planFuelStop() ? 'POMPAYA YANAŞ' : 'YAKIT DOLDUR (BOŞLUK)');
     inDepotZone = typeof DEPOT_POS !== 'undefined' && vehicle.pos.distanceTo(DEPOT_POS) < 20.0;
 
     // Vertical fuel gauge readout beside speedometer
@@ -107,7 +110,7 @@ function checkInteractions() {
         inDumpZone = vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18.0 && (state.sweeperCargo > 1 || state.sweeperDumping);
         if (inFuelZone && stopped && state.fuel < 99.5) {
             icon.textContent = '⛽';
-            text.textContent = state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (BOŞLUK)';
+            text.textContent = fuelText;
             if (dockActLabel) dockActLabel.textContent = 'YAKIT';
         } else if ((inDumpZone && stopped) || state.sweeperDumping) {
             icon.textContent = '🚛';
@@ -135,7 +138,7 @@ function checkInteractions() {
         const canFuel = inFuelZone && stopped && state.fuel < 99.5;
         icon.textContent = canFuel ? '⛽' : (state.plowDown ? '⬆️' : '⬇️');
         text.textContent = canFuel
-            ? (state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (BOŞLUK)')
+            ? fuelText
             : (state.plowDown ? 'BIÇAĞI KALDIR (BOŞLUK)' : 'BIÇAĞI İNDİR (BOŞLUK)');
         if (dockActLabel) dockActLabel.textContent = canFuel ? 'YAKIT' : (state.plowDown ? 'KALDIR' : 'İNDİR');
         btn.classList.remove('hidden');
@@ -177,7 +180,7 @@ function checkInteractions() {
         if (dockAct) { dockAct.classList.add('active-amber'); dockAct.classList.remove('active-green', 'active-sky'); }
     } else if (inFuelZone && stopped && state.fuel < 99.5) {
         icon.textContent = '⛽';
-        text.textContent = state.isRefueling ? 'YAKIT DOLDURULUYOR...' : 'YAKIT DOLDUR (BOŞLUK)';
+        text.textContent = fuelText;
         btn.classList.remove('hidden');
         if (dockAct) { dockAct.classList.add('active-amber'); dockAct.classList.remove('active-green', 'active-sky'); }
     } else {
@@ -190,15 +193,11 @@ function triggerContextAction() {
     if (state.isAnimating) return;
     audio.unlock();
     const stopped = Math.abs(vehicle.speed) < 1.3;
+    if (state.isRefueling) { stopRefuel(); return; }
     if (inFuelZone && stopped && state.fuel < 99.5) {
-        state.isRefueling = true;
-        if (typeof fuelAttendant !== 'undefined' && fuelAttendant) {
-            fuelAttendant.phase = 'walkToTruck';
-            fuelAttendant.timer = 0;
-        }
-        if (typeof audio.playFuelPump === 'function') audio.playFuelPump();
         const statusEl = document.getElementById('status-msg');
-        if (statusEl) statusEl.textContent = '⛽ İstasyon görevlisi yakıt doldurmaya geliyor...';
+        const ok = startRefuel();
+        if (statusEl) statusEl.textContent = ok ? '⛽ İstasyon görevlisi yakıt doldurmaya geliyor...' : '⛽ Hortum yetişmiyor: ortadaki pompaların yanına yanaşın.';
         return;
     }
     if (state.activeVehicle === 'sweeper') {

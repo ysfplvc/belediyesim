@@ -1246,19 +1246,6 @@ function buildTextures() {
     }
     Tex.stepGrate = new THREE.CanvasTexture(stc);
 
-    // 11. Sidewalk Yellow Grid Slot
-    const grc = document.createElement('canvas');
-    grc.width = 128; grc.height = 128;
-    const grctx = grc.getContext('2d');
-    grctx.fillStyle = 'rgba(0,0,0,0)';
-    grctx.clearRect(0, 0, 128, 128);
-    grctx.strokeStyle = '#eab308';
-    grctx.lineWidth = 8;
-    grctx.strokeRect(8, 8, 112, 112);
-    grctx.fillStyle = 'rgba(234,179,8,0.16)';
-    grctx.fillRect(12, 12, 104, 104);
-    Tex.binZone = new THREE.CanvasTexture(grc);
-
     // 12. Recycling Decal Panel & Live Cockpit Dashboard
     Tex.decalRecycle = makeRecyclingDecalTex();
     buildDashboardTexture();

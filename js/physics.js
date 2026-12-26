@@ -289,6 +289,7 @@ function sampleVisualSnowSurfaceY(wx, wz) {
             }
         }
     }
+    if (bestEdge > 16.6 && bestEdge <= 18.40 && binBayAt(wx, wz)) return 0.15;
     if (bestEdge <= 18.40) {
         const isFuelOrDepot = (nearBi === 1 && nearBj === 3) || (nearBi === 2 && nearBj === 0);
         const topY = isFuelOrDepot ? 0.272 : (0.306 + relH);
@@ -880,6 +881,9 @@ function getSurfaceAt(wx, wz, weatherMode) {
         }
     }
 
+    if (bestEdge <= 18.28 && bestEdge > 16.6 && binBayAt(wx, wz)) {          // konteyner cebi: yol hizasi
+        return isSnow ? SURFACES.snow_packed : (isRain ? SURFACES.asphalt_wet : SURFACES.asphalt_dry);
+    }
     if (bestEdge <= 18.28) {
         // Curb lip band (17.80 .. 18.28)
         if (bestEdge >= 17.80) {
@@ -970,7 +974,9 @@ function sampleSurfaceAndHeight(wx, wz, weatherMode, outObj) {
     }
 
     let baseH = 0.005 + relH;
-    if (bestEdge <= 17.92) {
+    if (bestEdge > 16.6 && bestEdge < 18.24 && binBayAt(wx, wz)) {
+        baseH = BIN_BAY.floorY;
+    } else if (bestEdge <= 17.92) {
         const isPark = (nearBi === 1 && nearBj === 2) || (nearBi === 2 && nearBj === 1);
         baseH = isPark ? (0.28 + relH) : 0.24;
     } else if (bestEdge < 18.24) {
@@ -1370,22 +1376,10 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
                 if (Math.random() < dt * 2.2 && typeof audio.playFuelPump === 'function') audio.playFuelPump();
                 const st = document.getElementById('status-msg');
                 if (st) st.textContent = '⛽ Görevli yakıt dolduruyor... %' + Math.round(state.fuel);
-                if (state.fuel >= 100) {
-                    state.fuel = 100;
-                    state.isRefueling = false;
-                    if (typeof fuelAttendant !== 'undefined' && fuelAttendant) {
-                        fuelAttendant.phase = 'walkHome';
-                        fuelAttendant.timer = 0;
-                    }
-                    audio.playAirBrake();
-                    if (st) st.textContent = '✅ Yakıt deposu tamamen dolduruldu (%100)! İyi yolculuklar.';
-                }
+                if (state.fuel >= 100) stopRefuel();   // tabanca cikinca isRefueling biter (js/fuel-station.js)
             }
         } else {
             state.isRefueling = false;
-            if (typeof fuelAttendant !== 'undefined' && fuelAttendant && fuelAttendant.phase !== 'idle') {
-                fuelAttendant.phase = 'walkHome';
-            }
         }
     } else if (typeof state.fuel === 'number') {
         const burn = Math.abs(vehicle.speed) > 0.3
@@ -1953,218 +1947,5 @@ function updateVehiclePhysics(dt, elapsed) {
     else {
         const sd = document.getElementById('speed-display');
         if (sd) sd.textContent = kmh;
-    }
-}
-
-// Animated Fuel Station Attendant (zero-slide walk + always-visible thick 3D rubber fuel hose!)
-const _hoseUp = new THREE.Vector3(0, 1, 0);
-const _hoseA = new THREE.Vector3();
-const _hoseB = new THREE.Vector3();
-const _hoseDir = new THREE.Vector3();
-const _hoseMid = new THREE.Vector3();
-const _hoseTip = new THREE.Vector3();
-
-function _getActiveVehicleFuelTankLocal() {
-    if (state.activeVehicle === 'snowplow') return { x: 1.26, y: 1.06, z: 0.55 };
-    if (state.activeVehicle === 'sweeper')  return { x: 1.24, y: 1.00, z: 0.65 };
-    return { x: 1.26, y: 1.04, z: 0.72 };
-}
-
-function _updateFuelHose3D(fa, pEnd) {
-    if (!fa.hoseSegments || fa.hoseSegments.length === 0) return;
-    const p0 = fa.activePumpAnchor || fa.pumpAnchor;
-    const n = fa.hoseSegments.length;
-    const dist = p0.distanceTo(pEnd);
-    const sagAmt = Math.min(0.85, Math.max(0.26, dist * 0.22));
-    for (let i = 0; i < n; i++) {
-        const t0 = i / n;
-        const t1 = (i + 1) / n;
-        _hoseA.set(
-            p0.x + (pEnd.x - p0.x) * t0,
-            Math.max(0.32, p0.y + (pEnd.y - p0.y) * t0 - Math.sin(t0 * Math.PI) * sagAmt),
-            p0.z + (pEnd.z - p0.z) * t0
-        );
-        _hoseB.set(
-            p0.x + (pEnd.x - p0.x) * t1,
-            Math.max(0.32, p0.y + (pEnd.y - p0.y) * t1 - Math.sin(t1 * Math.PI) * sagAmt),
-            p0.z + (pEnd.z - p0.z) * t1
-        );
-        _hoseDir.subVectors(_hoseB, _hoseA);
-        const len = Math.max(0.01, _hoseDir.length());
-        _hoseMid.addVectors(_hoseA, _hoseB).multiplyScalar(0.5);
-        const seg = fa.hoseSegments[i];
-        seg.position.copy(_hoseMid);
-        seg.scale.set(1, len + 0.018, 1);
-        seg.quaternion.setFromUnitVectors(_hoseUp, _hoseDir.divideScalar(len));
-    }
-}
-
-function updateFuelAttendant(dt, elapsed) {
-    if (typeof fuelAttendant === 'undefined' || !fuelAttendant) return;
-    const fa = fuelAttendant;
-    const setWalk = (speed) => {
-        const prevStep = Math.floor((fa.walkPhase || 0) / Math.PI);
-        fa.walkPhase += speed * dt * 4.4;
-        const nextStep = Math.floor(fa.walkPhase / Math.PI);
-        if (nextStep !== prevStep && state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready) {
-            const footSide = (nextStep % 2 === 0) ? -1 : 1;
-            const wy = fa.group.rotation.y;
-            const fx = Math.sin(wy), fz = Math.cos(wy);
-            const rx = Math.cos(wy), rz = -Math.sin(wy);
-            SnowField.carveFootprint(
-                fa.group.position.x + rx * (footSide * 0.12),
-                fa.group.position.z + rz * (footSide * 0.12),
-                fx, fz
-            );
-        }
-        const s = Math.sin(fa.walkPhase);
-        fa.legL.hip.rotation.x = s * 0.52;
-        fa.legR.hip.rotation.x = -s * 0.52;
-        fa.legL.knee.rotation.x = Math.max(0, -s * 0.55);
-        fa.legR.knee.rotation.x = Math.max(0, s * 0.55);
-        fa.armL.sh.rotation.x = -s * 0.42;
-        fa.armR.sh.rotation.x = -0.35 + s * 0.14;
-        fa.armL.el.rotation.x = -0.25;
-        fa.armR.el.rotation.x = -0.45;
-        fa.pelvis.position.y = 0.92 + Math.abs(Math.cos(fa.walkPhase)) * 0.04;
-    };
-    const setIdle = () => {
-        fa.legL.hip.rotation.x *= 0.85; fa.legR.hip.rotation.x *= 0.85;
-        fa.legL.knee.rotation.x *= 0.85; fa.legR.knee.rotation.x *= 0.85;
-        fa.armL.sh.rotation.x *= 0.85; fa.armR.sh.rotation.x *= 0.85;
-        fa.armL.sh.rotation.z = 0.06; fa.armR.sh.rotation.z = -0.06;
-        fa.armL.el.rotation.x = -0.10; fa.armR.el.rotation.x = -0.10;
-        fa.pelvis.position.y = 0.92 + Math.sin(elapsed * 2.2) * 0.01;
-    };
-
-    const moveToward = (target, spd) => {
-        const dx = target.x - fa.group.position.x;
-        const dz = target.z - fa.group.position.z;
-        const d = Math.hypot(dx, dz);
-        if (d < 0.20) return true;
-        const step = Math.min(d, spd * dt);
-        fa.group.position.x += (dx / d) * step;
-        fa.group.position.z += (dz / d) * step;
-        fa.group.position.y = 0.26;
-        if (typeof enforceWorkerTruckExclusion === 'function') enforceWorkerTruckExclusion(fa.group.position);
-        fa.group.rotation.y = lerpAngle(fa.group.rotation.y, Math.atan2(dx, dz), dt * 9);
-        setWalk(spd);
-        return false;
-    };
-
-    if (fa.phase === 'idle') {
-        const dFx = vehicle.pos.x - fa.homePos.x;
-        const dFz = vehicle.pos.z - fa.homePos.z;
-        const nearStation = (dFx * dFx + dFz * dFz) < 3025;
-        fa.group.visible = nearStation;
-        if (fa.hoseGroup) fa.hoseGroup.visible = nearStation;
-        if (fa.parkedNozzle) fa.parkedNozzle.visible = nearStation;
-        if (!nearStation) return;
-    } else {
-        fa.group.visible = true;
-    }
-
-    if (fa.hoseGroup) fa.hoseGroup.visible = true;
-
-    if (fa.phase === 'idle') {
-        fa.lockedPump = false;
-        fa.activePumpAnchor.copy(fa.pumpAnchor);
-        fa.activeHolsterPos.copy(fa.holsterPos);
-        fa.nozzleGrp.visible = false;
-        if (fa.parkedNozzle) {
-            fa.parkedNozzle.visible = true;
-            fa.parkedNozzle.position.copy(fa.holsterPos);
-        }
-        fa.group.position.y = 0.26;
-        setIdle();
-        _updateFuelHose3D(fa, fa.holsterPos);
-        return;
-    }
-
-    if (fa.phase === 'walkToTruck') {
-        const tLoc = _getActiveVehicleFuelTankLocal();
-        const sideL = truckLocalToWorldXZ(tLoc.x + 0.66, tLoc.z);
-        const sideR = truckLocalToWorldXZ(-(tLoc.x + 0.66), tLoc.z);
-        const tankL = truckLocalToWorldXZ(tLoc.x, tLoc.z);
-        const tankR = truckLocalToWorldXZ(-tLoc.x, tLoc.z);
-
-        // Aracin yakit deposuna en yakin gercek pompayi ve yuzeyini sec (asla boslukta asili kalmaz!)
-        if (!fa.lockedPump && fa.pumps && fa.pumps.length) {
-            let bestDist = Infinity, bestPump = fa.pumps[1], bestUseLeft = true;
-            for (let i = 0; i < fa.pumps.length; i++) {
-                const pm = fa.pumps[i];
-                const dL = Math.hypot(tankL.x - pm.x, tankL.z - pm.z);
-                const dR = Math.hypot(tankR.x - pm.x, tankR.z - pm.z);
-                if (dL < bestDist) { bestDist = dL; bestPump = pm; bestUseLeft = true; }
-                if (dR < bestDist) { bestDist = dR; bestPump = pm; bestUseLeft = false; }
-            }
-            fa.useLeftSide = bestUseLeft;
-            const chosenTank = bestUseLeft ? tankL : tankR;
-            const faceSign = chosenTank.x >= bestPump.x ? 0.43 : -0.43;
-            fa.activePumpAnchor.set(bestPump.x + faceSign, 1.62, bestPump.z);
-            fa.activeHolsterPos.set(bestPump.x + faceSign, 1.24, bestPump.z);
-            fa.lockedPump = true;
-        }
-
-        const useLeft = !!fa.useLeftSide;
-        fa.targetPos.copy(useLeft ? sideL : sideR);
-        const chosenTank = useLeft ? tankL : tankR;
-        fa.tankPos.set(chosenTank.x, tLoc.y + (vehicle.pos.y || 0.24), chosenTank.z);
-
-        fa.nozzleGrp.visible = true;
-        if (fa.parkedNozzle) fa.parkedNozzle.visible = false;
-        if (moveToward(fa.targetPos, 2.45)) {
-            fa.phase = 'fueling';
-            fa.timer = 0;
-        }
-        fa.group.updateMatrixWorld(true);
-        fa.nozzleGrp.getWorldPosition(_hoseTip);
-        _updateFuelHose3D(fa, _hoseTip);
-    } else if (fa.phase === 'fueling') {
-        fa.timer += dt;
-        const tLoc = _getActiveVehicleFuelTankLocal();
-        const chosenTank = truckLocalToWorldXZ(fa.useLeftSide ? tLoc.x : -tLoc.x, tLoc.z);
-        fa.tankPos.set(chosenTank.x, tLoc.y + (vehicle.pos.y || 0.24), chosenTank.z);
-
-        const dx = fa.tankPos.x - fa.group.position.x;
-        const dz = fa.tankPos.z - fa.group.position.z;
-        fa.group.rotation.y = lerpAngle(fa.group.rotation.y, Math.atan2(dx, dz), dt * 10);
-        fa.group.position.y = 0.26;
-        setIdle();
-        fa.armR.sh.rotation.x = -1.24 + Math.sin(fa.timer * 2.4) * 0.015;
-        fa.armR.el.rotation.x = -0.34;
-        fa.nozzleGrp.visible = true;
-        if (fa.parkedNozzle) fa.parkedNozzle.visible = false;
-        fa.group.updateMatrixWorld(true);
-        fa.nozzleGrp.getWorldPosition(_hoseTip);
-        _hoseTip.lerp(fa.tankPos, 0.55);
-        _updateFuelHose3D(fa, _hoseTip);
-    } else if (fa.phase === 'walkHome') {
-        fa.nozzleGrp.visible = true;
-        if (fa.parkedNozzle) fa.parkedNozzle.visible = false;
-        fa.armR.sh.rotation.z = -0.06;
-        const returnPt = fa.activeHolsterPos.distanceTo(fa.holsterPos) > 1.0 ? fa.activeHolsterPos : fa.homePos;
-        if (moveToward(returnPt, 2.25)) {
-            fa.phase = 'wave';
-            fa.timer = 0;
-        }
-        fa.group.updateMatrixWorld(true);
-        fa.nozzleGrp.getWorldPosition(_hoseTip);
-        _updateFuelHose3D(fa, _hoseTip);
-    } else if (fa.phase === 'wave') {
-        fa.timer += dt;
-        fa.nozzleGrp.visible = false;
-        if (fa.parkedNozzle) {
-            fa.parkedNozzle.visible = true;
-            fa.parkedNozzle.position.copy(fa.activeHolsterPos);
-        }
-        setIdle();
-        fa.armR.sh.rotation.x = -0.2;
-        fa.armR.sh.rotation.z = -2.45 + Math.sin(fa.timer * 10.5) * 0.35;
-        fa.armR.el.rotation.x = -0.5;
-        _updateFuelHose3D(fa, fa.activeHolsterPos);
-        if (fa.timer > 0.90) {
-            fa.phase = 'idle';
-        }
     }
 }

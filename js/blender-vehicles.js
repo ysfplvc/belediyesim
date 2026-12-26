@@ -814,7 +814,7 @@ function loadBlenderVehicles() {
 
             // Attach packedTrashMesh & ejectorPlate inside Blender Compactor_Body
             if (packedTrashMesh) {
-                packedTrashMesh.position.set(0, 1.5, -0.4);
+                packedTrashMesh.position.set(0, 0, 0);
                 bodyGrp.add(packedTrashMesh);
             }
             if (ejectorPlate) {
@@ -873,6 +873,7 @@ function loadBlenderVehicles() {
             gWheelNodes.forEach(n => { if (n) n.userData.baseY = n.position.y; });
 
             blenderGarbage.bodyGroup = bodyGrp;
+            addFuelFillers('garbage', bodyGrp);
             blenderGarbage.wheelsGroup = wheelsGrp;
             blenderGarbage.steerPivotFL = spFL;
             blenderGarbage.steerPivotFR = spFR;
@@ -973,6 +974,7 @@ function loadBlenderVehicles() {
             sWheelNodes.forEach(n => { if (n) n.userData.baseY = n.position.y; });
 
             blenderSweeper.bodyGroup = bodyGrp;
+            addFuelFillers('sweeper', bodyGrp);
             blenderSweeper.wheelsGroup = wheelsGrp;
             blenderSweeper.steerPivotFL = spFL;
             blenderSweeper.steerPivotFR = spFR;

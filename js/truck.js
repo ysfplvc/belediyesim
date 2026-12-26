@@ -515,13 +515,7 @@ function buildCompactorBody() {
     trashInsideVolume.name = 'Trash_Inside_Volume';
     g.add(trashInsideVolume);
 
-    packedTrashMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(2.04, 1.72, 3.15),
-        new THREE.MeshStandardMaterial({ map: Tex.wasteMound, roughness: 0.98 })
-    );
-    packedTrashMesh.position.set(0, 1.92, -0.35);
-    packedTrashMesh.scale.set(1, 0.05, 1);
-    packedTrashMesh.visible = false;
+    packedTrashMesh = TrashLoad.build();                      // poset yigini: js/trash-load.js
     trashInsideVolume.add(packedTrashMesh);
 
     ejectorPlate = new THREE.Mesh(

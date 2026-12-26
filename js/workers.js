@@ -225,77 +225,6 @@ function enforceWorkerTruckExclusion(pos) {
     }
 }
 
-// Multi-waypoint exterior path builder with smooth rounded corners around truck perimeter
-// sideX: kamyonun yanindan gecerken eksene uzaklik (itilen konteyner, kumandadaki gorevliyi acmak icin daha genis gecer)
-function buildExteriorPath(startW, endW, sideX = 2.08) {
-    const s = worldToTruckLocalXZ(startW);
-    const e = worldToTruckLocalXZ(endW);
-    const locPts = [{ x: s.x, z: s.z }];
-
-    const SAFE_X = sideX;
-    const SAFE_REAR_Z = -4.88;
-    const sameSide = (s.x * e.x > 0) && Math.abs(s.x) > 1.62 && Math.abs(e.x) > 1.62;
-    const bothBehind = s.z <= -4.40 && e.z <= -4.40;
-
-    if (!sameSide && !bothBehind) {
-        if (s.z > -4.45) {
-            const sSide = s.x >= 0 ? SAFE_X : -SAFE_X;
-            if (Math.abs(s.x) < SAFE_X - 0.15) locPts.push({ x: sSide, z: s.z });
-            locPts.push({ x: sSide, z: SAFE_REAR_Z });
-        }
-        if (e.z > -4.45) {
-            const eSide = e.x >= 0 ? SAFE_X : -SAFE_X;
-            locPts.push({ x: eSide, z: SAFE_REAR_Z });
-            locPts.push({ x: eSide, z: e.z });
-        }
-    }
-    locPts.push({ x: e.x, z: e.z });
-
-    // 1. Deduplicate near-identical local control knots
-    const clean = [locPts[0]];
-    for (let i = 1; i < locPts.length; i++) {
-        const prev = clean[clean.length - 1];
-        if (Math.hypot(locPts[i].x - prev.x, locPts[i].z - prev.z) > 0.28) {
-            clean.push(locPts[i]);
-        }
-    }
-
-    // 2. Round sharp turns (>25 deg) with quadratic Bezier arc samples -> zero abrupt 90-deg snaps!
-    const smoothLoc = [];
-    for (let i = 1; i < clean.length; i++) {
-        if (i < clean.length - 1) {
-            const a = clean[i - 1], b = clean[i], c = clean[i + 1];
-            const d1 = Math.hypot(b.x - a.x, b.z - a.z);
-            const d2 = Math.hypot(c.x - b.x, c.z - b.z);
-            if (d1 > 0.45 && d2 > 0.45) {
-                const rad = Math.min(0.85, d1 * 0.42, d2 * 0.42);
-                const pIn  = { x: b.x - ((b.x - a.x) / d1) * rad, z: b.z - ((b.z - a.z) / d1) * rad };
-                const pOut = { x: b.x + ((c.x - b.x) / d2) * rad, z: b.z + ((c.z - b.z) / d2) * rad };
-                for (let k = 0; k <= 3; k++) {
-                    const t = k / 3, inv = 1 - t;
-                    smoothLoc.push({
-                        x: inv * inv * pIn.x + 2 * inv * t * b.x + t * t * pOut.x,
-                        z: inv * inv * pIn.z + 2 * inv * t * b.z + t * t * pOut.z
-                    });
-                }
-                continue;
-            }
-        }
-        smoothLoc.push(clean[i]);
-    }
-
-    const out = [];
-    for (let i = 0; i < smoothLoc.length; i++) {
-        const wPt = (i === smoothLoc.length - 1)
-            ? endW.clone()
-            : truckLocalToWorldXZ(smoothLoc[i].x, smoothLoc[i].z);
-        if (out.length === 0 || out[out.length - 1].distanceTo(wPt) > 0.18) {
-            out.push(wPt);
-        }
-    }
-    return out.length ? out : [endW.clone()];
-}
-
 // Konteynerin icinden gecmemek icin yolu, konteyneri saran cemberin (yaricap clearR) uzerinden dolastirir.
 // Hedef cemberin icindeyse (itme kolu) gorevli once dogru tarafa dolanir, ancak ondan sonra yaklasir.
 function avoidPointInPath(startW, pathPts, obstacleW, clearR = 1.18) {
@@ -345,6 +274,40 @@ function avoidPointInPath(startW, pathPts, obstacleW, clearR = 1.18) {
 }
 
 // Smooth per-joint rotation & scalar interpolation helpers for lifelike animation blending
+// Basamaktan yere yumusak inis: board = basamaktaki dunya konumu (doldurulur), to = ayagin basacagi yer. Her karede cagrilan islev doner.
+function workerStepDown(w, board, to) {
+    const g = w.group;
+    g.getWorldPosition(board);
+    const toY = walkGroundY(to.x, to.z), h = Math.atan2(to.x - board.x, to.z - board.z);
+    scene.add(g);
+    g.position.copy(board);
+    g.rotation.set(0, vehicle.heading, 0);
+    let u = 0;
+    return dt => {
+        u = Math.min(1, u + dt / 0.34);
+        g.position.set(board.x + (to.x - board.x) * u, board.y + (toY - board.y) * u * u, board.z + (to.z - board.z) * u);
+        g.rotation.y = lerpAngle(g.rotation.y, h, dt * 9);
+        applyWorkerWalkPose(w, dt * 1.8, dt, false);
+        return u >= 1;
+    };
+}
+// Yerden basamaga cikis; bitince gorevli arka kapaga baglanir
+function workerStepUp(w, board) {
+    const g = w.group, from = g.position.clone();
+    let u = 0;
+    return dt => {
+        u = Math.min(1, u + dt / 0.30);
+        g.position.lerpVectors(from, board, u * u * (3 - 2 * u));
+        g.rotation.y = lerpAngle(g.rotation.y, vehicle.heading, dt * 12);
+        applyWorkerWalkPose(w, dt * 1.4, dt, false);
+        if (u < 1) return false;
+        tailgateBody.add(g);
+        g.position.copy(w.mountLocal);
+        g.rotation.set(0, 0, 0);
+        return true;
+    };
+}
+
 function _lerpVal(cur, tgt, alpha) {
     return cur + (tgt - cur) * Math.min(1, alpha);
 }
@@ -357,7 +320,8 @@ function _lerpRot(obj, tx, ty, tz, alpha) {
 }
 
 // Pure distance-driven walk & push pose updater (ALWAYS animates legs & arms proportionally to stepDist!)
-function applyWorkerWalkPose(w, stepDist, dt, isPushing) {
+// isPulling: yuk arkada, kollar geriye uzanir
+function applyWorkerWalkPose(w, stepDist, dt, isPushing, isPulling) {
     const prevStepIdx = Math.floor((w.walkPhase || 0) / Math.PI);
     w.walkPhase += stepDist * 3.6;
     const nextStepIdx = Math.floor(w.walkPhase / Math.PI);
@@ -380,7 +344,7 @@ function applyWorkerWalkPose(w, stepDist, dt, isPushing) {
     const targetPelvisY = baseY + Math.abs(c) * 0.042 - (isPushing ? 0.04 : 0);
     w.pelvis.position.y = _lerpVal(w.pelvis.position.y, targetPelvisY, k);
     _lerpRot(w.pelvis, isPushing ? 0.08 : 0.0, s * 0.065, s * 0.05, k);
-    _lerpRot(w.torsoGroup, isPushing ? 0.30 : 0.07, -s * 0.12, -s * 0.038, k);
+    _lerpRot(w.torsoGroup, isPushing ? 0.30 : (isPulling ? 0.24 : 0.07), -s * 0.12, -s * 0.038, k);
     _lerpRot(w.headGroup, isPushing ? -0.20 : -0.02, s * 0.04, 0, k);
 
     const strideAmp = isPushing ? 0.64 : 0.60;
@@ -395,6 +359,12 @@ function applyWorkerWalkPose(w, stepDist, dt, isPushing) {
         _lerpRot(w.leftArm.elbow, -0.38 - pushBob, 0, 0, k);
         _lerpRot(w.rightArm.shoulder, -1.18 + pushBob, -0.06, -0.06, k);
         _lerpRot(w.rightArm.elbow, -0.38 - pushBob, 0, 0, k);
+    } else if (isPulling) {
+        const bob = Math.sin(w.walkPhase * 2) * 0.04;
+        _lerpRot(w.leftArm.shoulder, 0.98 + bob, 0, 0.10, k);
+        _lerpRot(w.leftArm.elbow, -0.10, 0, 0, k);
+        _lerpRot(w.rightArm.shoulder, 0.98 + bob, 0, -0.10, k);
+        _lerpRot(w.rightArm.elbow, -0.10, 0, 0, k);
     } else {
         _lerpRot(w.leftArm.shoulder, -s * 0.54, 0, 0.05, k);
         _lerpRot(w.leftArm.elbow, -0.22 - Math.max(0, -s) * 0.46, 0, 0, k);
@@ -420,7 +390,7 @@ function stepWorkerAlongPath(w, path, speed, dt, isPushing) {
     const step = Math.min(dist, speed * dt);
     w.group.position.x += (dx / dist) * step;
     w.group.position.z += (dz / dist) * step;
-    w.group.position.y = _lerpVal(w.group.position.y, 0.05, dt * 8);
+    w.group.position.y = _lerpVal(w.group.position.y, walkGroundY(w.group.position.x, w.group.position.z), dt * 12);
     enforceWorkerTruckExclusion(w.group.position);
 
     const targetHeading = Math.atan2(dx, dz);

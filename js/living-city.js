@@ -51,10 +51,11 @@ function buildLivingCity(roadCoords, blockCenters) {
     ];
     const carTypes = ['sedan', 'hatch', 'van', 'sedan'];
     const laneConfigs = [];
+    Traffic.build(loops);
     loops.forEach((wp, li) => {
-        // 2 cars spaced neatly on opposite corners of each closed loop = 16 circulating cars!
-        laneConfigs.push({ loop: wp, wpIdx: 0, tFrac: 0.25, type: carTypes[li % carTypes.length] });
-        laneConfigs.push({ loop: wp, wpIdx: 2, tFrac: 0.35, type: carTypes[(li + 1) % carTypes.length] });
+        // Her kapali turda karsilikli iki arac = 16 arac
+        laneConfigs.push({ loop: li, frac: 0.08, type: carTypes[li % carTypes.length] });
+        laneConfigs.push({ loop: li, frac: 0.58, type: carTypes[(li + 1) % carTypes.length] });
     });
 
     laneConfigs.forEach((cfg, idx) => {
@@ -171,21 +172,14 @@ function buildLivingCity(roadCoords, blockCenters) {
             g.add(hl);
         });
 
-        const pA = cfg.loop[cfg.wpIdx];
-        const nextIdx = (cfg.wpIdx + 1) % cfg.loop.length;
-        const pB = cfg.loop[nextIdx];
-        const sx = pA.x + (pB.x - pA.x) * cfg.tFrac;
-        const sz = pA.z + (pB.z - pA.z) * cfg.tFrac;
-        g.position.set(sx, 0, sz);
-        g.rotation.y = Math.atan2(pB.x - pA.x, pB.z - pA.z);
         scene.add(g);
 
         const col = addCircleCollider(g.position.x, g.position.z, 2.0, 1.7, false, true);
-        trafficVehicles.push({
+        const tv = {
             group: g,
             collider: col,
-            loop: cfg.loop,
-            wpIdx: nextIdx,
+            idx,
+            halfLen: len / 2,
             baseSpeed: 5.8 + (idx % 4) * 0.95,
             speed: 5.0,
             brakeMat,
@@ -196,7 +190,9 @@ function buildLivingCity(roadCoords, blockCenters) {
                 { x: 9999, z: 9999, valid: false },
                 { x: 9999, z: 9999, valid: false }
             ]
-        });
+        };
+        Traffic.place(tv, cfg.loop, cfg.frac);
+        trafficVehicles.push(tv);
     });
 
     // 24 Articulated Walking Pedestrians (merged vertex-colored limbs: 14 -> 6 meshes/ped, 1 shared material!)
@@ -301,6 +297,8 @@ function buildLivingCity(roadCoords, blockCenters) {
 
         const isX = edge < 2;
         const off = 16.5 * (edge % 2 === 0 ? 1 : -1);
+        const sgn = Math.sign(off);
+        const bays = BIN_BAYS.filter(b => b.bx === bx && b.bz === bz && (isX ? b.nz : b.nx) === sgn).map(b => (isX ? bx : bz) + b.a);
         const px = isX ? bx - 12 + (i * 5) % 24 : bx + off;
         const pz = isX ? bz + off : bz - 12 + (i * 7) % 24;
         pg.position.set(px, 0.24, pz);
@@ -309,6 +307,7 @@ function buildLivingCity(roadCoords, blockCenters) {
         pedestrians.push({
             group: pg, legL, legR, armL, armR, shadow: pShadow,
             axis: isX ? 'x' : 'z',
+            bays, sgn, line: isX ? pz : px,
             min: (isX ? bx : bz) - 14.5,
             max: (isX ? bx : bz) + 14.5,
             dir: i % 2 === 0 ? 1 : -1,
@@ -364,64 +363,11 @@ function togglePedestrians() {
 function updateLivingCity(dt) {
     // Update AI Traffic Vehicles only when traffic is enabled
     if (state.trafficEnabled) {
+    Traffic.update(dt);                       // surus kurallari: js/traffic.js
     trafficVehicles.forEach(tv => {
         const pos = tv.group.position;
         const fwdX = Math.sin(tv.group.rotation.y);
         const fwdZ = Math.cos(tv.group.rotation.y);
-
-        // Check distance to player truck ahead
-        let mustBrake = false;
-        const toPlayerX = vehicle.pos.x - pos.x;
-        const toPlayerZ = vehicle.pos.z - pos.z;
-        const pDot = toPlayerX * fwdX + toPlayerZ * fwdZ;
-        const pSide = Math.abs(-toPlayerX * fwdZ + toPlayerZ * fwdX);
-        if (pDot > 0.5 && pDot < 12.0 && pSide < 3.4) mustBrake = true;
-
-        // Check other AI vehicles ahead
-        if (!mustBrake) {
-            for (let j = 0; j < trafficVehicles.length; j++) {
-                const other = trafficVehicles[j];
-                if (other === tv) continue;
-                const ox = other.group.position.x - pos.x;
-                const oz = other.group.position.z - pos.z;
-                const oDot = ox * fwdX + oz * fwdZ;
-                const oSide = Math.abs(-ox * fwdZ + oz * fwdX);
-                if (oDot > 0.5 && oDot < 10.5 && oSide < 2.6) { mustBrake = true; break; }
-            }
-        }
-        // Stop cleanly before closed railway level crossing barriers
-        if (!mustBrake && typeof TrainWorld !== 'undefined' && typeof TrainWorld.shouldTrafficStop === 'function') {
-            if (TrainWorld.shouldTrafficStop(pos.x, pos.z, fwdX, fwdZ)) mustBrake = true;
-        }
-
-        const target = tv.loop[tv.wpIdx];
-        const tdx = target.x - pos.x;
-        const tdz = target.z - pos.z;
-        const tDist = Math.hypot(tdx, tdz);
-        if (tDist < 3.6) {
-            tv.wpIdx = (tv.wpIdx + 1) % tv.loop.length;
-        }
-        const desiredHeading = Math.atan2(tdx, tdz);
-        let hDiff = desiredHeading - tv.group.rotation.y;
-        while (hDiff > Math.PI) hDiff -= Math.PI * 2;
-        while (hDiff < -Math.PI) hDiff += Math.PI * 2;
-
-        // Smooth natural slowdown when rounding 90-degree city corners!
-        const cornerSlow = Math.abs(hDiff) > 0.35 ? 0.58 : 1.0;
-        const speedMult = (tv.hornPanicTimer > 0 ? 1.32 : 1.0) * cornerSlow;
-        if (tv.hornPanicTimer > 0) tv.hornPanicTimer -= dt;
-
-        const targetSpd = mustBrake ? 0 : tv.baseSpeed * speedMult;
-        tv.speed += (targetSpd - tv.speed) * Math.min(1, dt * (mustBrake ? 9.0 : 3.2));
-        tv.brakeMat.color.setHex(mustBrake ? 0xff2222 : 0x7f1d1d);
-
-        tv.group.rotation.y = lerpAngle(tv.group.rotation.y, desiredHeading, Math.min(1, dt * 4.4));
-        const mvX = Math.sin(tv.group.rotation.y) * tv.speed * dt;
-        const mvZ = Math.cos(tv.group.rotation.y) * tv.speed * dt;
-        pos.x += mvX;
-        pos.z += mvZ;
-        tv.collider.cx = pos.x;
-        tv.collider.cz = pos.z;
 
         // Subtle twin passenger-car snow tracks within 85m of player (zero per-frame alloc!)
         if (state.weather === 2 && tv.speed > 0.4 && tv.snowAnchors && typeof SnowField !== 'undefined' && SnowField.ready && typeof SnowField.carveLightWheel === 'function') {
@@ -484,6 +430,14 @@ function updateLivingCity(dt) {
                 if (p.group.position.z > p.max) p.dir = -1;
                 if (p.group.position.z < p.min) p.dir = 1;
                 p.group.rotation.y = p.dir > 0 ? 0 : Math.PI;
+            }
+            if (p.bays.length) {                                    // konteyner cebinin arkasindan kavisle gec
+                const isX = p.axis === 'x', gp = p.group.position, a = isX ? gp.x : gp.z;
+                let k = 0, k2 = 0;
+                p.bays.forEach(c => { k = Math.max(k, binBayDetour(a - c)); k2 = Math.max(k2, binBayDetour(a + p.dir * 0.1 - c)); });
+                if (isX) gp.z = p.line - p.sgn * 0.42 * k; else gp.x = p.line - p.sgn * 0.42 * k;
+                const side = -p.sgn * 0.42 * (k2 - k);
+                p.group.rotation.y = isX ? Math.atan2(p.dir * 0.1, side) : Math.atan2(side, p.dir * 0.1);
             }
             const dx = p.group.position.x - vx;
             const dz = p.group.position.z - vz;

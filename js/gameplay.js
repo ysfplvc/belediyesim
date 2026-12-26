@@ -4,16 +4,7 @@
  * ============================================================
  */
 function updatePackedTrashVisual() {
-    if (!packedTrashMesh) return;
-    if (state.cargoCount <= 0) {
-        packedTrashMesh.visible = false;
-    } else {
-        packedTrashMesh.visible = true;
-        const ratio = Math.min(1, state.cargoCount / state.totalBins);
-        packedTrashMesh.scale.set(1, 0.22 + ratio * 0.78, 1);
-        // Yiginin alti her doluluk oraninda kasa tabanina (y=1.16) oturur, disari tasmaz
-        packedTrashMesh.position.set(0, 1.16 + 0.86 * packedTrashMesh.scale.y, -0.35);
-    }
+    TrashLoad.set(state.cargoCount / state.totalBins);
 }
 
 // Pres dongusu (p: 0..1): bicak disa acilir -> kizak tabana iner -> bicak copu iceri supurur -> yerine doner.
@@ -30,29 +21,25 @@ function pressKey(keys, p) {
     return keys[keys.length - 1][1];
 }
 
+// Konteynerden hazneye dusen copler: ortak sekil ve malzemeler (her toplamada yeniden uretilmez)
+let _hopperKit = null;
 function spawnHopperTrash() {
-    const bagColors = [0x1f2937, 0x1e3a8a, 0x3f3f46, 0x78350f, 0x14532d];
-    for (let i = 0; i < 16; i++) {
-        let geo;
-        if (i % 3 === 0) geo = new THREE.BoxGeometry(0.28, 0.22, 0.26);
-        else if (i % 3 === 1) geo = new THREE.DodecahedronGeometry(0.18, 0);
-        else geo = new THREE.CylinderGeometry(0.06, 0.06, 0.24, 6);
-
-        const mesh = new THREE.Mesh(
-            geo,
-            new THREE.MeshStandardMaterial({ color: bagColors[i % bagColors.length], roughness: 0.85 })
-        );
-        mesh.position.set(
-            (Math.random() - 0.5) * 1.4,
-            -1.12 + Math.random() * 0.35,
-            -1.08 + Math.random() * 0.45
-        );
+    if (!_hopperKit) {
+        const box = new THREE.BoxGeometry(1.5, 1.1, 1.2);
+        const mat = hex => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }); m.color.setHex(hex).convertSRGBToLinear(); return m; };
+        _hopperKit = {
+            geos: [makeTrashBagGeo(0.4, 1), makeTrashBagGeo(2.7, 1), _mergeColoredGeos([{ geo: box, hex: 0xffffff }])],
+            bags: TRASH_BAG_COLORS.map(mat), boxes: [mat(0xa87a48)]
+        };
+    }
+    const K = _hopperKit;
+    for (let i = 0; i < 14; i++) {
+        const isBox = i % 7 === 3, mesh = new THREE.Mesh(isBox ? K.geos[2] : K.geos[i % 2], isBox ? K.boxes[0] : K.bags[(i * 3 + bins.length) % K.bags.length]);
+        mesh.scale.setScalar(isBox ? 0.15 : 0.19 + Math.random() * 0.07);
+        mesh.rotation.set((Math.random() - 0.5) * 1.4, Math.random() * 6.28, (Math.random() - 0.5) * 1.4);
+        mesh.position.set((Math.random() - 0.5) * 1.4, -1.12 + Math.random() * 0.35, -1.08 + Math.random() * 0.45);
         tailgateBody.add(mesh);
-        activeTrashItems.push({
-            mesh: mesh,
-            vy: -0.4 - Math.random() * 0.8,
-            vz: 0.22 + Math.random() * 0.35
-        });
+        activeTrashItems.push({ mesh, vy: -0.4 - Math.random() * 0.8, vz: 0.22 + Math.random() * 0.35 });
     }
 }
 
@@ -64,8 +51,9 @@ function updateHopperTrash(dt) {
         t.mesh.position.z += t.vz * dt;
         t.mesh.position.x = Math.max(-0.85, Math.min(0.85, t.mesh.position.x));
         t.mesh.position.z = Math.max(-1.22, Math.min(-0.18, t.mesh.position.z));
-        if (t.mesh.position.y < -1.88) {
-            t.mesh.position.y = -1.88;
+        const rest = -1.95 + t.mesh.scale.y * 0.6;
+        if (t.mesh.position.y < rest) {
+            t.mesh.position.y = rest;
             t.vy = 0;
             t.vz *= 0.8;
         }
@@ -83,6 +71,7 @@ function updateActiveSequence(dt) {
     if (activeSequenceUpdate) activeSequenceUpdate(dt);
 }
 
+const _binSeatQ = new THREE.Quaternion(), _binSeatQ2 = new THREE.Quaternion(), _binUp = new THREE.Vector3(0, 1, 0);
 function runCollectionSequence(bin) {
     // Mevcut kameranin kamyona gore sagda mi solda mi oldugunu olc (sagdan bakarken sola atlamasin!)
     const _cLeftX = Math.cos(vehicle.heading), _cLeftZ = -Math.sin(vehicle.heading);
@@ -113,16 +102,8 @@ function runCollectionSequence(bin) {
     const statusEl = document.getElementById('status-msg');
     statusEl.textContent = 'Görevliler basamaklardan inip konteynere gidiyor...';
 
-    // Her gorevlinin gercek basamak konumunu sahneye ayirmadan ONCE kaydet (sifir isinlanma!)
-    const boardWorld = [];
-    workers.forEach((w, idx) => {
-        const wp = new THREE.Vector3();
-        w.group.getWorldPosition(wp);
-        boardWorld[idx] = wp.clone();
-        scene.add(w.group);
-        w.group.position.copy(wp);
-        w.group.rotation.y = vehicle.heading;
-    });
+    // Her gorevlinin gercek basamak konumu (inis ve binis ayni noktadan; isinlanma yok)
+    const boardWorld = workers.map(w => w.group.getWorldPosition(new THREE.Vector3()));
 
     // Basamagin hemen disinda inis/binis noktalari (basamaktan ~0.55m mesafe -> yumusak adim!)
     const bLoc0 = worldToTruckLocalXZ(boardWorld[0]);
@@ -130,107 +111,105 @@ function runCollectionSequence(bin) {
     const stepOffL = truckLocalToWorldXZ(Math.max(1.92, bLoc0.x + 0.45), Math.min(-4.20, bLoc0.z - 0.35));
     const stepOffR = truckLocalToWorldXZ(Math.min(-1.92, bLoc1.x - 0.45), Math.min(-3.80, bLoc1.z - 0.25));
     const controlStandR = truckLocalToWorldXZ(-1.92, -3.18);
-    const rearCenterStaging = truckLocalToWorldXZ(0, -4.98);
 
     // Konteyner kamyonun solunda mi (+X) saginda mi (-X)? Gorevli 0 kalkan konteynerin altina girmez!
-    const binLoc = worldToTruckLocalXZ(bin.homePos);
-    const binOnLeft = binLoc.x >= 0;
+    const binOnLeft = worldToTruckLocalXZ(bin.homePos).x >= 0;
     const watchStand = binOnLeft
         ? truckLocalToWorldXZ(2.05, -5.15)
         : truckLocalToWorldXZ(-1.45, -5.85); // Sagda: hem kaldiricidan hem kumandadaki Gorevli 1'den uzak!
 
     const controlBoxWorld = new THREE.Vector3();
     controlBoxR.getWorldPosition(controlBoxWorld);
-    const attachWorld = new THREE.Vector3();
-    binAttachPoint.getWorldPosition(attachWorld);
-    attachWorld.y = 0.06;
+    const attachWorld = binAttachPoint.getWorldPosition(new THREE.Vector3());
 
-    // Konteynerin ilk itme yonunun 0.80m arkasina (tutma kolu tarafina) konteynerin ETRAFINDAN dolanarak yaklas
-    const BIN_SIDE_X = 3.05;   // kumandadaki gorevli 1.92 m'de duruyor: konteyner ona degmeden gecer
-    const previewPush = buildExteriorPath(bin.homePos, rearCenterStaging, BIN_SIDE_X);
-    const pFirst = previewPush[0] || rearCenterStaging;
-    const pDx = pFirst.x - bin.homePos.x, pDz = pFirst.z - bin.homePos.z;
-    const pLen = Math.hypot(pDx, pDz) || 1;
-    const binGrabW = new THREE.Vector3(
-        bin.homePos.x - (pDx / pLen) * 0.80,
-        0.05,
-        bin.homePos.z - (pDz / pLen) * 0.80
-    );
-    enforceWorkerTruckExclusion(binGrabW);
+    // Konteynerin yolu (konum + yon) bastan planlanir; geri donus ayni yolun tersidir
+    const route = BinRoute.plan(bin, attachWorld, vehicle.heading), pose = {};
+    let routeS = 0;
+    const WALK = 3.1, PUSH = 0.80, PULL = 0.95;                          // gorevlinin konteynerin arka yuzunden uzakligi
+    const behindBin = d => new THREE.Vector3(bin.group.position.x - Math.sin(pose.h) * d, 0, bin.group.position.z - Math.cos(pose.h) * d);
+    // dir=+1: arkasindan iterek kamyona | dir=-1: arkasindan cekerek yerine
+    const moveBin = (dt, dir) => {
+        BinRoute.at(route, routeS, pose);
+        const step = Math.min(pose.v * dt * Math.min(1, 0.25 + phaseT * 1.8), dir > 0 ? route.len - routeS : routeS);
+        routeS += dir * step;
+        BinRoute.at(route, routeS, pose);
+        const g = bin.group, w = workers[0], p = w.group.position;
+        g.position.set(pose.x, _lerpVal(g.position.y, walkGroundY(pose.x, pose.z), dt * 10), pose.z);
+        g.rotation.set(0, pose.h, 0);
+        bin.casterWheels.forEach(cw => { cw.rotation.x += dir * step * 9.5; });
+        if (state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready) {
+            SnowField.carveBinStep(pose.x, pose.z, Math.sin(pose.h), Math.cos(pose.h), dir > 0);
+        }
+        const b = behindBin(dir > 0 ? PUSH : PULL);
+        enforceWorkerTruckExclusion(b);
+        const px = p.x, pz = p.z, k = Math.min(1, dt * 14);
+        p.x += (b.x - p.x) * k; p.z += (b.z - p.z) * k;
+        p.y = _lerpVal(p.y, walkGroundY(p.x, p.z), dt * 12);
+        w.group.rotation.y = lerpAngle(w.group.rotation.y, dir > 0 ? pose.h : pose.h + Math.PI, dt * 9);
+        applyWorkerWalkPose(w, Math.max(step, Math.hypot(p.x - px, p.z - pz)), dt, dir > 0, dir < 0);
+        return dir > 0 ? routeS >= route.len - 1e-4 : routeS <= 1e-4;
+    };
+    BinRoute.at(route, 0, pose);
 
-    let w0Path = [stepOffL.clone(), ...buildExteriorPath(stepOffL, binGrabW)];
-    if (typeof avoidPointInPath === 'function') {
-        w0Path = avoidPointInPath(boardWorld[0], w0Path, bin.homePos, 1.18);
-    }
-    const w1Path = [stepOffR.clone(), controlStandR.clone()];
-    let binMoveHeading = Math.atan2(pDx, pDz);
+    // Sol basamaktan konteynerin arkasina: kamyonun arkasindan dolanip kaldirimdan yurur (kamyonla konteynerin arasina girmez)
+    const grab = behindBin(PUSH), gLoc = worldToTruckLocalXZ(grab), gSide = gLoc.x >= 0 ? 1 : -1, gLane = gSide * Math.max(2.08, Math.min(4.4, Math.abs(gLoc.x)));
+    const detour = [];
+    if (gSide < 0) detour.push(truckLocalToWorldXZ(1.55, -4.95));
+    if (gLoc.z > -4.9) detour.push(truckLocalToWorldXZ(gLane, gSide > 0 ? -4.2 : -4.95));
+    let w0Path = avoidPointInPath(stepOffL, [...detour.map(p => p.clone()), grab], bin.homePos, 1.18);
+
+    // Basamaktan inis ve basamaga cikis (iki gorevli icin ortak)
+    const dismount = (i, to) => workerStepDown(workers[i], boardWorld[i], to), mount = i => workerStepUp(workers[i], boardWorld[i]);
+    let w0Down = dismount(0, stepOffL);
+
+    // Gorevli 1: kumandaya iner, is bitince basamaga cikar. Konteyner onun onunden gececekse
+    // konteyner gecene kadar basamakta bekler.
+    const clearS = BinRoute.clearsStepAt(route, -1);
+    const w1 = { mode: 'step', path: null, climb: null, t: 0 };
+    const updateW1 = dt => {
+        const w = workers[1];
+        w1.t += dt;
+        if (w1.mode === 'step') {
+            setWorkerRidePose(w, w1.t, dt);
+            if (clearS < 0 || routeS > clearS) { w1.climb = dismount(1, stepOffR); w1.mode = 'down'; }
+        } else if (w1.mode === 'down') {
+            if (w1.climb(dt)) { w1.mode = 'walk'; w1.path = [controlStandR.clone()]; }
+        } else if (w1.mode === 'walk') {
+            if (stepWorkerAlongPath(w, w1.path, 2.4, dt, false)) w1.mode = 'ctrl';
+        } else if (w1.mode === 'ctrl') {
+            w.group.rotation.y = lerpAngle(w.group.rotation.y, Math.atan2(controlBoxWorld.x - w.group.position.x, controlBoxWorld.z - w.group.position.z), dt * 8);
+            if (phase === 2 || phase === 3) setWorkerOperateControlPose(w, w1.t); else setWorkerWatchPose(w, w1.t, false);
+            if (phase >= 4) { w1.mode = 'back'; w1.path = [stepOffR.clone()]; }
+        } else if (w1.mode === 'back') {
+            if (stepWorkerAlongPath(w, w1.path, 2.4, dt, false)) { w1.climb = mount(1); w1.mode = 'climb'; }
+        } else if (w1.mode === 'climb') {
+            if (w1.climb(dt)) w1.mode = 'on';
+        } else setWorkerRidePose(w, w1.t, dt);
+    };
 
     // Fazlar: 0=Inis&Yuru | 1=Konteyneri Getir | 2=Kaldir&Bosalt | 3=Indir&Pres
-    //         4=Gorevli Tutamaga Yuru (sifir isinlanma!) | 5=Konteyneri Geri Gotur
-    //         6=Basamak Dibine Don | 7=Basamaga Yumusak Adim (0.30s)
+    //         4=Gorevli Tutamaga Yuru | 5=Konteyneri Geri Gotur | 6=Basamak Dibine Don | 7=Basamaga Cik
     let phase = 0, phaseT = 0, trashSpawned = false, crunchPlayed = false;
-    let binReturnPath = [];
-    let w0HandlePath = [];
-    let w0ReturnPath = [], w1ReturnPath = [];
-    let w0WatchPath = [];
-    const boardStart0 = new THREE.Vector3(), boardStart1 = new THREE.Vector3();
+    let w0HandlePath = [], w0ReturnPath = [], w0WatchPath = [], w0Climb = null;
+    const latchPos = new THREE.Vector3(), latchQ = new THREE.Quaternion();
 
     activeSequenceUpdate = (dt) => {
         phaseT += dt;
+        updateW1(dt);
 
         if (phase === 0) {
-            const done0 = stepWorkerAlongPath(workers[0], w0Path, 2.7, dt, false);
-            const done1 = stepWorkerAlongPath(workers[1], w1Path, 2.4, dt, false);
-            if (done1) {
-                const dx = controlBoxWorld.x - workers[1].group.position.x;
-                const dz = controlBoxWorld.z - workers[1].group.position.z;
-                workers[1].group.rotation.y = lerpAngle(workers[1].group.rotation.y, Math.atan2(dx, dz), dt * 8);
-                setWorkerWatchPose(workers[1], phaseT, false);
-            }
-            if (done0 && done1) {
+            if (w0Down) {
+                if (w0Down(dt)) w0Down = null;
+            } else if (stepWorkerAlongPath(workers[0], w0Path, WALK, dt, false)) {
                 phase = 1; phaseT = 0;
-                w0Path = buildExteriorPath(bin.homePos, rearCenterStaging, BIN_SIDE_X);
                 if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.resetBinAnchor();
                 if (typeof audio.playBinRoll === 'function') audio.playBinRoll(1.6);
                 statusEl.textContent = 'Görevli konteyneri arka kaldırıcıya getiriyor...';
             }
         } else if (phase === 1) {
-            const target = w0Path[0];
-            if (target) {
-                const dx = target.x - bin.group.position.x;
-                const dz = target.z - bin.group.position.z;
-                const dist = Math.hypot(dx, dz);
-                if (dist < (w0Path.length > 1 ? 0.26 : 0.10)) {
-                    w0Path.shift();
-                } else {
-                    const step = Math.min(dist, 2.5 * dt);
-                    bin.group.position.x += (dx / dist) * step;
-                    bin.group.position.z += (dz / dist) * step;
-                    bin.group.position.y = _lerpVal(bin.group.position.y, 0.06, dt * 6);
-                    const rawHeading = Math.atan2(dx, dz);
-                    binMoveHeading = lerpAngle(binMoveHeading, rawHeading, dt * 6.5);
-                    bin.group.rotation.y = binMoveHeading;
-                    bin.casterWheels.forEach(cw => { cw.rotation.x += step * 3.8; });
-                    if (state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready) {
-                        SnowField.carveBinStep(bin.group.position.x, bin.group.position.z, dx / dist, dz / dist, true);
-                    }
-
-                    const behindX = bin.group.position.x - Math.sin(binMoveHeading) * 0.80;
-                    const behindZ = bin.group.position.z - Math.cos(binMoveHeading) * 0.80;
-                    workers[0].group.position.x = _lerpVal(workers[0].group.position.x, behindX, dt * 12);
-                    workers[0].group.position.z = _lerpVal(workers[0].group.position.z, behindZ, dt * 12);
-                    workers[0].group.position.y = 0.05;
-                    enforceWorkerTruckExclusion(workers[0].group.position);
-                    workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, binMoveHeading, dt * 10);
-                    applyWorkerWalkPose(workers[0], step, dt, true);
-                }
-            }
-            setWorkerWatchPose(workers[1], phaseT, false);
-
-            if (w0Path.length === 0) {
-                binAttachPoint.add(bin.group);
-                bin.group.position.set(0, 0, 0);
-                bin.group.rotation.set(0, 0, 0);
+            if (moveBin(dt, 1)) {
+                binAttachPoint.attach(bin.group);                // dunya konumu korunur, yuvaya yumusakca oturur
+                latchPos.copy(bin.group.position); latchQ.copy(bin.group.quaternion);
                 if (typeof audio.playMetalLatch === 'function') audio.playMetalLatch();
                 w0WatchPath = [watchStand.clone()];
                 if (typeof avoidPointInPath === 'function') {
@@ -242,18 +221,17 @@ function runCollectionSequence(bin) {
                 statusEl.textContent = 'Görevli kumanda kutusundan konteyneri kaldırıyor...';
             }
         } else if (phase === 2) {
-            const doneWatch = stepWorkerAlongPath(workers[0], w0WatchPath, 2.5, dt, false);
+            if (w1.mode !== 'ctrl') phaseT = Math.min(phaseT, 0.28);        // kumandadaki gorevli yerini almadan kaldirma baslamaz
+            const seat = Math.min(1, phaseT / 0.28), sE = seat * seat * (3 - 2 * seat);
+            bin.group.position.copy(latchPos).multiplyScalar(1 - sE);
+            bin.group.quaternion.copy(latchQ).slerp(_binSeatQ, sE);
+            const doneWatch = stepWorkerAlongPath(workers[0], w0WatchPath, WALK, dt, false);
             if (doneWatch) {
                 const dx = attachWorld.x - workers[0].group.position.x;
                 const dz = attachWorld.z - workers[0].group.position.z;
                 workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, Math.atan2(dx, dz), dt * 8);
                 setWorkerWatchPose(workers[0], phaseT, phaseT < 0.7);
             }
-
-            const dxC = controlBoxWorld.x - workers[1].group.position.x;
-            const dzC = controlBoxWorld.z - workers[1].group.position.z;
-            workers[1].group.rotation.y = lerpAngle(workers[1].group.rotation.y, Math.atan2(dxC, dzC), dt * 8);
-            setWorkerOperateControlPose(workers[1], phaseT);
 
             const p = Math.min(1, phaseT / 2.2);
             const mouthOpen = Math.min(1, p / 0.28);
@@ -321,7 +299,6 @@ function runCollectionSequence(bin) {
             if (p > 0.70) clearHopperTrash();
 
             setWorkerWatchPose(workers[0], phaseT, false);
-            setWorkerOperateControlPose(workers[1], phaseT);
 
             if (p >= 1) {
                 if (typeof audio.setPtoLoad === 'function') audio.setPtoLoad(0);
@@ -332,114 +309,44 @@ function runCollectionSequence(bin) {
                 if (compactorSlidePlate) compactorSlidePlate.position.copy(slideBase);
                 if (compactorSweepBlade) compactorSweepBlade.rotation.x = 0;
                 if (bin.lidPivot) bin.lidPivot.rotation.x = 0;
-                const curW = new THREE.Vector3();
-                bin.group.getWorldPosition(curW);
-                scene.add(bin.group);
-                bin.group.position.set(curW.x, 0.06, curW.z);
-                bin.group.rotation.set(0, vehicle.heading, 0);
-                binReturnPath = buildExteriorPath(bin.group.position, bin.homePos, BIN_SIDE_X);
-                const rFirst = binReturnPath[0] || bin.homePos;
-                const rDx = rFirst.x - bin.group.position.x, rDz = rFirst.z - bin.group.position.z;
-                const rLen = Math.hypot(rDx, rDz) || 1;
-                binMoveHeading = Math.atan2(rDx, rDz);
-
-                // Faz 4: Gorevli once bos konteynerin itme tutamagina yurur (asla isinlanmaz!)
-                const retGrabW = new THREE.Vector3(
-                    bin.group.position.x - (rDx / rLen) * 0.74,
-                    0.05,
-                    bin.group.position.z - (rDz / rLen) * 0.74
-                );
-                enforceWorkerTruckExclusion(retGrabW);
-                w0HandlePath = [retGrabW];
-                if (typeof avoidPointInPath === 'function') {
-                    w0HandlePath = avoidPointInPath(workers[0].group.position, w0HandlePath, bin.group.position, 1.02);
-                }
+                scene.attach(bin.group);
+                latchPos.copy(bin.group.position); latchQ.copy(bin.group.quaternion);
+                BinRoute.at(route, route.len, pose);
+                w0HandlePath = [behindBin(PULL)];
+                w0HandlePath = avoidPointInPath(workers[0].group.position, w0HandlePath, bin.group.position, 1.05);
                 phase = 4; phaseT = 0;
                 statusEl.textContent = 'Görevli boş konteyneri teslim alıyor...';
             }
         } else if (phase === 4) {
-            const reachedHandle = stepWorkerAlongPath(workers[0], w0HandlePath, 2.5, dt, false);
-            setWorkerWatchPose(workers[1], phaseT, false);
-            if (reachedHandle) {
+            const u = Math.min(1, phaseT / 0.35), e = u * u * (3 - 2 * u), g = bin.group;      // yuvadan yere yumusak inis
+            g.position.set(latchPos.x + (pose.x - latchPos.x) * e, latchPos.y + (walkGroundY(pose.x, pose.z) - latchPos.y) * e, latchPos.z + (pose.z - latchPos.z) * e);
+            g.quaternion.copy(latchQ).slerp(_binSeatQ2.setFromAxisAngle(_binUp, pose.h), e);
+            if (stepWorkerAlongPath(workers[0], w0HandlePath, WALK, dt, false) && u >= 1) {
                 if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.resetBinAnchor();
                 if (typeof audio.playBinRoll === 'function') audio.playBinRoll(1.4);
+                routeS = route.len;
                 phase = 5; phaseT = 0;
                 statusEl.textContent = 'Görevli boş konteyneri yerine bırakıyor...';
             }
         } else if (phase === 5) {
-            const target = binReturnPath[0];
-            if (target) {
-                const dx = target.x - bin.group.position.x;
-                const dz = target.z - bin.group.position.z;
-                const dist = Math.hypot(dx, dz);
-                if (dist < (binReturnPath.length > 1 ? 0.26 : 0.10)) {
-                    binReturnPath.shift();
-                } else {
-                    const step = Math.min(dist, 2.5 * dt);
-                    bin.group.position.x += (dx / dist) * step;
-                    bin.group.position.z += (dz / dist) * step;
-                    const targetBinY = binReturnPath.length <= 1 && dist < 1.8 ? 0.24 : 0.06;
-                    bin.group.position.y = _lerpVal(bin.group.position.y, targetBinY, dt * 6);
-                    const rawHeading = Math.atan2(dx, dz);
-                    binMoveHeading = lerpAngle(binMoveHeading, rawHeading, dt * 6.5);
-                    bin.group.rotation.y = binMoveHeading;
-                    bin.casterWheels.forEach(cw => { cw.rotation.x += step * 3.8; });
-                    if (state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready) {
-                        SnowField.carveBinStep(bin.group.position.x, bin.group.position.z, dx / dist, dz / dist, false);
-                    }
-
-                    const behindX = bin.group.position.x - Math.sin(binMoveHeading) * 0.74;
-                    const behindZ = bin.group.position.z - Math.cos(binMoveHeading) * 0.74;
-                    workers[0].group.position.x = _lerpVal(workers[0].group.position.x, behindX, dt * 12);
-                    workers[0].group.position.z = _lerpVal(workers[0].group.position.z, behindZ, dt * 12);
-                    workers[0].group.position.y = 0.05;
-                    enforceWorkerTruckExclusion(workers[0].group.position);
-                    workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, binMoveHeading, dt * 10);
-                    applyWorkerWalkPose(workers[0], step, dt, true);
-                }
-            }
-            setWorkerWatchPose(workers[1], phaseT, false);
-
-            if (binReturnPath.length === 0) {
+            if (moveBin(dt, -1)) {
                 bin.group.position.copy(bin.homePos);
-                bin.group.rotation.set(0, bin.homeRotY, 0);
                 bin.collider.active = true;
-                w0ReturnPath = buildExteriorPath(workers[0].group.position, stepOffL);
-                if (typeof avoidPointInPath === 'function') {
-                    w0ReturnPath = avoidPointInPath(workers[0].group.position, w0ReturnPath, bin.homePos, 1.15);
-                }
-                w1ReturnPath = [stepOffR.clone()];
+                w0ReturnPath = [...detour.reverse(), stepOffL.clone()];
+                w0ReturnPath = avoidPointInPath(workers[0].group.position, w0ReturnPath, bin.homePos, 1.15);
                 phase = 6; phaseT = 0;
                 statusEl.textContent = 'Görevliler basamaklara biniyor...';
             }
         } else if (phase === 6) {
-            const d0 = stepWorkerAlongPath(workers[0], w0ReturnPath, 2.7, dt, false);
-            const d1 = stepWorkerAlongPath(workers[1], w1ReturnPath, 2.4, dt, false);
-            if (d0) setWorkerWatchPose(workers[0], phaseT, false);
-            if (d1) setWorkerWatchPose(workers[1], phaseT, false);
-            if (d0 && d1) {
-                boardStart0.copy(workers[0].group.position);
-                boardStart1.copy(workers[1].group.position);
+            if (stepWorkerAlongPath(workers[0], w0ReturnPath, WALK, dt, false)) {
+                w0Climb = mount(0);
                 phase = 7; phaseT = 0;
             }
         } else if (phase === 7) {
-            // 0.30 sn yumusak basamaga cikis (sifir isinlanma!)
-            const u = Math.min(1, phaseT / 0.30);
-            const e = u * u * (3 - 2 * u);
-            workers[0].group.position.lerpVectors(boardStart0, boardWorld[0], e);
-            workers[1].group.position.lerpVectors(boardStart1, boardWorld[1], e);
-            workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, vehicle.heading, dt * 12);
-            workers[1].group.rotation.y = lerpAngle(workers[1].group.rotation.y, vehicle.heading, dt * 12);
-            applyWorkerWalkPose(workers[0], dt * 1.4, dt, false);
-            applyWorkerWalkPose(workers[1], dt * 1.4, dt, false);
-
-            if (u >= 1) {
+            if (w0Climb && w0Climb(dt)) w0Climb = null;
+            if (!w0Climb) setWorkerRidePose(workers[0], phaseT, dt);
+            if (!w0Climb && w1.mode === 'on') {
                 activeSequenceUpdate = null;
-                workers.forEach(w => {
-                    tailgateBody.add(w.group);
-                    w.group.position.copy(w.mountLocal);
-                    w.group.rotation.set(0, 0, 0);
-                });
                 if (bin.trashGroup) bin.trashGroup.visible = false;
                 if (bin.lidPivot) bin.lidPivot.rotation.x = 0;
                 bin.state = 'empty';
@@ -466,37 +373,6 @@ const DumpTrash = (() => {
     const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _ax = new THREE.Vector3(), _v = new THREE.Vector3(), _c = new THREE.Color();
     const rnd = (a, b) => a + Math.random() * (b - a);
 
-    // Ayni noktadaki koselerin normallerini ortalar (yumusak yuzey)
-    function smooth(g) {
-        const p = g.attributes.position, n = g.attributes.normal, map = new Map();
-        const key = i => Math.round(p.getX(i) * 500) + '_' + Math.round(p.getY(i) * 500) + '_' + Math.round(p.getZ(i) * 500);
-        for (let i = 0; i < p.count; i++) {
-            const k = key(i), v = map.get(k) || new THREE.Vector3();
-            v.x += n.getX(i); v.y += n.getY(i); v.z += n.getZ(i);
-            map.set(k, v);
-        }
-        map.forEach(v => v.normalize());
-        for (let i = 0; i < p.count; i++) { const v = map.get(key(i)); n.setXYZ(i, v.x, v.y, v.z); }
-        return g;
-    }
-    // Agzi bagli cop poseti: basik govde, agza dogru toplanan kirisiklar, dugum ve iki kulak
-    function bagGeo(seed) {
-        const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, v = new THREE.Vector3();
-        for (let i = 0; i < p.count; i++) {
-            v.fromBufferAttribute(p, i).normalize();
-            const a = Math.atan2(v.z, v.x), up = Math.max(0, v.y);
-            let r = 1 + 0.09 * Math.sin(a * 2 + seed) * (1 - up) + 0.07 * Math.sin(v.y * 5 + a * 3 + seed * 2.1);
-            r *= 1 + 0.10 * Math.sin(a * 8 + seed) * Math.pow(up, 0.7);
-            const neck = Math.max(0, (v.y - 0.72) / 0.28);
-            const rad = Math.hypot(v.x, v.z) * r * (1 - 0.62 * neck);
-            const y = Math.max(-0.60, v.y * 0.80 * r) + neck * neck * 0.30;
-            p.setXYZ(i, Math.cos(a) * rad, y, Math.sin(a) * rad);
-        }
-        g.computeVertexNormals();
-        smooth(g);
-        const ear = s => { const e = new THREE.ConeGeometry(0.13, 0.42, 5, 1, true); e.rotateZ(Math.PI); e.translate(0, 0.17, 0); e.rotateZ(s * 0.75); e.translate(0, 1.04, 0); return e; };
-        return _mergeColoredGeos([{ geo: g, hex: 0xffffff }, { geo: ear(1), hex: 0xe0e0e0 }, { geo: ear(-1), hex: 0xe0e0e0 }]);
-    }
     // Acik kapakli, bantli koli
     function boxGeo() {
         const parts = [];
@@ -536,8 +412,8 @@ const DumpTrash = (() => {
         const bagCols = [0x23262a, 0x292d31, 0x32373d, 0x3b4148, 0x2453a6, 0xc4c8c8, 0xb4bbbc, 0x2f6b4b];
         const def = (geo, cap, rough, w, r, col, sit) => kinds.push({ geo, cap, rough, w, r, col, sit, used: [] });
         //   sekil         adet  puruz  agirlik boy (r)        renkler                                              yere oturma
-        def(bagGeo(0.4), 150, 0.42, 0.30, [0.30, 0.44], bagCols, 0.62);
-        def(bagGeo(2.7), 150, 0.42, 0.28, [0.24, 0.38], bagCols, 0.62);
+        def(makeTrashBagGeo(0.4, 2), 150, 0.42, 0.30, [0.30, 0.44], bagCols, 0.62);
+        def(makeTrashBagGeo(2.7, 2), 150, 0.42, 0.28, [0.24, 0.38], bagCols, 0.62);
         def(boxGeo(), 90, 0.92, 0.17, [0.24, 0.38], [0xb48650, 0xa87a48, 0xbd9160, 0x97744c], 0.60);
         def(bottleGeo(), 80, 0.25, 0.12, [0.13, 0.18], [0x9fc0cc, 0x4f8f64, 0xbccbcf, 0x4b7d96], 0.42);
         def(paperGeo(), 80, 0.95, 0.13, [0.10, 0.19], [0xd0cdc4, 0xc0c6c8, 0xc8b994, 0xa84c42], 0.70);
@@ -743,38 +619,38 @@ function runDumpSequence() {
     const controlBoxWorld = new THREE.Vector3();
     controlBoxR.getWorldPosition(controlBoxWorld);
 
-    workers.forEach(w => {
-        const wp = new THREE.Vector3();
-        w.group.getWorldPosition(wp);
-        scene.add(w.group);
-        w.group.position.copy(wp);
+    // Iki gorevli de basamaktan iner; is bitince ayni noktadan geri biner
+    const crew = [[safeL, 1.92, 0], [controlStandR, -1.92, 0]].map(([stand, sx], i) => {
+        const w = workers[i], board = new THREE.Vector3();
+        w.group.getWorldPosition(board);
+        const foot = truckLocalToWorldXZ(sx, -3.95);
+        return { w, board, foot, stand, move: workerStepDown(w, board, foot), path: null, mode: 'down' };
     });
-    const p0 = [safeL.clone()];
-    const p1 = [controlStandR.clone()];
+    const updateCrew = (dt, back) => crew.forEach((c, i) => {
+        if (c.mode === 'down') { if (c.move(dt)) { c.mode = 'go'; c.path = [c.stand.clone()]; } }
+        else if (c.mode === 'go') { if (stepWorkerAlongPath(c.w, c.path, 2.6, dt, false)) c.mode = 'stand'; }
+        else if (c.mode === 'stand') {
+            const look = i ? controlBoxWorld : vehicle.pos;
+            c.w.group.rotation.y = lerpAngle(c.w.group.rotation.y, Math.atan2(look.x - c.w.group.position.x, look.z - c.w.group.position.z), dt * 8);
+            if (i) setWorkerOperateControlPose(c.w, t); else setWorkerWatchPose(c.w, t, false);
+            if (back) { c.mode = 'back'; c.path = [c.foot.clone()]; }
+        }
+        else if (c.mode === 'back') { if (stepWorkerAlongPath(c.w, c.path, 2.8, dt, false)) { c.move = workerStepUp(c.w, c.board); c.mode = 'up'; } }
+        else if (c.mode === 'up') { if (c.move(dt)) c.mode = 'on'; }
+        else setWorkerRidePose(c.w, t, dt);
+    });
+    const load = state.cargoCount / state.totalBins;
 
     let t = 0;
     let spawnedCount = 0;
     const totalToSpawn = Math.min(68, 52 + state.cargoCount * 2);
     let lastSpawnT = 0;
-    let closeHydPlayed = false;
+    let closeHydPlayed = false, closed = false;
 
     activeSequenceUpdate = (dt) => {
         t += dt;
 
-        const d0 = stepWorkerAlongPath(workers[0], p0, 2.6, dt, false);
-        if (d0) {
-            const dx = vehicle.pos.x - workers[0].group.position.x;
-            const dz = vehicle.pos.z - workers[0].group.position.z;
-            workers[0].group.rotation.y = lerpAngle(workers[0].group.rotation.y, Math.atan2(dx, dz), dt * 8);
-            setWorkerWatchPose(workers[0], t, false);
-        }
-        const d1 = stepWorkerAlongPath(workers[1], p1, 2.6, dt, false);
-        if (d1) {
-            const dx = controlBoxWorld.x - workers[1].group.position.x;
-            const dz = controlBoxWorld.z - workers[1].group.position.z;
-            workers[1].group.rotation.y = lerpAngle(workers[1].group.rotation.y, Math.atan2(dx, dz), dt * 8);
-            setWorkerOperateControlPose(workers[1], t);
-        }
+        updateCrew(dt, t > 6.2);
 
         if (t < 1.6) {
             const p = t / 1.6;
@@ -784,22 +660,19 @@ function runDumpSequence() {
             statusEl.textContent = 'İtici plaka çöpleri döküm sahasına boşaltıyor...';
             const ep = (t - 1.6) / 2.9;
             ejectorPlate.position.z = 1.18 - ep * 2.95;
+            TrashLoad.push(ep, dt, load);
 
             if (spawnedCount < totalToSpawn && t - lastSpawnT > 0.042) {
                 lastSpawnT = t;
                 spawnDumpTrashChunk();
                 spawnedCount++;
                 if (spawnedCount === 1 && typeof audio.playLoudTrashDump === 'function') audio.playLoudTrashDump(2.75);
-                if (packedTrashMesh) {
-                    const rem = Math.max(0.02, 1 - ep);
-                    packedTrashMesh.scale.z = rem;
-                    packedTrashMesh.position.z = -1.92 + rem * 1.57;
-                }
             }
         } else if (t < 6.2) {
             if (!closeHydPlayed) {
                 closeHydPlayed = true;
                 if (packedTrashMesh) packedTrashMesh.visible = false; // kasa bosaldi: kapak bos kasanin ustune kapanir
+                state.cargoCount = 0;
                 audio.playHydraulic(1.5, 140, 92);
             }
             statusEl.textContent = 'İtici plaka geri çekiliyor, arka kapak kapanıyor...';
@@ -807,22 +680,16 @@ function runDumpSequence() {
             ejectorPlate.position.z = 1.18 - p * 2.95;
             tailgateHinge.rotation.x = p * 1.18;
             updateTailgateHydraulics();
-        } else {
-            activeSequenceUpdate = null;
+        } else if (!closed) {
+            closed = true;
             if (typeof audio.setPtoLoad === 'function') audio.setPtoLoad(0);
             audio.playHeavyThud();
             tailgateHinge.rotation.x = 0;
             ejectorPlate.position.z = 1.18;
             updateTailgateHydraulics();
-            if (packedTrashMesh) { packedTrashMesh.scale.z = 1; packedTrashMesh.visible = false; }
-
-            workers.forEach(w => {
-                tailgateBody.add(w.group);
-                w.group.position.copy(w.mountLocal);
-                w.group.rotation.set(0, 0, 0);
-            });
-
-            state.cargoCount = 0;
+            statusEl.textContent = 'Görevliler basamaklara biniyor...';
+        } else if (crew.every(c => c.mode === 'on')) {
+            activeSequenceUpdate = null;
             state.isAnimating = false;
             state.animType = null;
             state.hazardsOn = false;
