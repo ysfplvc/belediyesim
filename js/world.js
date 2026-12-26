@@ -358,6 +358,12 @@ function buildCity() {
     const curbEdgeGeoNS = new THREE.BoxGeometry(0.28, 0.26, 36.2);
     const curbEdgeGeoEW = new THREE.BoxGeometry(36.2, 0.26, 0.28);
 
+    // Ozel bloklar (js/city-districts.js) ortak listeleri kullanir: ek cizim cagrisi olusturmaz
+    const districtLists = {
+        treePositions, bushPositions, benchPositions, roofDeckTransforms, parapetTransforms, corniceTransforms,
+        sillTransforms, railingBoxTransforms, acBoxTransforms, bldgFootprints, parkGrassMat, extraRoofCaps: []
+    };
+
     let shopIdx = 0;
     blockCenters.forEach((bx, bi) => {
         blockCenters.forEach((bz, bj) => {
@@ -385,10 +391,22 @@ function buildCity() {
             const isPark = (bi === 1 && bj === 2) || (bi === 2 && bj === 1);
             const isFuel = (bi === 1 && bj === 3);  // (-24, 72) — AKARYAKIT Fuel Station!
             const isDepot = (bi === 2 && bj === 0); // (24, -72) — BELEDİYE Araç Park Alanı!
+            const isSchool = (bi === 1 && bj === 0);   // (-24, -72) — OKUL
+            const isPolice = (bi === 1 && bj === 1);   // (-24, -24) — POLİS MERKEZİ
+            const isHospital = (bi === 3 && bj === 1); // (72, -24) — HASTANE
+            const isSuburb = (bi === 0) || (bi === 3 && bj === 0); // müstakil evler
             if (isFuel) {
                 buildFuelStation(bx, bz);
             } else if (isDepot) {
                 buildMunicipalDepot(bx, bz);
+            } else if (isSchool) {
+                buildSchoolBlock(bx, bz, districtLists);
+            } else if (isPolice) {
+                buildPoliceBlock(bx, bz, districtLists);
+            } else if (isHospital) {
+                buildHospitalBlock(bx, bz, districtLists);
+            } else if (isSuburb) {
+                buildSuburbBlock(bx, bz, bi, bj, districtLists);
             } else if (isPark) {
                 const parkGeo = new THREE.PlaneGeometry(30, 30, 16, 16);
                 parkGeo.rotateX(-Math.PI / 2);
@@ -578,6 +596,8 @@ function buildCity() {
             }
         });
     });
+
+    finishCityDistricts(districtLists);
 
     // 3. High-Detail Instanced Alpha-Cutout Vegetation, Ground Clutter & Street Props (60 FPS!)
     // Dense perimeter forest belt, bushes, grass tufts & mossy boulders around city & landfill edges
@@ -1183,7 +1203,7 @@ function buildCity() {
     if (typeof StreamWorld !== 'undefined' && typeof StreamWorld.build === 'function') StreamWorld.build();
     if (typeof TrainWorld !== 'undefined' && typeof TrainWorld.build === 'function') TrainWorld.build();
     // 5. Winter Snow Blanket Layer & Curb Snow Banks (visible in Karlı mode, ready for Snow Plow!)
-    buildSnowWorld(roadCoordsX, blockCenters, shopSnowLips);
+    buildSnowWorld(roadCoordsX, blockCenters, shopSnowLips, districtLists.extraRoofCaps);
 
     // Instanced Fence Posts around Landfill
     if (fencePostPositions.length > 0) {
@@ -1944,7 +1964,7 @@ function resetSnowBanks() {
     if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.reset();
 }
 
-function buildSnowWorld(roadCoords, blockCenters, shopSnowLips) {
+function buildSnowWorld(roadCoords, blockCenters, shopSnowLips, extraRoofCaps) {
     snowWorldGroup = new THREE.Group();
     snowWorldGroup.name = 'Snow_World_Layer';
     snowWorldGroup.visible = false;
@@ -1971,10 +1991,10 @@ function buildSnowWorld(roadCoords, blockCenters, shopSnowLips) {
         { x:  24, y: 5.76, z: -70.0, w: 24.1, h: 0.18, d: 11.3 },
         { x:  24, y: 4.14, z: -59.0, w: 15.6, h: 0.16, d:  5.8 },
         { x: 122, y: 3.28, z: -88.5, w:  4.5, h: 0.16, d:  3.7 }
-    ];
+    ].concat(extraRoofCaps || []);                      // okul, polis merkezi, hastane (js/city-districts.js)
     blockCenters.forEach((bx, bi) => {
         blockCenters.forEach((bz, bj) => {
-            if ((bi === 1 && bj === 2) || (bi === 2 && bj === 1) || (bi === 1 && bj === 3) || (bi === 2 && bj === 0)) return;
+            if (bi < 2 || bj < 2) return;               // apartman yalniz guneydogudaki 4 blokta
             [
                 { ox: -7.5, oz: -7.5, w: 12.15, d: 11.95, h: 11 + ((bi + bj) % 3) * 3.8 },
                 { ox: 7.5, oz: -7.5, w: 11.95, d: 12.15, h: 14 + ((bi * 2 + bj) % 3) * 3.2 },

@@ -728,6 +728,12 @@ function updateCamera(dt, elapsed = 0) {
     camera.lookAt(lookAtPos);
 }
 
+const CITY_DISTRICT_BADGES = [
+    { t: 'O', x: -24, z: -72, bg: '#f59e0b', ring: '#fff7d6', fg: '#1f2937' },
+    { t: 'E', x: -24, z: -24, bg: '#0b1f4f', ring: '#3b82f6', ring2: '#ef4444', fg: '#ffffff' },
+    { t: '+', x: 72, z: -24, bg: '#ffffff', ring: '#dc2626', fg: '#dc2626' }
+];
+
 function drawMiniMap() {
     const canvas = document.getElementById('minimap');
     if (!canvas) return;
@@ -826,6 +832,16 @@ function drawMiniMap() {
         ctx.fillStyle = '#ffffff'; ctx.font = 'bold 8px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText('P', dx, dz + 0.5);
     }
+
+    // Faz 4 rozetleri: okul (O), emniyet (E, mavi-kirmizi cerceve), hastane (+)
+    CITY_DISTRICT_BADGES.forEach(b => {
+        const px = toMX(b.x), pz = toMZ(b.z);
+        ctx.fillStyle = b.bg; ctx.beginPath(); ctx.arc(px, pz, 6.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = b.ring; ctx.lineWidth = 1.4; ctx.stroke();
+        if (b.ring2) { ctx.strokeStyle = b.ring2; ctx.beginPath(); ctx.arc(px, pz, 6.5, -Math.PI / 2, Math.PI / 2); ctx.stroke(); }
+        ctx.fillStyle = b.fg; ctx.font = b.t === '+' ? 'bold 12px sans-serif' : 'bold 8px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(b.t, px, pz + 0.5);
+    });
 
     // Show parked other vehicle position on radar!
     if (typeof vehiclesState !== 'undefined') {
@@ -963,6 +979,16 @@ function updateCockpitGPS() {
         ctx.fillStyle = '#ffffff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText('P', dx, dz + 1);
     }
+
+    // Faz 4 rozetleri: okul (O), emniyet (E, mavi-kirmizi cerceve), hastane (+)
+    CITY_DISTRICT_BADGES.forEach(b => {
+        const px = toX(b.x), pz = toZ(b.z);
+        ctx.fillStyle = b.bg; ctx.beginPath(); ctx.arc(px, pz, 13, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = b.ring; ctx.lineWidth = 2.8; ctx.stroke();
+        if (b.ring2) { ctx.strokeStyle = b.ring2; ctx.beginPath(); ctx.arc(px, pz, 13, -Math.PI / 2, Math.PI / 2); ctx.stroke(); }
+        ctx.fillStyle = b.fg; ctx.font = b.t === '+' ? 'bold 18px sans-serif' : 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(b.t, px, pz + 1);
+    });
 
     // Active target route
     const wp = getActiveWaypoint();

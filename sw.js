@@ -16,6 +16,7 @@ const CORE_ASSETS = [
     './js/stream.js',
     './js/train.js',
     './js/living-city.js',
+    './js/city-districts.js',
     './js/world.js',
     './js/truck.js',
     './js/blender-vehicles.js',
