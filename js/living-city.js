@@ -49,6 +49,39 @@ function buildLivingCity(roadCoords, blockCenters) {
         makeCCWLoop(-96, 0, 0, 96),
         makeCWLoop(48, 96, 0, 96)
     ];
+    // Cam yerleri [z, y]: slant = egik on/arka camin alt ve ust ucu (+1 one, -1 arkaya bakar), side = yan pencereler
+    const CAR_GLASS = {
+        sedan: { slant: [[1.06, 0.94, 0.46, 1.46, 1], [-1.38, 0.98, -0.74, 1.46, -1]],
+            side: [[[0.84, 1.02], [0.42, 1.39], [-0.12, 1.39], [-0.12, 1.02]], [[-0.20, 1.02], [-0.20, 1.39], [-0.70, 1.39], [-1.16, 1.04]]] },
+        hatch: { slant: [[0.92, 0.98, 0.32, 1.56, 1], [-1.86, 1.00, -1.34, 1.56, -1]],
+            side: [[[0.70, 1.07], [0.28, 1.49], [-0.32, 1.49], [-0.32, 1.07]], [[-0.40, 1.07], [-0.40, 1.49], [-1.28, 1.49], [-1.62, 1.07]]] },
+        van: { slant: [[1.52, 1.24, 0.96, 1.98, 1], [-2.36, 1.24, -2.36, 1.80, -1]],
+            side: [[[1.28, 1.34], [0.92, 1.86], [0.25, 1.86], [0.25, 1.34]]] }
+    };
+    const carGlassCache = {};
+    function carGlassGeo(type, width) {
+        if (carGlassCache[type]) return carGlassCache[type];
+        const pos = [], nor = [], uv = [], idx = [], a = new THREE.Vector3(), b = new THREE.Vector3();
+        const quad = (p, n) => {
+            const o = pos.length / 3;
+            p.forEach((q, i) => { pos.push(...q); nor.push(...n); uv.push(i === 1 || i === 2 ? 1 : 0, i > 1 ? 1 : 0); });
+            a.set(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]).cross(b.set(p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]));
+            const out = a.x * n[0] + a.y * n[1] + a.z * n[2] > 0;
+            idx.push(o, o + (out ? 1 : 2), o + (out ? 2 : 1), o, o + (out ? 2 : 3), o + (out ? 3 : 2));
+        };
+        const G = CAR_GLASS[type], X = width / 2 + 0.09, W = width / 2 - 0.08;
+        G.slant.forEach(([z0, y0, z1, y1, s]) => {
+            const L = Math.hypot(z1 - z0, y1 - y0), nz = s * (y1 - y0) / L, ny = s * (z0 - z1) / L;
+            const at = t => [z0 + (z1 - z0) * t + nz * 0.062, y0 + (y1 - y0) * t + ny * 0.062], [az, ay] = at(0.10), [bz, by] = at(0.93);
+            quad([[-W, ay, az], [W, ay, az], [W - 0.07, by, bz], [-W + 0.07, by, bz]], [0, ny, nz]);
+        });
+        G.side.forEach(w => [-1, 1].forEach(s => quad(w.map(([z, y]) => [s * X, y, z]), [s, 0, 0])));
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+        return carGlassCache[type] = g;
+    }
+
     const carTypes = ['sedan', 'hatch', 'van', 'sedan'];
     const laneConfigs = [];
     Traffic.build(loops);
@@ -104,29 +137,12 @@ function buildLivingCity(roadCoords, blockCenters) {
         body.receiveShadow = true;
         g.add(body);
 
-        // Recessed tinted windshield / side greenhouse glass & bumpers/grille/mirrors
-        if (cfg.type === 'sedan') {
-            const gh = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.42, 1.84), glassMat);
-            gh.position.set(0, 1.19, -0.18); g.add(gh);
-            const ws = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.56, 0.08), glassMat);
-            ws.position.set(0, 1.19, 0.74); ws.rotation.x = -0.82; g.add(ws);
-        } else if (cfg.type === 'hatch') {
-            const gh = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.48, 2.04), glassMat);
-            gh.position.set(0, 1.26, -0.34); g.add(gh);
-            const ws = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.56, 0.08), glassMat);
-            ws.position.set(0, 1.25, 0.62); ws.rotation.x = -0.78; g.add(ws);
-            [-0.64, 0.64].forEach(rx => {
-                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.5), trimMat);
-                rail.position.set(rx, 1.62, -0.45); g.add(rail);
-            });
-        } else {
-            const ws = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.70, 0.10), glassMat);
-            ws.position.set(0, 1.54, 1.24); ws.rotation.x = -0.62; g.add(ws);
-            [-0.93, 0.93].forEach(sx => {
-                const sideW = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.52, 0.88), glassMat);
-                sideW.position.set(sx, 1.50, 0.86); g.add(sideW);
-            });
-        }
+        // Camlar: govdenin 1 cm disinda tek parca ag (on cam, arka cam, yan camlar)
+        g.add(new THREE.Mesh(carGlassGeo(cfg.type, width), glassMat));
+        if (cfg.type === 'hatch') [-0.64, 0.64].forEach(rx => {
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.5), trimMat);
+            rail.position.set(rx, 1.62, -0.45); g.add(rail);
+        });
 
         // Front & rear dark bumpers + grille + side mirrors
         const fBump = new THREE.Mesh(new THREE.BoxGeometry(width + 0.16, 0.22, 0.18), trimMat);

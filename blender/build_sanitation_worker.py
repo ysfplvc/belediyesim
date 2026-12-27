@@ -3,6 +3,7 @@ Temizlik gorevlisi (arka basamakta duran / yuruyen iki gorevli) - prosedurel hey
 
 Calistirma:  blender -b --factory-startup -P blender/build_sanitation_worker.py [-- --draft]
 Cikti: assets/worker/sanitation_worker.glb/.blend, worker_a_color.jpg, worker_b_color.jpg, worker_normal.jpg
+"-- --fire" ile itfaiyeci uretilir (kaskli, lacivert yanmaz takim): assets/worker/firefighter.glb, firefighter_color.jpg, firefighter_normal.jpg
 Tek geometri, iki kisi: A sakalli + lacivert sapka (GLB icinde), B biyikli + sari sapka (worker_b_color.jpg, JS yukler).
 Kemik adlari js/workers.js animasyonlariyla ayni: Pelvis, Torso, Head, Shoulder/Elbow/Hip/Knee_L|R (hepsi dinlenmede dondurulmemis).
 Koordinat: Blender (yuz -Y, yukari Z, ayak tabani z=0). Heykel kollar acik (A-poz) yapilir, sonra kollar indirilir.
@@ -18,7 +19,9 @@ from build_driver import V, F, ln, ell, cap, smin, smax, poly, sstep, cloth, srg
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "worker")
 DRAFT = "--draft" in sys.argv
-HEAD_TRIS, BODY_TRIS = 720, 1800
+NAME = "firefighter" if "--fire" in sys.argv else "sanitation_worker"
+FIRE = "--fire" in sys.argv                    # itfaiyeci: kask + yanmaz takim
+HEAD_TRIS, BODY_TRIS = (860 if FIRE else 720), 1800
 
 D.HC = V(0, -.030, 1.637); D.HEAD_TILT = 0.0
 SH, EL, WR = V(.212, 0, 1.400), V(.222, .004, 1.130), V(.232, -.006, .905)
@@ -43,7 +46,14 @@ def head_parts(P):
     zb = F(.0535) - F(3.4) * x * x - F(.22) * (f - F(.085))
     brim = np.maximum(np.maximum(np.abs(z - zb) - F(.0024), (np.sqrt((x / F(.073)) ** 2 + ((f - F(.072)) / F(.092)) ** 2) - 1) * F(.07)), F(.060) - f)
     capd = smin(dome, brim, .004)
-    s["hair"] = smax(s["hair"], z - line - F(.004), .003); s["cap"] = capd
+    if FIRE:                                   # itfaiye kaski: genis kubbe, tepe ibigi, cepecevre siperlik, one egik alt kenar
+        line = F(.012) + F(.20) * f
+        dome = smax(ell(q, (0, -.012, .046), (.1080, .1330, .1060)), line - z, .004)
+        dome = smin(dome, smax(ell(q, (0, -.012, .050), (.0120, .1370, .1150)), line - z, .003), .010)
+        rr = np.sqrt((x / F(.1230)) ** 2 + ((f + F(.012)) / F(.1540)) ** 2)
+        brim = np.maximum(np.maximum(np.abs(z - line - F(.004) + F(.05) * np.maximum(rr - F(.85), 0)) - F(.0040), (rr - 1) * F(.1230)), (F(.80) - rr) * F(.1230))
+        capd = smin(dome, brim, .008)
+    s["hair"] = smax(s["hair"], z - line - F(.004), .003); s["cap"] = capd; s["line"] = line
     return s, (x, ax, f, z)
 
 
@@ -62,6 +72,13 @@ def head_color(v, who):
     k = mix(k, srgb("#E9EDF0"), ((ax < .021) & (np.abs(z - .083) < .0105) & (f > .04)) * 1.)
     k = mix(k, srgb("#1F7A3A"), ((ax < .017) & (np.abs(z - .083) < .0035) & (f > .04)) * 1.)
     k = mix(k, k * .45, ((z < .0505 - 3.4 * x * x - .22 * (f - .085)) & (f > .095)) * 1.)
+    if FIRE:                                   # sari kabuk, koyu alt kenar, gumus bant, kirmizi arma
+        ln_ = s["line"]
+        k = np.tile(srgb("#F0B90B"), (n, 1)) * (1 + .03 * noise(P, 500))[:, None]
+        k = mix(k, srgb("#C6CBD0"), (np.abs(z - ln_ - .026) < .0075) * 1.)
+        k = mix(k, srgb("#17191C"), (z < ln_ + .0095) * 1.)
+        k = mix(k, srgb("#B81410"), ((ax < .026) & (z > ln_ + .038) & (z < ln_ + .082) & (f > .05)) * 1.)
+        k = mix(k, srgb("#F4F6F8"), ((ax < .017) & (np.abs(z - ln_ - .060) < .0040) & (f > .05)) * 1.)
     return np.where(capm[:, None], k, c)
 
 
@@ -151,6 +168,19 @@ def body_color(v):
     so = T("#141414"); so = mix(so, srgb("#B07A1E"), ((z > .0205) & (z < .0265)) * .6)
     gl = T("#30353A") * weave; gl = mix(gl, srgb("#C46A1C"), ((rx < .2365) & (rz < .872)) * .8); gl = mix(gl, srgb("#14171A"), (np.abs(rz - .905) < .004) * .9)
     ra = T("#111317"); ra = mix(ra, srgb("#3C434B"), ((z > 1.272) & (z < 1.305) & (np.abs(x - .088) < .014)) * (np.sin(z * 1400) > 0))
+    if FIRE:                                   # lacivert yanmaz takim: sari/gumus/sari bantlar
+        lime = srgb("#C9DC1E")
+        def bands(c, m, h, w=.0215):
+            c = mix(c, lime, (m & (np.abs(h) < w + .011)) * 1.); return mix(c, silver, (m & (np.abs(h) < w - .006)) * 1.)
+        ja = bands(T("#1A2130") * weave, (rx > .15) & (b["jacket"] < b["vest"]), rz - 1.235)
+        ja = bands(ja, (rx > .15) & (b["jacket"] < b["vest"]), rz - .985)
+        ve = T("#1A2130") * weave
+        ve = bands(ve, z > 0, z - 1.020); ve = bands(ve, z > 0, z - 1.180)
+        ve = mix(ve, srgb("#0D1119"), ((ax < .0060) & (y < -.05)) * 1.); ve = mix(ve, srgb("#0D1119"), (z < .930) * .8)
+        tr = bands(T("#1A2130") * weave, z < .5, z - .280)
+        tr = mix(tr, srgb("#0F141D"), ((np.abs(z - .455) < .062) & (y < -.028) & (np.abs(ax - .100) < .042)) * .8)
+        bo = T("#15161A") * (1 + .10 * noise(P, 160))[:, None]; bo = mix(bo, srgb("#D9A50F"), ((z > .135) & (z < .150)) * .9)
+        gl = T("#3A2C1C") * weave; gl = mix(gl, srgb("#C9A06A"), ((rx < .2365) & (rz < .872)) * .7)
     c = np.stack([ja, ve, ra, tr, bo, so, gl])[who, np.arange(n)]
     return np.maximum(c, 0)
 
@@ -173,7 +203,7 @@ def weights(p, is_head):
 
 def back_text(hi):
     out = []
-    for s, zc, w in (("BELEDİYE", 1.335, .150), ("TEMİZLİK", 1.285, .150)):
+    for s, zc, w in ((("İTFAİYE", 1.300, .205),) if FIRE else (("BELEDİYE", 1.335, .150), ("TEMİZLİK", 1.285, .150))):
         cu = bpy.data.curves.new(s, 'FONT'); cu.body = s; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'; cu.resolution_u = 3
         fp = "C:/Windows/Fonts/arialbd.ttf"
         if os.path.exists(fp): cu.font = bpy.data.fonts.load(fp)
@@ -184,7 +214,7 @@ def back_text(hi):
         for v in ob.data.vertices:
             hit, loc, _, _ = hi.ray_cast((v.co.x, .30, v.co.z), (0, -1, 0)); v.co.y = (loc.y if hit else .13) + .0030
         ob.data.update()
-        a = ob.data.color_attributes.new("Col", 'FLOAT_COLOR', 'POINT'); col = np.tile(np.append(srgb("#16233A"), 1.), (len(ob.data.vertices), 1)).astype(np.float32)
+        a = ob.data.color_attributes.new("Col", 'FLOAT_COLOR', 'POINT'); col = np.tile(np.append(srgb("#E9EDF0" if FIRE else "#16233A"), 1.), (len(ob.data.vertices), 1)).astype(np.float32)
         a.data.foreach_set("color", col.ravel()); out.append(ob)
     return out
 
@@ -197,7 +227,7 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
     hv, bv = (.0024, .0060) if DRAFT else (.0013, .0032)
     HC = D.HC
-    ph, t, q = D.extract(head_sdf, HC + V(-.105, -.185, -.190), HC + V(.105, .130, .145), hv); hi_h = D.to_mesh("hi_head", ph, t, q, head_color(ph, "A"))
+    ph, t, q = D.extract(head_sdf, HC + V(-.130, -.185, -.190), HC + V(.130, .175, .180), hv) if FIRE else D.extract(head_sdf, HC + V(-.105, -.185, -.190), HC + V(.105, .130, .145), hv); hi_h = D.to_mesh("hi_head", ph, t, q, head_color(ph, "A"))
     pb, t, q = D.extract(body_sdf, V(-.66, -.20, -.015), V(.66, .17, 1.53), bv); hi_b = D.to_mesh("hi_body", pb, t, q, body_color(pb))
     print("HIGH", len(hi_h.data.polygons), len(hi_b.data.polygons)); bpy.context.view_layer.update()
     tick('heykel'); text = back_text(hi_b); his = [hi_h, hi_b] + text
@@ -230,16 +260,17 @@ def main():
     lm = bpy.data.materials.new("Mat_Worker_Body"); lm.use_nodes = True; nt = lm.node_tree
     b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'); b.inputs["Roughness"].default_value = .74; b.inputs["Metallic"].default_value = 0
     low.data.materials.clear(); low.data.materials.append(lm); lm.use_backface_culling = True; nodes = {}
-    for kind, size, cs in (("a_color", 1024, 'sRGB'), ("b_color", 1024, 'sRGB'), ("normal", 1024, 'Non-Color')):
+    for kind, size, cs in (("a_color", 1024, 'sRGB'),) + (() if FIRE else (("b_color", 1024, 'sRGB'),)) + (("normal", 1024, 'Non-Color'),):
         if kind == "b_color":
             hi_h.data.color_attributes["Col"].data.foreach_set("color", np.hstack([np.clip(head_color(ph, "B"), 0, 1), np.ones((len(ph), 1))]).astype(np.float32).ravel()); hi_h.data.update()
         im = bpy.data.images.new("worker_" + kind, size, size); im.colorspace_settings.name = cs; im.generated_color = (.5, .5, 1, 1) if kind == "normal" else (.05, .05, .06, 1)
         nd = nt.nodes.new("ShaderNodeTexImage"); nd.image = im; nt.nodes.active = nd
         bpy.ops.object.select_all(action='DESELECT'); [h.select_set(True) for h in his]; low.select_set(True); bpy.context.view_layer.objects.active = low
         bpy.ops.object.bake(type='NORMAL' if kind == "normal" else 'EMIT', use_selected_to_active=True, cage_extrusion=.010, max_ray_distance=.024, margin=6, use_clear=False)
-        fp = os.path.join(OUT, f"worker_{kind}.jpg"); im.filepath_raw = fp; im.file_format = 'JPEG'; im.save(quality=88)
+        fp = os.path.join(OUT, f"firefighter_{kind.replace('a_', '')}.jpg" if FIRE else f"worker_{kind}.jpg"); im.filepath_raw = fp; im.file_format = 'JPEG'; im.save(quality=88)
         j = bpy.data.images.load(fp); j.colorspace_settings.name = cs; nd.image = j; nodes[kind] = nd; bpy.data.images.remove(im)
-    nt.nodes.remove(nodes["b_color"]); nt.links.new(nodes["a_color"].outputs["Color"], b.inputs["Base Color"])
+    if not FIRE: nt.nodes.remove(nodes["b_color"])
+    nt.links.new(nodes["a_color"].outputs["Color"], b.inputs["Base Color"])
     nm = nt.nodes.new("ShaderNodeNormalMap"); nt.links.new(nodes["normal"].outputs["Color"], nm.inputs["Color"]); nt.links.new(nm.outputs[0], b.inputs["Normal"])
     for h in his: bpy.data.objects.remove(h, do_unlink=True)
     tick('pisirme')
@@ -259,9 +290,9 @@ def main():
     bpy.ops.object.mode_set(mode='OBJECT')
     low.parent = root; md = low.modifiers.new("Armature", 'ARMATURE'); md.object = root
     zz = rest[:, 2]; print("WORKER TRIS", sum(len(f.vertices) - 2 for f in low.data.polygons), "bas", int(is_h.sum()), "z", zz.min().round(4), zz.max().round(4))
-    bpy.ops.file.pack_all(); bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "sanitation_worker.blend"))
+    bpy.ops.file.pack_all(); bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, NAME + ".blend"))
     bpy.ops.object.select_all(action='DESELECT'); root.select_set(True); low.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "sanitation_worker.glb"), export_format='GLB', use_selection=True, export_yup=True, export_apply=False,
+    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, NAME + ".glb"), export_format='GLB', use_selection=True, export_yup=True, export_apply=False,
                               export_animations=False, export_skins=True, export_extras=False)
     tick('glb')
     # onizleme
@@ -273,7 +304,7 @@ def main():
     for nme, loc, tgt, lens, rx, ry in (("yuz", (.35, -1.25, 1.70), (0, -.03, 1.62), 80, 560, 560), ("on", (1.1, -4.2, 1.35), (0, 0, .90), 72, 480, 760), ("arka", (-1.3, 4.1, 1.45), (0, 0, .90), 72, 480, 760)):
         sc.render.resolution_x, sc.render.resolution_y = rx, ry; co.location = loc; co.data.lens = lens
         co.rotation_euler = (Vector(tgt) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
-        sc.render.filepath = os.path.join(OUT, f"preview_{nme}.png"); bpy.ops.render.render(write_still=True)
+        sc.render.filepath = os.path.join(OUT, f"preview_{NAME}_{nme}.png" if FIRE else f"preview_{nme}.png"); bpy.ops.render.render(write_still=True)
     print("WORKER OK")
 
 

@@ -1768,8 +1768,7 @@ function buildSnowWorld(roadCoords, blockCenters, shopSnowLips, extraRoofCaps) {
     const roofCaps = [
         { x: -24, y: 6.46, z:  70.0, w: 19.1, h: 0.18, d: 13.1 },
         { x: -24, y: 4.53, z:  83.5, w: 16.6, h: 0.16, d:  6.8 },
-        { x:  35.3, y: 3.60, z: -59.4, w: 7.1, h: 0.16, d:  5.1 },
-        { x:  20.4, y: 6.06, z: -62.3, w: 23.2, h: 0.20, d: 11.2 },     // belediye garaji
+        { x:  23.75, y: 6.06, z: -62.3, w: 29.9, h: 0.20, d: 11.2 },     // belediye garaji
         { x: 122, y: 3.28, z: -88.5, w:  4.5, h: 0.16, d:  3.7 }
     ].concat(extraRoofCaps || []);                      // okul, polis merkezi, hastane (js/city-districts.js)
     blockCenters.forEach((bx, bi) => {
@@ -1861,30 +1860,7 @@ function _makeDepotPaintTex() {
     return t;
 }
 
-// Bekci kulubesinin on cephesi: iki pencere, kapi, mavi kusak
-function _makeDepotOfficeTex() {
-    const c = document.createElement('canvas');
-    c.width = 512; c.height = 256;
-    const x = c.getContext('2d');
-    x.fillStyle = '#e2e8f0'; x.fillRect(0, 0, 512, 256);
-    x.fillStyle = '#1e3a8a'; x.fillRect(0, 214, 512, 42); x.fillRect(0, 0, 512, 16);
-    [[36, 130], [346, 130]].forEach(([px, w]) => {
-        x.fillStyle = '#475569'; x.fillRect(px - 7, 61, w + 14, 104);
-        const g = x.createLinearGradient(px, 68, px + w, 158);
-        g.addColorStop(0, '#9cc4e0'); g.addColorStop(0.5, '#5b87a8'); g.addColorStop(1, '#7fb0d0');
-        x.fillStyle = g; x.fillRect(px, 68, w, 90);
-        x.fillStyle = '#475569'; x.fillRect(px + w / 2 - 3, 68, 6, 90);
-    });
-    x.fillStyle = '#334155'; x.fillRect(210, 52, 92, 204);
-    x.fillStyle = '#1e4f8f'; x.fillRect(217, 59, 78, 197);
-    x.fillStyle = '#86b2d0'; x.fillRect(230, 74, 52, 70);
-    x.fillStyle = '#e5e7eb'; x.fillRect(280, 166, 8, 22);
-    const t = new THREE.CanvasTexture(c);
-    t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
-    return t;
-}
-
-// Belediye garaj sahasi: guneyde bes gozlu garaj (js/garage.js), ortada manevra alani, kuzeyde cadde cikisi
+// Belediye garaj sahasi: guneyde yedi gozlu garaj (js/garage.js), ortada manevra alani, kuzeyde cadde cikisi
 function buildMunicipalDepot(bx, bz) {
     const lot = new THREE.Mesh(
         new THREE.BoxGeometry(33, 0.04, 33),
@@ -1910,10 +1886,6 @@ function buildMunicipalDepot(bx, bz) {
         g.translate(bx + x, 0.27 + y, bz + z);
         parts.push({ geo: g, hex });
     };
-    // Kulubenin catisi, tabela ayaklari
-    const ox = 11.3, oz = 12.6;
-    box(ox, 3.12, oz, 7.0, 0.26, 5.0, 0x1e3a8a);
-    [-2.4, 2.4].forEach(s => box(ox + s, 3.45, oz - 1.9, 0.14, 0.60, 0.14, 0x64748b));
     // Giristeki tabela diregi
     box(-14.9, 2.95, -14.5, 0.30, 5.9, 0.30, 0x64748b);
     box(-14.9, 0.16, -14.5, 0.75, 0.32, 0.75, 0x94a3b8);
@@ -1930,26 +1902,15 @@ function buildMunicipalDepot(bx, bz) {
     fixed.castShadow = true; fixed.receiveShadow = true;
     scene.add(fixed);
 
-    // Bekci kulubesi (guneydogu kosesi)
-    const wall = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
-    const front = new THREE.MeshStandardMaterial({ map: _makeDepotOfficeTex(), roughness: 0.6 });
-    const office = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.0, 4.4), [wall, wall, wall, wall, wall, front]);
-    office.position.set(bx + ox, 1.77, bz + oz);
-    office.castShadow = true; office.receiveShadow = true;
-    scene.add(office);
-    addAABBCollider(bx + ox, bz + oz, 6.6, 4.6, 3.5, true, true);
-
     const dSignMat = new THREE.MeshStandardMaterial({ map: Tex.depotSign, emissive: 0xffffff, emissiveMap: Tex.depotSign, emissiveIntensity: 0.28, roughness: 0.36 });
-    [[ox, 4.75, oz - 1.9, 5.6, 1.75], [-13.4, 5.25, -14.5, 3.6, 1.12]].forEach(([x, y, z, w, h]) => {
-        const s = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.16), dSignMat);
-        s.position.set(bx + x, y, bz + z);
-        s.castShadow = true;
-        scene.add(s);
-    });
+    const dSign = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.12, 0.16), dSignMat);
+    dSign.position.set(bx - 13.4, 5.25, bz - 14.5);
+    dSign.castShadow = true;
+    scene.add(dSign);
 
     Garage.build(bx, bz);
 
-    [-9.0, 2.0].forEach(lx => lampLightDefs.push({
+    [-8.4, 7.8].forEach(lx => lampLightDefs.push({
         x: bx + lx, y: 5.2, z: bz + GARAGE.front - 1.8,
         color: 0xd8ecff, dayInt: 0, duskInt: 0.70, nightInt: 1.05,
         distance: 30, decay: 1.6
@@ -1989,11 +1950,11 @@ function buildWashStation() {
         [1.2, 2.2, 3.2].forEach(ny => box(sx, ny, 0, 0.16, 0.10, 0.10, 0x94a3b8));
     });
 
-    // Kucuk mavi su deposu (dogu kenarinda)
+    // Kucuk mavi su deposu (istasyon tavaninin guneybati kosesinde, gecisin disinda)
     const tank = new THREE.CylinderGeometry(0.68, 0.68, 2.2, 12);
-    tank.translate(wx + 3.45, 0.24 + 1.1, wz + 0.6);
+    tank.translate(wx + 3.45, 0.24 + 1.1, wz - 4.2);
     parts.push({ geo: tank, hex: 0x0ea5e9 });
-    addCircleCollider(wx + 3.45, wz + 0.6, 0.78, 2.4, false, true);
+    addCircleCollider(wx + 3.45, wz - 4.2, 0.78, 2.4, false, true);
 
     const archMesh = new THREE.Mesh(
         _mergeColoredGeos(parts),

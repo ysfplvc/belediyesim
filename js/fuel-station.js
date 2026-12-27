@@ -18,7 +18,9 @@ const FUEL_FILLERS = Object.freeze({
     snowplow: { x: 1.20, y: 0.80, zL: 0.70, zR: 0.40 },
     bus:      { x: 1.235, y: 0.80, zL: 1.25, zR: 0.87 },
     asphalt:  { x: 1.02,  y: 0.90, zL: 0.80, zR: 0.52 },
-    bucket:   { x: 1.02,  y: 0.90, zL: 0.80, zR: 0.52 }
+    bucket:   { x: 1.02,  y: 0.90, zL: 0.80, zR: 0.52 },
+    fire:     { x: 1.02,  y: 0.90, zL: 0.80, zR: 0.52 },
+    tow:      { x: 1.02,  y: 0.80, zL: 0.80, zR: 0.52 }
 });
 const _FN = Object.freeze({ tail: -0.17, tip: 0.27, depth: 0.12 });   // tabancanin arka ucu, namlu ucu, depoya giren kisim
 

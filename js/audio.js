@@ -1171,6 +1171,50 @@ class DieselTruckAudio {
         }
     }
 
+    // Itfaiye sireni: yavas inip cikan iki tonlu ses (ilk kullanimda kurulur)
+    updateSiren(active) {
+        if (!this.ctx || !this.started) return;
+        const on = !this.muted && active, now = this.ctx.currentTime;
+        if (!this.sirenGain) {
+            if (!on) return;
+            this.sirenGain = this.ctx.createGain(); this.sirenGain.gain.value = 0.0001;
+            const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 950; f.Q.value = 0.7;
+            this.sirenOsc = [1, 1.006].map(k => {
+                const o = this.ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 520 * k;
+                const lfo = this.ctx.createOscillator(), amt = this.ctx.createGain();      // 520 +- 210 Hz, 3.4 saniyede bir tur
+                lfo.type = 'triangle'; lfo.frequency.value = 0.295; amt.gain.value = 250 * k;
+                lfo.connect(amt); amt.connect(o.frequency); lfo.start();
+                o.frequency.value = 720 * k; o.connect(f); o.start();
+                return o;
+            });
+            f.connect(this.sirenGain); this.sirenGain.connect(this.cabFilter || this.masterGain);
+        }
+        this.sirenGain.gain.setTargetAtTime(on ? 0.040 : 0.0001, now, on ? 0.10 : 0.05);
+    }
+    // Hortum suyu (amount 0..1) ve vinc motoru
+    updateHose(amount) {
+        if (!this.ctx || !this.started || !this.whiteBuffer) return;
+        if (!this.hoseGain) {
+            if (!amount) return;
+            const s = this.ctx.createBufferSource(); s.buffer = this.whiteBuffer; s.loop = true;
+            const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1350; f.Q.value = 0.5;
+            this.hoseGain = this.ctx.createGain(); this.hoseGain.gain.value = 0.0001;
+            s.connect(f); f.connect(this.hoseGain); this.hoseGain.connect(this.cabFilter || this.masterGain); s.start();
+        }
+        this.hoseGain.gain.setTargetAtTime(this.muted ? 0.0001 : Math.max(0.0001, 0.17 * amount), this.ctx.currentTime, 0.10);
+    }
+    updateWinch(active) {
+        if (!this.ctx || !this.started) return;
+        if (!this.winchGain) {
+            if (!active) return;
+            this.winchGain = this.ctx.createGain(); this.winchGain.gain.value = 0.0001;
+            const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
+            [88, 176.8, 353].forEach((hz, i) => { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = i ? 'square' : 'sawtooth'; o.frequency.value = hz; g.gain.value = [1, 0.35, 0.18][i]; o.connect(g); g.connect(f); o.start(); });
+            f.connect(this.winchGain); this.winchGain.connect(this.cabFilter || this.masterGain);
+        }
+        this.winchGain.gain.setTargetAtTime(!this.muted && active ? 0.045 : 0.0001, this.ctx.currentTime, 0.08);
+    }
+
     updateWashAudio(active) {
         if (!this.ctx || !this.started || !this.washGain) return;
         const target = (!this.muted && active) ? 0.14 : 0.0001;

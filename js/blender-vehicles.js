@@ -13,6 +13,8 @@ const blenderHazardState = {
     busMeshes: [],
     asphaltMeshes: [],
     bucketMeshes: [],
+    fireMeshes: [],
+    towMeshes: [],
     rearLightPos: new THREE.Vector3(0, 1.35, -4.1),
     matOff: new THREE.MeshStandardMaterial({ color: 0x5c2f06, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.35 }),
     matOn: new THREE.MeshStandardMaterial({ color: 0xff8800, emissive: 0xff6a00, emissiveIntensity: 1.55, roughness: 0.25 }),
@@ -23,8 +25,9 @@ const blenderHazardState = {
 function _attachHazardBlinkers(bodyGrp, vehicleKey) {
     const isSweeper = vehicleKey === 'sweeper', isPlow = vehicleKey === 'snowplow';
     const isBus = vehicleKey === 'bus', isAsphalt = vehicleKey === 'asphalt', isBucket = vehicleKey === 'bucket';
+    const isFire = vehicleKey === 'fire', isTow = vehicleKey === 'tow';
     const meshes = [];
-    const tilt = (isSweeper || isBus || isAsphalt || isBucket) ? 0 : 0.366; // +21 deg matches garbage truck rear tailgate slope!
+    const tilt = (isSweeper || isBus || isAsphalt || isBucket || isFire || isTow) ? 0 : 0.366; // +21 deg matches garbage truck rear tailgate slope!
     const lampGeoRear = new THREE.BoxGeometry(0.18, 0.13, 0.06);
     const lampGeoRearLow = new THREE.BoxGeometry(0.22, 0.12, 0.06);
     const lampGeoFront = new THREE.BoxGeometry(0.16, 0.15, 0.07);
@@ -36,6 +39,20 @@ function _attachHazardBlinkers(bodyGrp, vehicleKey) {
             [ 1.08, 0.865, -4.632, lampGeoRearLow, 0, -0.26],
             [-1.13, 0.78,  4.530, lampGeoFront, 0, -0.74],
             [ 1.13, 0.78,  4.530, lampGeoFront, 0, 0.74]
+        ]
+        : isFire
+        ? [
+            [-0.98, 0.88, -3.42, lampGeoRearLow, 0],
+            [ 0.98, 0.88, -3.42, lampGeoRearLow, 0],
+            [-1.04, 0.70,  3.70, lampGeoFront, 0],
+            [ 1.04, 0.70,  3.70, lampGeoFront, 0]
+        ]
+        : isTow
+        ? [
+            [-1.02, 1.081, -3.60, new THREE.BoxGeometry(0.205, 0.042, 0.05), 0],
+            [ 1.02, 1.081, -3.60, new THREE.BoxGeometry(0.205, 0.042, 0.05), 0],
+            [-1.04, 0.70,  3.70, lampGeoFront, 0],
+            [ 1.04, 0.70,  3.70, lampGeoFront, 0]
         ]
         : isAsphalt
         ? [
@@ -78,9 +95,10 @@ function _attachHazardBlinkers(bodyGrp, vehicleKey) {
             [ 1.05, 0.72,  3.67, lampGeoFront, 0]
         ];
 
-    const targetRear = (vehicleKey === 'garbage' && bodyGrp.getObjectByName('Tailgate_Hinge')) || bodyGrp;
-    const rearOffsetY = targetRear !== bodyGrp ? -targetRear.position.y : 0;
-    const rearOffsetZ = targetRear !== bodyGrp ? -targetRear.position.z : 0;
+    // Cekicinin arka lambalari kayan yatakta: yatakla birlikte hareket eder
+    const targetRear = (vehicleKey === 'garbage' && bodyGrp.getObjectByName('Tailgate_Hinge')) || (isTow && bodyGrp.getObjectByName('Tow_Bed')) || bodyGrp;
+    let rearOffsetY = 0, rearOffsetZ = 0;
+    for (let o = targetRear; o && o !== bodyGrp; o = o.parent) { rearOffsetY -= o.position.y; rearOffsetZ -= o.position.z; }
 
     placements.forEach(([lx, ly, lz, geo, rx, ry]) => {
         const m = new THREE.Mesh(geo, blenderHazardState.matOff);
@@ -181,7 +199,7 @@ const blenderSweeper = {
 // Ortak arac erisimi: 'garbage' | 'sweeper' | 'snowplow'. Yeni arac eklenince yalnizca burasi degisir.
 // ------------------------------------------------------------------------------------------
 // V tusunun gezdigi sira. Otobus gizli: modeli ve kodu duruyor, geri getirmek icin listeye 'bus' eklemek yeterli.
-const VEHICLE_KEYS = ['garbage', 'sweeper', 'snowplow', 'asphalt', 'bucket'];
+const VEHICLE_KEYS = ['garbage', 'sweeper', 'snowplow', 'asphalt', 'bucket', 'fire', 'tow'];
 // Arac adi, simgesi ve boyu (nose/tail: merkezden on ve arka uca metre)
 const VEHICLE_INFO = {
     garbage: {
@@ -204,6 +222,14 @@ const VEHICLE_INFO = {
         name: 'Sepetli Bakım', color: 'text-amber-300', nose: 3.8, tail: 3.8,
         icon: '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16h12V9H3z"/><path d="M15 11h4l2 2.5V16h-6"/><path d="M8 9l5-5 5 2"/><circle cx="7" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg>'
     },
+    fire: {
+        name: 'İtfaiye', color: 'text-red-300', nose: 3.8, tail: 4.0,
+        icon: '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 17V9h12v8"/><path d="M14 10h4l3 3.5V17h-1.500"/><path d="M2 17h1.500M8.500 17H15"/><circle cx="6" cy="17.500" r="2"/><circle cx="17.500" cy="17.500" r="2"/><path d="M4 6.500 17 3.500M5 9 18 6M7.500 5.700l.9 2.500M11.500 4.800l.9 2.500"/></svg>'
+    },
+    tow: {
+        name: 'Çekici', color: 'text-indigo-300', nose: 3.7, tail: 3.8,
+        icon: '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 15h13V9.500h4l3 3.500v4h-1.500"/><path d="M8.500 17H15"/><circle cx="6" cy="17.500" r="2"/><circle cx="17.500" cy="17.500" r="2"/><path d="M2.500 12.500v-2l1.500-.5 1.500-2.500h4l1.500 2.500 1 .5v2"/></svg>'
+    },
     sweeper: {
         name: 'Yol Süpürme', color: 'text-sky-300', nose: 3.75, tail: 3.2,
         icon: '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16V8a2 2 0 0 1 2-2h9v10H3z"/><path d="M14 10h4l3 3v3h-7v-6z"/><circle cx="7" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/><path d="M10 20h5"/></svg>'
@@ -216,6 +242,8 @@ function getVehicleStore(key) {
     if (key === 'bus') return blenderBus;
     if (key === 'asphalt') return blenderAsphalt;
     if (key === 'bucket') return blenderBucket;
+    if (key === 'fire') return blenderFire;
+    if (key === 'tow') return blenderTow;
     return blenderGarbage;
 }
 function getVehicleRoot(key) {
@@ -224,6 +252,8 @@ function getVehicleRoot(key) {
     if (key === 'bus') return busWorldRoot;
     if (key === 'asphalt') return asphaltWorldRoot;
     if (key === 'bucket') return bucketWorldRoot;
+    if (key === 'fire') return fireWorldRoot;
+    if (key === 'tow') return towWorldRoot;
     return truckRoot;
 }
 function getVehicleSusp(key) {
@@ -232,6 +262,8 @@ function getVehicleSusp(key) {
     if (key === 'bus') return busWorldSusp;
     if (key === 'asphalt') return asphaltWorldSusp;
     if (key === 'bucket') return bucketWorldSusp;
+    if (key === 'fire') return fireWorldSusp;
+    if (key === 'tow') return towWorldSusp;
     return truckSuspensionGroup;
 }
 function getActiveVehicleRoot() { return getVehicleRoot(state.activeVehicle) || truckRoot; }
@@ -315,7 +347,9 @@ const _wiperMotion = {
     snowplow: { phase: 0, sweep: 0, on: false, half: -1 },
     bus: { phase: 0, sweep: 0, on: false, half: -1 },
     asphalt: { phase: 0, sweep: 0, on: false, half: -1 },
-    bucket: { phase: 0, sweep: 0, on: false, half: -1 }
+    bucket: { phase: 0, sweep: 0, on: false, half: -1 },
+    fire: { phase: 0, sweep: 0, on: false, half: -1 },
+    tow: { phase: 0, sweep: 0, on: false, half: -1 }
 };
 const _wiperAxis = new THREE.Vector3(0, 0, 1);
 const _wiperQuat = new THREE.Quaternion();
@@ -450,14 +484,15 @@ function _applyTruckWeathering(root, vehicleKey) {
             if (/(cab_trim|inner_view)/.test(mn)) return m;
             // Keep lights, emissives, decals, glass, chrome, reflective tapes crisp & untouched
             const hasEmissive = m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.05 && (m.emissiveIntensity || 0) > 0.05;
-            if (hasEmissive || /(light|beacon|taillight|amber|red|glass|chrome|chevron|tape|warning|mirror)/.test(mn)) {
+            const isTruckPaint = /(fire_red|tow_navy)/.test(mn);              // "red" gecen kirmizi boya lamba sanilmasin
+            if (hasEmissive || !isTruckPaint && /(light|beacon|taillight|amber|red|glass|chrome|chevron|tape|warning|mirror)/.test(mn)) {
                 return m;
             }
             const isDecal = on.includes('decal') || mn.includes('decal');
             const isTire = /(tire|rubber)/.test(mn);
             const isRim = isWheelObj && /(alu|steel|metal|rim|hub)/.test(mn);
             const isChassis = /(chassis|dark|engine|tank|axle|bumper|fender|step|mudflap|skirt|plastic)/.test(mn);
-            const isPaint = /(green|body|cab|hopper|tailgate|white|paint)/.test(mn);
+            const isPaint = isTruckPaint || /(green|body|cab|hopper|tailgate|white|paint)/.test(mn);
             if (!isDecal && !isTire && !isRim && !isChassis && !isPaint) return m;
 
             const zone = isDecal ? 'decal' : (isTire ? 'tire' : (isRim ? 'rim' : (isChassis ? 'chassis' : (isLower ? 'paintLow' : 'paintUp'))));
@@ -1419,9 +1454,9 @@ function toggleSweeperMode() {
             return;
         }
         if (!state.childMode && (state.sweeperWater || 0) <= 0.5) {
-            if (typeof showRadioToast === 'function') showRadioToast('💧 Su tankı boş! Park Alanı\'ndaki Yıkama İstasyonu\'ndan su alın.', true);
+            if (typeof showRadioToast === 'function') showRadioToast('💧 Su tankı boş! Akaryakıt istasyonundaki yıkama kemerinden su alın.', true);
             const st = document.getElementById('status-msg');
-            if (st) st.textContent = '💧 Su tankı boş! Belediye Park Alanı\'ndaki yıkama kemerinden su doldurun.';
+            if (st) st.textContent = '💧 Su tankı boş! Akaryakıt istasyonundaki yıkama kemerinden su doldurun.';
             return;
         }
         if (!state.childMode && (state.sweeperCargo || 0) >= 99.5) {

@@ -76,7 +76,8 @@ def pillow(bm, cx, cy, z0, z1, hx, hy, r, mat, edge=0.03, n=3, slope=0.0):
 
 
 def lightbar(bm, cx, cy, z, half, base_mat, lens_mat, clear_mat):
-    """Alcak profilli modern tepe lambasi: siyah taban, iki amber mercek, ortada seffaf bolme."""
+    """Alcak profilli modern tepe lambasi: siyah taban, iki mercek, ortada seffaf bolme. lens_mat: tek malzeme ya da (sag, sol)."""
+    lens = lens_mat if isinstance(lens_mat, tuple) else (lens_mat, lens_mat)
     for sx in (-1, 1):
         GT.bm_add_box_clean(bm, (cx + sx * half * .72, cy, z + .015), (.07, .16, .05), base_mat)
     loft(bm, [rring(cx, cy, z + .035, half, .125, .10), rring(cx, cy, z + .06, half + .012, .135, .11)], base_mat)
@@ -84,7 +85,7 @@ def lightbar(bm, cx, cy, z, half, base_mat, lens_mat, clear_mat):
     for sx in (-1, 1):
         c = cx + sx * (half - w / 2)
         loft(bm, [rring(c, cy, z + .06, w / 2 - .006, .125, .09), rring(c, cy, z + .115, w / 2 - .016, .112, .085),
-                  rring(c, cy, z + .135, w / 2 - .045, .080, .06)], lens_mat, caps=(False, True))
+                  rring(c, cy, z + .135, w / 2 - .045, .080, .06)], lens[sx > 0], caps=(False, True))
     loft(bm, [rring(cx, cy, z + .06, half - w - .004, .12, .03, 1), rring(cx, cy, z + .118, half - w - .012, .10, .03, 1)], clear_mat, caps=(False, True))
 
 
@@ -232,18 +233,19 @@ def truck_chassis(bm, M, rear_y, y_end, guard=(-1.02, .72)):
             box(bm, (sx * 1.166, y, .66), (.010, .10, .04), M['amber'])
 
 
-def rear_fenders(bm, M, rear_y):
+def rear_fenders(bm, M, rear_y, R=.50):
     """Arka camurluklar ayri parcadir ve dingille birlikte hareket eder: kasa yaylanirken lastik camurluga girmez."""
     box, prof, D = GT.bm_add_box_clean, GT.bm_add_extruded_profile_x, M['dark']
     # yuvarlatilmis kabuk + dudak, paçalik. Tepesi 1.07 m: kasa tabaninin (1.075) altinda kalir
-    arc = lambda r, k=14: [(rear_y + math.cos(math.radians(-6 + 192 * i / k)) * r, .50 + math.sin(math.radians(-6 + 192 * i / k)) * r) for i in range(k + 1)]
+    s = R / .50
+    arc = lambda r, k=14: [(rear_y + math.cos(math.radians(-6 + 192 * i / k)) * r * s, R + math.sin(math.radians(-6 + 192 * i / k)) * r * s) for i in range(k + 1)]
     for sx in (-1, 1):
         x0, x1 = sorted((sx * .62, sx * 1.20))
         prof(bm, arc(.556) + list(reversed(arc(.534))), x0, x1, mat_idx=D)
         x0, x1 = sorted((sx * 1.185, sx * 1.215))
         prof(bm, arc(.570) + list(reversed(arc(.530))), x0, x1, mat_idx=D)
-        box(bm, (sx * .91, rear_y + .590, .30), (.60, .018, .36), D)
-        box(bm, (sx * .91, rear_y + .601, .20), (.44, .012, .07), M['refl'])
+        box(bm, (sx * .91, rear_y + .590 * s, .30), (.60, .018, .36), D)
+        box(bm, (sx * .91, rear_y + .590 * s + .011, .20), (.44, .012, .07), M['refl'])
 
 
 WHEEL_GAP = .43                                                    # kasa cercevesindeki teker boslugunun yari boyu
@@ -290,6 +292,64 @@ def rounded_cab(bm, cx, cy, sect, r, wall, glass, n=2):
             bm.faces.new((rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i])).material_index = glass if sect[k][4] and flat else wall
     bm.faces.new(list(reversed(rings[0]))).material_index = wall
     bm.faces.new(rings[-1]).material_index = wall
+
+
+def extrude_x(bm, yz, x0, x1, side_mat, edge_mats):
+    """(y, z) cokgenini X boyunca kati govde yapar; her kenar icin ayri malzeme (edge_mats[i]: i -> i+1 kenari)."""
+    tmp = bmesh.new()
+    a, b = [tmp.verts.new((x0, y, z)) for y, z in yz], [tmp.verts.new((x1, y, z)) for y, z in yz]
+    fs = [tmp.faces.new(a), tmp.faces.new(list(reversed(b)))]
+    for f in fs:
+        f.material_index = side_mat
+    for i in range(len(yz)):
+        j = (i + 1) % len(yz)
+        tmp.faces.new((a[i], b[i], b[j], a[j])).material_index = edge_mats[i]
+    bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
+    bmesh.ops.triangulate(tmp, faces=fs)
+    GT._merge_bmesh(bm, tmp)
+    tmp.free()
+
+
+def shutter(bm, x, y0, y1, z0, z1, m_slat, m_line, m_frame, m_tape, m_latch, pitch=.075):
+    """Aluminyum panjur kapak (yan yuzde, x = yuzey): cerceve, lamel cizgileri, alt tutamak cubugu ve kilitler."""
+    s, box = (1 if x > 0 else -1), GT.bm_add_box_clean
+    yc, w, zc, h = (y0 + y1) / 2, y1 - y0, (z0 + z1) / 2, z1 - z0
+    box(bm, (x, yc, zc), (.012, w, h), m_slat)
+    for y in (y0, y1):
+        box(bm, (x + s * .006, y, zc), (.026, .035, h + .035), m_frame)
+    for z in (z0, z1):
+        box(bm, (x + s * .006, yc, z), (.026, w, .035), m_frame)
+    n = int((h - .16) / pitch)
+    for i in range(1, n + 1):
+        z = z1 - i * (h - .13) / (n + 1)
+        face(bm, [(x + s * .0068, y0 + .018, z - .005), (x + s * .0068, y1 - .018, z - .005), (x + s * .0068, y1 - .018, z + .005), (x + s * .0068, y0 + .018, z + .005)], m_line, (s, 0, 0))
+    box(bm, (x + s * .010, yc, z0 + .085), (.022, w - .05, .055), m_tape)
+    for k in (.2, .8):
+        box(bm, (x + s * .018, y0 + w * k, z0 + .045), (.030, .07, .035), m_latch)
+
+
+def tape_x(bm, x, y0, y1, z, h, mat):
+    """Yan yuzde ince reflektif bant (tek yuz)."""
+    s = 1 if x > 0 else -1
+    face(bm, [(x, y0, z - h / 2), (x, y1, z - h / 2), (x, y1, z + h / 2), (x, y0, z + h / 2)], mat, (s, 0, 0))
+
+
+def cab_livery(cab, col, mats, mat, z, h, y_back=-1.485):
+    """Kabin yanlarina bant: govdeyle ve (acilan) yolcu kapisiyla ayni mesh'e katilir, ek cizim yuku kapi basina birdir."""
+    for ob in (cab, bpy.data.objects.get("Cab_Door_R")):
+        if ob is None:
+            continue
+        bm = bmesh.new()
+        if ob is cab:
+            tape_x(bm, 1.1625, -3.33, y_back, z, h, 0)
+            tape_x(bm, -1.1625, -1.79, y_back, z, h, 0)
+        else:
+            tape_x(bm, -1.1625, -3.33, -1.81, z, h, 0)
+        o = GT.create_mesh_object("_livery", bm, [mats[mat]], col=col, recalc_normals=False)
+        bpy.ops.object.select_all(action='DESELECT')
+        o.select_set(True); ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.join()
 
 
 def add_wheels(col, root, wm, y_front, y_rear, R, xf=1.02, xr=.94):

@@ -686,7 +686,7 @@ body.tablet-mode .key-hint { display: none; }
 .vehicle-menu-card { border-radius: 16px; padding: 14px; width: min(780px, 100%); max-height: 94dvh; overflow-y: auto; }
 .vehicle-menu-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; color: #f8fafc; font-size: 15px; font-weight: 700; }
 .vehicle-menu-head button { width: 36px; height: 36px; border-radius: 10px; color: #cbd5e1; background: rgba(255, 255, 255, 0.07); cursor: pointer; }
-.vehicle-menu-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.vehicle-menu-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .veh-card {
     position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 6px 10px;
     border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(30, 41, 59, 0.75);

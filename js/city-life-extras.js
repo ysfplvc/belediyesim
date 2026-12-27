@@ -203,6 +203,14 @@ const CityExtras = (function () {
             fPos = [0, 0.54, 3.72];
             rPos = [0, 0.80, -3.10];
             banPos = [0, 1.235, -3.052];
+        } else if (vehicleKey === 'fire') {
+            fPos = [0, 0.54, 3.72];
+            rPos = [0, 0.88, -3.40];
+            banPos = null;                                   // arka panjurun ustu dolu
+        } else if (vehicleKey === 'tow') {
+            fPos = [0, 0.54, 3.72];
+            rPos = null;                                     // arkada kayan yatak var
+            banPos = null;
         } else {
             fPos = [0, 0.62, 3.72];
             rPos = [0, 0.90, -3.10];
@@ -214,11 +222,13 @@ const CityExtras = (function () {
         fPlate.position.set(fPos[0], fPos[1], fPos[2]);
         bodyGrp.add(fPlate);
 
-        const rPlate = new THREE.Mesh(pGeo, plateMat);
-        rPlate.name = 'Vehicle_Plate_R';
-        rPlate.position.set(rPos[0], rPos[1], rPos[2]);
-        rPlate.rotation.y = Math.PI;
-        rearTarget.add(rPlate);
+        if (rPos) {
+            const rPlate = new THREE.Mesh(pGeo, plateMat);
+            rPlate.name = 'Vehicle_Plate_R';
+            rPlate.position.set(rPos[0], rPos[1], rPos[2]);
+            rPlate.rotation.y = Math.PI;
+            rearTarget.add(rPlate);
+        }
 
         if (!banPos) return;
         const banner = new THREE.Mesh(bGeo, bannerMat);
@@ -357,8 +367,8 @@ const CityExtras = (function () {
         const poleParts = [];
         const flagParts = [];
         const spots = [
-            { x: DEPOT_POS.x + 12.9, z: DEPOT_POS.z + 9.4, topHalf: true, h: 7.4 },
-            { x: DEPOT_POS.x + 9.3, z: DEPOT_POS.z + 9.4, topHalf: false, h: 6.6 },
+            { x: DEPOT_POS.x - 15.9, z: DEPOT_POS.z - 10.4, topHalf: true, h: 7.4 },
+            { x: DEPOT_POS.x - 15.9, z: DEPOT_POS.z - 7.2, topHalf: false, h: 6.6 },
             { x: -24 - 12.2, z:  24 - 12.2, topHalf: true, h: 7.0 },
             { x:  24 + 12.2, z: -24 + 12.2, topHalf: false, h: 6.6 }
         ];

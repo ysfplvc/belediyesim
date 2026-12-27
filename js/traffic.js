@@ -135,8 +135,9 @@ const Traffic = (() => {
         trafficVehicles.forEach(t => put(t.group.position.x, t.group.position.z, t.group.rotation.y, t.halfLen, 0.95, t.speed, t, false));
         // Cop kamyonunun arkasinda konteynerin donecegi yer her zaman acik kalir (4.1 m on, 8.2 m arka)
         // Asfalt aracinin arkasi da cukura yanasirken ve calisirken bos kalir
-        const paving = state.activeVehicle === 'asphalt' && (state.isAnimating || (typeof ExtraVehicles !== 'undefined' && ExtraVehicles.getPatchAim(9)));
-        const tail = state.activeVehicle === 'garbage' || paving ? 2.05 : 0;
+        const paving = state.activeVehicle === 'asphalt' && (state.isAnimating || (typeof ExtraVehicles !== 'undefined' && ExtraVehicles.getPatchAim(9)))
+            || (typeof ExtraVehicles !== 'undefined' && ExtraVehicles.special && ExtraVehicles.special.needsRear());   // itfaiye sepeti ve cekici yatagi arkaya iner
+        const tail = state.activeVehicle === 'fire' && paving ? 3.7 : state.activeVehicle === 'garbage' || paving ? (state.activeVehicle === 'tow' ? 2.8 : 2.05) : 0;
         put(vehicle.pos.x - Math.sin(vehicle.heading) * tail, vehicle.pos.z - Math.cos(vehicle.heading) * tail, vehicle.heading,
             (state.activeVehicle === 'snowplow' ? 4.6 : 4.1) + tail, 1.35, vehicle.speed, null, true);
         if (state.isAnimating) {                                      // sahneye inmis gorevliler ve itilen konteyner

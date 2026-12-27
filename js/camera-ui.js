@@ -170,12 +170,15 @@ const ACTION_SVG = {
     fuel: '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><line x1="2.500" y1="21" x2="15.500" y2="21"/><rect x="6.500" y="6" width="5" height="4.500" rx=".6"/><path d="M14 12h1.500a1.500 1.500 0 0 1 1.500 1.500V17a1.700 1.700 0 0 0 3.400 0V9l-3-3"/>',
     door: '<rect x="4" y="3" width="16" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="9.500" y1="11" x2="9.500" y2="14"/><line x1="14.500" y1="11" x2="14.500" y2="14"/>',
     aim: '<circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="22"/><line x1="2" y1="12" x2="7" y2="12"/><line x1="17" y1="12" x2="22" y2="12"/>',
+    hose: '<path d="M12 3c1 3.500 5 5 5 9.500a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.500 1 2 1.700 2.200C10.500 8 11 5.500 12 3z"/><path d="M4 21h16"/>',
+    tow: '<path d="M3 17 21 9"/><path d="M12 3v5a3.500 3.500 0 1 1-3.500 3.500"/><line x1="3" y1="21" x2="21" y2="21"/>',
     skip: '<polygon points="4 5 12 12 4 19"/><polygon points="12 5 20 12 12 19"/>'
 };
 // Aracin asil isi: yakinda is yokken de dock dugmesi bunu gosterir
 const VEHICLE_ACTION = {
     garbage: ['collect', 'TOPLA'], sweeper: ['sweep', 'SÜPÜR'], snowplow: ['bladeDown', 'İNDİR'],
-    asphalt: ['pour', 'DÖK'], bucket: ['repair', 'DÜZELT'], bus: ['door', 'KAPI']
+    asphalt: ['pour', 'DÖK'], bucket: ['repair', 'DÜZELT'], bus: ['door', 'KAPI'],
+    fire: ['hose', 'SÖNDÜR'], tow: ['tow', 'ÇEK']
 };
 const _actionShown = { icon: '', dock: '', text: '', label: '', tone: null };
 
@@ -261,6 +264,14 @@ function checkInteractions() {
         return;
     }
 
+    if (ExtraVehicles.special) {                                      // itfaiye ve cekici: dugmeyi kendi dosyalari belirler
+        nearbyBin = null; inDumpZone = false;
+        const a = ExtraVehicles.special.getAction(stopped);
+        if (canFuel) showFuel();
+        else setActionUI(a.dock, a.label, a.tone || '', a.icon, a.text, a.key);
+        return;
+    }
+
     if (state.activeVehicle === 'bus' || state.activeVehicle === 'asphalt' || state.activeVehicle === 'bucket') {
         nearbyBin = null; inDumpZone = false;
         const [svg, lbl] = VEHICLE_ACTION[state.activeVehicle], ev = typeof ExtraVehicles !== 'undefined' ? ExtraVehicles : null;
@@ -324,7 +335,7 @@ function triggerContextAction() {
         togglePlowBlade();
         return;
     }
-    if (state.activeVehicle === 'bus' || state.activeVehicle === 'asphalt' || state.activeVehicle === 'bucket') {
+    if (ExtraVehicles.special || state.activeVehicle === 'bus' || state.activeVehicle === 'asphalt' || state.activeVehicle === 'bucket') {
         if (typeof ExtraVehicles !== 'undefined') ExtraVehicles.triggerAction();
         return;
     }
@@ -344,6 +355,8 @@ function buildMissionSegments() {
         ? Math.floor(((state.potholesFixed || 0) / 5) * state.totalBins)
         : state.activeVehicle === 'bucket'
         ? Math.floor(((state.lampsFixed || 0) / 5) * state.totalBins)
+        : ExtraVehicles.special
+        ? Math.floor(ExtraVehicles.special.mission().part * state.totalBins)
         : state.collectedCount;
     for (let i = 0; i < state.totalBins; i++) {
         const seg = document.createElement('div');
@@ -396,6 +409,18 @@ function updateMissionUI() {
         if (barEl) barEl.style.width = plowPct + '%';
         if (cargoPill) cargoPill.title = 'Açılan Cadde: %' + plowPct;
         updatePlowMissionUI();
+        buildMissionSegments();
+        return;
+    }
+
+    if (typeof ExtraVehicles !== 'undefined' && ExtraVehicles.special) {
+        const m = ExtraVehicles.special.mission(), counter = document.getElementById('bins-counter');
+        if (lbl) lbl.textContent = m.label;
+        if (counter) counter.textContent = m.counter;
+        if (cargoIcon) cargoIcon.textContent = m.icon;
+        if (barEl) barEl.style.width = Math.round(m.part * 100) + '%';
+        if (cargoPill) cargoPill.title = m.label + ': ' + m.counter;
+        if (status) status.textContent = m.status;
         buildMissionSegments();
         return;
     }
@@ -485,6 +510,7 @@ function getActiveWaypoint() {
         return null;
     }
     if (state.activeVehicle === 'snowplow') return null;    // kendi rotasini surucu secer
+    if (typeof ExtraVehicles !== 'undefined' && ExtraVehicles.special) return ExtraVehicles.special.waypoint();
     if (state.activeVehicle === 'bus' && typeof ExtraVehicles !== 'undefined') {
         const stop = ExtraVehicles.getTargetBusStop();
         return stop ? { pos: new THREE.Vector3(stop.laneX, 0, stop.laneZ), isLandfill: false, icon: '🚌' } : null;
@@ -1109,6 +1135,11 @@ function drawMiniMap() {
             ctx.fillStyle = '#f97316';
             ctx.beginPath(); ctx.arc(toMX(p.pos.x), toMZ(p.pos.z), 3.6, 0, Math.PI * 2); ctx.fill();
         });
+    } else if (typeof ExtraVehicles !== 'undefined' && ExtraVehicles.special) {
+        ExtraVehicles.special.mapPoints().forEach(([x, z, color]) => {
+            ctx.fillStyle = color;
+            ctx.beginPath(); ctx.arc(toMX(x), toMZ(z), 3.8, 0, Math.PI * 2); ctx.fill();
+        });
     } else if (state.activeVehicle === 'bucket' && typeof ExtraVehicles !== 'undefined') {
         ExtraVehicles.faultyLamps.forEach(l => {
             if (l.fixed) return;
@@ -1283,6 +1314,7 @@ function updateCockpitGPS() {
         ? (state.sweptCount || 0) + ' / ' + roadLitterItems.length
         : state.activeVehicle === 'asphalt' ? (state.potholesFixed || 0) + ' / 5'
         : state.activeVehicle === 'bucket' ? (state.lampsFixed || 0) + ' / 5'
+        : ExtraVehicles.special ? ExtraVehicles.special.mission().short
         : state.collectedCount + ' / ' + state.totalBins;
     ctx.font = 'bold 22px ui-monospace, monospace';
     ctx.fillStyle = '#fbbf24'; ctx.textAlign = 'left'; ctx.fillText(dStr, 20, h - 25);

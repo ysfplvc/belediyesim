@@ -4,20 +4,24 @@
  */
 const RoofBeacons = (() => {
     const SPIN = 7.2;                                       // rad/sn: huzme kameradan saniyede ~2,3 kez gecer
-    // [bagli oldugu parca (yoksa govde), x, y, z] arac govdesi olculeriyle
+    // [bagli oldugu parca (yoksa govde), x, y, z, renk (yoksa amber)] arac govdesi olculeriyle
     const HEADS = {
         garbage: [[null, -0.38, 3.085, 2.50], [null, 0.38, 3.085, 2.50], ['Beacon_Light', 0, 3.21, -2.66]],
         sweeper: [['Beacon_Light_Front', 0, 3.15, 0.14], ['Beacon_Light_Rear', 0, 3.13, -2.40]],
         snowplow: [[null, -0.50, 3.10, 2.98], [null, 0.50, 3.10, 2.98], [null, -0.95, 2.78, -2.83], [null, 0.95, 2.78, -2.83]],
         asphalt: [[null, -0.39, 3.06, 2.50], [null, 0.39, 3.06, 2.50], [null, -0.95, 2.69, -2.86], [null, 0.95, 2.69, -2.86]],
-        bucket: [[null, -0.39, 3.06, 2.50], [null, 0.39, 3.06, 2.50], ['Bucket_Turret', 0.46, 2.75, -0.05]]
+        bucket: [[null, -0.39, 3.06, 2.50], [null, 0.39, 3.06, 2.50], ['Bucket_Turret', 0.46, 2.75, -0.05]],
+        fire: [[null, 0.80, 3.03, 2.35, 'blue'], [null, -0.80, 3.03, 2.35, 'red'], [null, 1.09, 2.12, -3.40, 'blue'], [null, -1.09, 2.12, -3.40, 'red']],
+        tow: [[null, -0.50, 3.03, 2.45], [null, 0.50, 3.03, 2.45], [null, -0.95, 2.05, 1.14], [null, 0.95, 2.05, 1.14]]
     };
+    const TINT = { amber: [1, 0.55, 0.08], blue: [0.10, 0.32, 1], red: [1, 0.07, 0.05] };
     const rigs = {};
-    let beamGeo = null, beamMat = null, flareMat = null;
+    const beamGeos = {}, flareMats = {};
+    let beamMat = null, clock = 0;
     const _p = new THREE.Vector3(), _m = new THREE.Matrix4();
 
     // Iki zit yonde yatay + dikey yelpaze; parlaklik kose renginde (merkez parlak, uc ve kenarlar siyah = gorunmez)
-    function makeBeam() {
+    function makeBeam(tint) {
         const R = [[0.05, 1.0], [0.45, 0.50], [1.2, 0.17], [2.6, 0]], pos = [], col = [], idx = [];
         for (const dir of [1, -1]) for (const [ax, spread] of [['h', 0.27], ['v', 0.15]]) {
             const b = pos.length / 3;
@@ -25,20 +29,24 @@ const RoofBeacons = (() => {
                 const o = s * (0.05 + r * spread);
                 pos.push(ax === 'h' ? o : 0, ax === 'v' ? o : 0, dir * r);
                 const c = s === 0 ? v : 0;
-                col.push(c, c * 0.55, c * 0.08);
+                col.push(c * tint[0], c * tint[1], c * tint[2]);
             }));
             for (let i = 0; i < R.length - 1; i++) for (let j = 0; j < 2; j++) {
                 const a = b + i * 3 + j;
                 idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3);
             }
         }
-        beamGeo = new THREE.BufferGeometry();
-        beamGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        beamGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-        beamGeo.setIndex(idx);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        geo.setIndex(idx);
+        return geo;
+    }
+    function makeMats() {
         const add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
         beamMat = new THREE.MeshBasicMaterial({ ...add, vertexColors: true, side: THREE.DoubleSide });
-        flareMat = new THREE.SpriteMaterial({ ...add, map: Tex.beaconFlare, color: 0xffa31a });
+        const hex = { amber: 0xffa31a, blue: 0x3f7dff, red: 0xff3a2a };
+        for (const k in TINT) { beamGeos[k] = makeBeam(TINT[k]); flareMats[k] = new THREE.SpriteMaterial({ ...add, map: Tex.beaconFlare, color: hex[k] }); }
     }
 
     // Cop kamyonunun kabin ustu lambasi (modelde yalnizca arkada var): siyah taban + iki amber mercek
@@ -74,15 +82,15 @@ const RoofBeacons = (() => {
     }
 
     function buildRig(key, body) {
-        if (!beamGeo) makeBeam();
+        if (!beamMat) makeMats();
         body.updateMatrixWorld(true);
-        return { body, heads: HEADS[key].map(([node, x, y, z], i) => {
+        return { body, heads: HEADS[key].map(([node, x, y, z, tint = 'amber'], i) => {
             const parent = (node && body.getObjectByName(node)) || body;
             const g = new THREE.Group();
             g.name = 'Roof_Beacon';
             _m.copy(parent.matrixWorld).invert().multiply(body.matrixWorld);
             g.position.set(x, y, z).applyMatrix4(_m);
-            const beam = new THREE.Mesh(beamGeo, beamMat), flare = new THREE.Sprite(flareMat);
+            const beam = new THREE.Mesh(beamGeos[tint], beamMat), flare = new THREE.Sprite(flareMats[tint]);
             beam.rotation.y = i * 1.15;
             beam.renderOrder = 11; flare.renderOrder = 12;
             g.add(beam, flare);
@@ -112,7 +120,11 @@ const RoofBeacons = (() => {
                 glow = Math.max(glow, face);
             });
         }
-        if (st.beaconMats) st.beaconMats.forEach(m => { m.emissiveIntensity = state.beaconOn ? 0.9 + 1.9 * glow : 0; });
+        clock += dt;
+        if (st.beaconMats) st.beaconMats.forEach(m => {              // itfaiyede mavi ve kirmizi sirayla cakar
+            const flash = key !== 'fire' ? 0.9 + 1.9 * glow : ((clock * 2.6 + (m.userData.odd ? 0.5 : 0)) % 1 < 0.5 ? 3.2 : 0.25);
+            m.emissiveIntensity = state.beaconOn ? flash : 0;
+        });
     }
 
     return { update, lensMats, addCabBar };

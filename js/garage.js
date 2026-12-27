@@ -27,7 +27,7 @@ const Garage = (() => {
         keys.forEach(key => {
             const px = (G.x1 - DEPOT_BAYS[key].x) * k;               // cepheye kuzeyden bakilir: +x solda
             x.fillStyle = '#ffffff'; x.font = 'bold 66px Arial, sans-serif';
-            x.fillText(nameOf(key).toLocaleUpperCase('tr'), px, h / 2 - 3, 4.1 * k);
+            x.fillText(nameOf(key).toLocaleUpperCase('tr'), px, h / 2 - 3, 3.8 * k);
         });
         const t = new THREE.CanvasTexture(c);
         t.encoding = THREE.sRGBEncoding; t.anisotropy = 8;
@@ -108,7 +108,7 @@ const Garage = (() => {
         sign.rotation.y = Math.PI;
         scene.add(sign);
 
-        // Bes kepenk tek cizimde: her biri 4 kose (ust sol, ust sag, alt sol, alt sag)
+        // Butun kepenkler tek cizimde: her biri 4 kose (ust sol, ust sag, alt sol, alt sag)
         const pos = [], uv = [], nor = [], idx = [];
         keys.forEach((k, i) => {
             const x = DEPOT_BAYS[k].x, hw = G.doorW / 2 + 0.05, a = i * 4;
@@ -167,7 +167,7 @@ const Garage = (() => {
         let best = null, cost = Infinity;
         [4.8, -4.8, 3.2, -3.2, 6.5, -6.5].forEach((dx, i) => {
             const x = e.x + dx;
-            let c = i * 0.05 + (x - DEPOT_POS.x < -13 || x - DEPOT_POS.x > 3 ? 1 : 0);
+            let c = i * 0.05 + (Math.abs(x - DEPOT_POS.x) > 13 ? 1 : 0);
             _p.set(x, 2.5, far);
             [G.front, 0, G.exitZ].forEach(z => {
                 _q.set(e.x, 1.9, DEPOT_POS.z + z);
@@ -359,8 +359,8 @@ const Garage = (() => {
     function placeCamera() {
         const p = vehicle.renderPos;
         if (run.hold) {
-            camera.position.set(DEPOT_POS.x - 3.6, 6, DEPOT_POS.z - 26);          // butun gozler karede
-            _look.set(DEPOT_POS.x - 3.6, 1.5, DEPOT_POS.z + 8);
+            camera.position.set(DEPOT_POS.x - 0.25, 6, DEPOT_POS.z - 32);          // butun gozler karede
+            _look.set(DEPOT_POS.x - 0.25, 1.5, DEPOT_POS.z + 8);
         } else {
             camera.position.copy(run.cam);
             camera.position.y = Math.max(run.cam.y, _sampleCameraMinY(run.cam.x, run.cam.z));

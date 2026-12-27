@@ -296,7 +296,7 @@ const ExtraVehicles = (function () {
     }
 
     // Opsiyonel GLB yukseltmesi (Blender scriptleri calistirilinca otomatik devreye girer)
-    function _tryLoadGLB(loader, key, url, store, rootObj, suspObj, rootName) {
+    function _tryLoadGLB(loader, key, url, store, rootObj, suspObj, rootName, onReady) {
         if (!loader) return;
         loader.load(url, gltf => {
             const root = gltf.scene;
@@ -338,9 +338,11 @@ const ExtraVehicles = (function () {
             store.rollingWheels = ws; store.wheelNodes = wNodes;
             store.kinematics = _measureVehicleKinematics(wheelsGrp, spFL, spFR, wFL, wFR, wRL, wRR);
             store.beaconMats = _collectMatByName(bodyGrp, 'Mat_Amber_Beacon');
-            store.glbLoaded = true;
+            store.glbLoaded = store.loaded = true;
 
-            if (key === 'bus') {
+            if (onReady) {
+                onReady(model, bodyGrp);
+            } else if (key === 'bus') {
                 store.doorLeaves = _findDoorLeaves(model);
             } else if (key === 'bucket') {
                 _bindBucketNodes(model);
@@ -478,6 +480,8 @@ const ExtraVehicles = (function () {
         if (hasBus) _tryLoadGLB(loader, 'bus', 'assets/bus/city_bus.glb?m=4', blenderBus, busWorldRoot, busWorldSusp, 'Bus_Root');
         _tryLoadGLB(loader, 'asphalt', 'assets/asphalt/asphalt_truck.glb?m=8', blenderAsphalt, asphaltWorldRoot, asphaltWorldSusp, 'Asphalt_Root');
         _tryLoadGLB(loader, 'bucket', 'assets/bucket/bucket_truck.glb?m=9', blenderBucket, bucketWorldRoot, bucketWorldSusp, 'Bucket_Root');
+        FireTruck.init(loader);
+        TowTruck.init(loader);
     }
 
     function getTargetBusStop() {
@@ -684,6 +688,7 @@ const ExtraVehicles = (function () {
         techSource = a; operatorSource = b;
         _attachTechnician(); _attachOperator();
         RoadCrew.setSource(b);
+        TowTruck.setWorkerModel(a);
     }
     // Kuledeki kabinde oturan operator: kule donunce onunla doner, elleri kumanda kollarinda
     const LEVER = { x: 0.46, dx: 0.10, y: 0.885, z: 0.295 };
@@ -852,7 +857,10 @@ const ExtraVehicles = (function () {
     const view = { look: new THREE.Vector3(), framed: new THREE.Vector3(), points: [], yaws: [], dist: 10, pitch: 0.3, phase: '' };
     const _bk = new THREE.Vector3(), _bl = new THREE.Vector3();
     const _spot = (lx, lz, y) => { const s = truckLocalToWorldXZ(lx, lz); s.y = vehicle.pos.y + y; return s; };
+    // Itfaiye ve cekici kendi dosyalarinda (js/fire-truck.js, js/tow-truck.js); ayni arayuzu kullanir
+    const special = () => state.activeVehicle === 'fire' ? FireTruck : state.activeVehicle === 'tow' ? TowTruck : null;
     function getJobView() {
+        if (special()) return special().getJobView();
         if (!activeJob || activeJob.kind === 'bus') return null;
         const first = view.job !== activeJob, p = vehicle.pos, H = vehicle.heading, bucket = activeJob.kind === 'bucket';
         const l = activeJob.target.pos, man = bucket ? (activeJob.stage !== 1 && tech ? tech.group : null) : RoadCrew.body;
@@ -899,6 +907,7 @@ const ExtraVehicles = (function () {
     function triggerAction() {
         if (activeJob || state.isAnimating) return false;
         const stopped = Math.abs(vehicle.speed) < 1.5;
+        if (special()) return stopped && special().trigger();
 
         if (state.activeVehicle === 'bus') {
             const stop = getTargetBusStop();
@@ -1026,6 +1035,9 @@ const ExtraVehicles = (function () {
             if (tech && techCab && !activeJob) Crew.seated(tech, elapsed, Math.min(1, dt * 6));
         }
 
+        FireTruck.update(dt, elapsed);
+        TowTruck.update(dt, elapsed);
+
         // Aktif is akisi
         if (!activeJob) return;
         activeJob.t += dt;
@@ -1084,6 +1096,8 @@ const ExtraVehicles = (function () {
         activeJob = null;
         _stowBoom();
         RoadCrew.reset();
+        FireTruck.reset();
+        TowTruck.reset();
         potholes.forEach(p => { p.patched = false; p.mat.map = p.holeTex; p.mat.needsUpdate = true; });
         faultyLamps.forEach(l => { l.fixed = false; });
         coneMeshes.forEach(c => { c.visible = false; });
@@ -1092,11 +1106,12 @@ const ExtraVehicles = (function () {
     }
 
     return {
-        init, update, reset, triggerAction,
+        init, update, reset, triggerAction, loadTruck: _tryLoadGLB,
         getTargetBusStop, getNearestPothole, getNearestFaultyLamp, getReachableLamp, setWorkerModels,
         getPatchAim, patchAimText, getJobView,
         // Yolda yuruyen gorevli (trafik ona carpmaz)
-        get crewOutside() { return RoadCrew.outside || (activeJob && tech && tech.group.parent === scene ? tech.group : null); },
-        potholes, faultyLamps
+        get crewOutside() { return special() ? special().outside : RoadCrew.outside || (activeJob && tech && tech.group.parent === scene ? tech.group : null); },
+        potholes, faultyLamps,
+        get special() { return special(); }
     };
 })();

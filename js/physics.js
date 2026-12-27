@@ -1643,7 +1643,8 @@ function syncVehicleWeatherMatrices() {
         plowWorldRoot.updateMatrixWorld(true);
         winterShaderUniforms.uPlowInvMat.value.copy(plowWorldSusp.matrixWorld).invert();
     }
-    const extras = [[busWorldRoot, busWorldSusp, winterShaderUniforms.uBusInvMat], [asphaltWorldRoot, asphaltWorldSusp, winterShaderUniforms.uAsphaltInvMat], [bucketWorldRoot, bucketWorldSusp, winterShaderUniforms.uBucketInvMat]];
+    const extras = [[busWorldRoot, busWorldSusp, winterShaderUniforms.uBusInvMat], [asphaltWorldRoot, asphaltWorldSusp, winterShaderUniforms.uAsphaltInvMat], [bucketWorldRoot, bucketWorldSusp, winterShaderUniforms.uBucketInvMat],
+        [fireWorldRoot, fireWorldSusp, winterShaderUniforms.uFireInvMat], [towWorldRoot, towWorldSusp, winterShaderUniforms.uTowInvMat]];
     for (let i = 0; i < extras.length; i++) {
         const [er, es, u] = extras[i];
         if (!er || !es || !er.visible) continue;

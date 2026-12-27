@@ -70,22 +70,24 @@ const DUMP_MOUND_CENTER = new THREE.Vector3(172, 0, -82);
 const FUEL_STATION_POS = new THREE.Vector3(-24, 0, 72);
 const DEPOT_POS = new THREE.Vector3(24, 0, -72);
 // Belediye garaji: arac basina bir kapali goz (merkeze gore metre). Kapilar kuzeye, cadde cikisina bakar.
-const DEPOT_BAY_W = 4.5;
+const DEPOT_BAY_W = 4.2;
 const DEPOT_BAYS = {
-    bucket:   { x: -12.6 },
-    asphalt:  { x: -8.1 },
-    snowplow: { x: -3.6 },
-    garbage:  { x: 0.9 },
-    sweeper:  { x: 5.4 }
+    bucket:   { x: -12.85 },
+    asphalt:  { x: -8.65 },
+    snowplow: { x: -4.45 },
+    garbage:  { x: -0.25 },
+    sweeper:  { x: 3.95 },
+    fire:     { x: 8.15 },
+    tow:      { x: 12.35 }
 };
-const GARAGE = Object.freeze({ x0: -14.95, x1: 7.75, w: 22.7, front: 4.4, back: 15.0, h: 5.5, doorW: 3.7, doorH: 4.1, parkZ: 10.6, exitZ: -5.2 });
+const GARAGE = Object.freeze({ x0: -14.95, x1: 14.45, w: 29.4, front: 4.4, back: 15.0, h: 5.5, doorW: 3.7, doorH: 4.1, parkZ: 10.6, exitZ: -5.2 });
 function depotBayPos(key) {                         // garajin icindeki yeri
     return new THREE.Vector3(DEPOT_POS.x + DEPOT_BAYS[key].x, 0.24, DEPOT_POS.z + GARAGE.parkZ);
 }
 function garageExitPos(key) {                       // garajdan cikinca durdugu yer
     return new THREE.Vector3(DEPOT_POS.x + DEPOT_BAYS[key].x, 0.24, DEPOT_POS.z + GARAGE.exitZ);
 }
-const WASH_BAY_POS = new THREE.Vector3(DEPOT_POS.x + 10.2, 0.24, DEPOT_POS.z - 9.5);
+const WASH_BAY_POS = new THREE.Vector3(FUEL_STATION_POS.x - 12.4, 0.24, FUEL_STATION_POS.z + 10.4);   // akaryakit istasyonunun bati kenari
 // Arac kantari: duz tabla + iki ucta rampa + kisa yan pah. Model, fizik ve kar ayni olculeri kullanir.
 const WEIGHBRIDGE = Object.freeze({ x: 123, z: -96, hw: 5.75, hd: 2.2, h: 0.22, ramp: 2.1, side: 0.35 });
 function sampleWeighbridgeHeight(wx, wz) {
@@ -122,7 +124,9 @@ const winterShaderUniforms = {
     uPlowInvMat: { value: new THREE.Matrix4() },
     uBusInvMat: { value: new THREE.Matrix4() },
     uAsphaltInvMat: { value: new THREE.Matrix4() },
-    uBucketInvMat: { value: new THREE.Matrix4() }
+    uBucketInvMat: { value: new THREE.Matrix4() },
+    uFireInvMat: { value: new THREE.Matrix4() },
+    uTowInvMat: { value: new THREE.Matrix4() }
 };
 
 function attachWinterWeatheringShader(mat, opts) {
@@ -156,7 +160,9 @@ function attachWinterWeatheringShader(mat, opts) {
             : (vehKey === 'bus' ? winterShaderUniforms.uBusInvMat
             : (vehKey === 'asphalt' ? winterShaderUniforms.uAsphaltInvMat
             : (vehKey === 'bucket' ? winterShaderUniforms.uBucketInvMat
-                : winterShaderUniforms.uGarbageInvMat))));
+            : (vehKey === 'fire' ? winterShaderUniforms.uFireInvMat
+            : (vehKey === 'tow' ? winterShaderUniforms.uTowInvMat
+                : winterShaderUniforms.uGarbageInvMat))))));
         shader.uniforms.uUseVehLocal = { value: useVehLocal };
         shader.uniforms.uSplashMaxY = { value: splashMaxY };
         shader.uniforms.uSplashStrength = { value: splashStrength };
@@ -842,11 +848,13 @@ const state = {
     busPassengersServed: 0,
     busDoorsOpen: false,
     potholesFixed: 0,
-    lampsFixed: 0
+    lampsFixed: 0,
+    firesOut: 0,
+    carsTowed: 0
 };
 
 const vehiclesState = {};
-['garbage', 'sweeper', 'snowplow', 'bus', 'asphalt', 'bucket'].forEach(k => {
+['garbage', 'sweeper', 'snowplow', 'bus', 'asphalt', 'bucket', 'fire', 'tow'].forEach(k => {
     vehiclesState[k] = { pos: depotBayPos(DEPOT_BAYS[k] ? k : 'garbage'), heading: Math.PI, steerAngle: 0, fuel: 100 };
 });
 

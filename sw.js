@@ -31,6 +31,8 @@ const CORE_ASSETS = [
     './js/extra-vehicles.js',
     './js/crew.js',
     './js/road-crew.js',
+    './js/fire-truck.js',
+    './js/tow-truck.js',
     './js/garage.js',
     './js/cockpit.js',
     './js/workers.js',
