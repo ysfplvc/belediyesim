@@ -124,6 +124,7 @@ function resolveTruckCollisionsSAT() {
                 const impactSpeedKmh = Math.abs(vn) * 3.6;
                 if (impactSpeedKmh > 3.0) {
                     audio.playImpact(impactSpeedKmh / 24);
+                    PadControl.rumble(0.25 + impactSpeedKmh / 40, 120 + Math.min(200, impactSpeedKmh * 6));
                     vehicle.joltPitch = -Math.sign(vehicle.speed) * Math.min(0.055, impactSpeedKmh * 0.002);
                     vehicle.joltRoll = (rightX * nx + rightZ * nz) * Math.min(0.055, impactSpeedKmh * 0.002);
                 }
@@ -233,7 +234,7 @@ function updateLandfillGate(dt, elapsed) {
 }
 
 function spawnExhaustPuff() {
-    const p = makePuffSprite(input.gas ? 0x4b5563 : 0x7c8794, input.gas ? 0.34 : 0.18);
+    const p = makePuffSprite(input.gasAmount > 0.4 ? 0x4b5563 : 0x7c8794, input.gasAmount > 0.4 ? 0.34 : 0.18);
     p.scale.setScalar(0.42);
     const exPos = new THREE.Vector3(-1.05, 0.52, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), vehicle.heading).add(vehicle.pos);
     p.position.copy(exPos);
@@ -1142,7 +1143,7 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
 
     // 2. Heavy Truck Hydraulic Steering with Speed-Sensitive Caster Self-Centering
     const absSpd = Math.abs(vehicle.speed);
-    const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    const targetSteer = input.steerAmount;
     const maxSteer = 0.54 * (state.steerSensitivity || 1.0);
     const speedSteerFactor = 1.0 / (1.0 + Math.pow(absSpd / 11.8, 1.55));
     const turningIn = targetSteer !== 0;
@@ -1155,11 +1156,12 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
     // 3. Automatic D / R Intent, Progressive Air-Brake & Reverse Guard
     let wantThrottle = 0;
     let wantBrake = 0;
+    const gasIn = input.gasAmount, brakeIn = input.brakeAmount;      // 0..1 (klavyede 0 ya da 1)
 
-    if (input.gas && !input.brake) {
+    if (gasIn > 0 && brakeIn === 0) {
         vehicle.reverseHoldTimer = 0;
         if (vehicle.speed < -0.25) {
-            wantBrake = 1.0;
+            wantBrake = gasIn;
         } else {
             if (vehicle.gear !== 'D') {
                 vehicle.gear = 'D';
@@ -1167,11 +1169,11 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
                 vehicle.gearLabel = 'D1';
                 if (absSpd < 0.35) audio.playGearShift();
             }
-            wantThrottle = 1.0;
+            wantThrottle = gasIn;
         }
-    } else if (input.brake && !input.gas) {
+    } else if (brakeIn > 0 && gasIn === 0) {
         if (vehicle.speed > 0.25) {
-            wantBrake = 1.0;
+            wantBrake = brakeIn;
             vehicle.reverseHoldTimer = 0;
         } else {
             if (vehicle.gear === 'R' || absSpd < 0.05) {
@@ -1183,17 +1185,17 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
                         vehicle.gearLabel = 'R';
                         audio.playGearShift();
                     }
-                    wantThrottle = 1.0;
+                    wantThrottle = brakeIn;
                 } else {
-                    wantBrake = 1.0;
+                    wantBrake = brakeIn;
                 }
             } else {
-                wantBrake = 1.0;
+                wantBrake = brakeIn;
             }
         }
-    } else if (input.gas && input.brake) {
+    } else if (gasIn > 0 && brakeIn > 0) {
         vehicle.reverseHoldTimer = 0;
-        if (absSpd > 0.08) wantBrake = 1.0;
+        if (absSpd > 0.08) wantBrake = brakeIn;
         else vehicle.speed = 0;
     } else {
         vehicle.reverseHoldTimer = 0;
@@ -1536,6 +1538,7 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
     if (bumpedThisFrame && nowSuspMs - susp.lastBumpMs > 180) {
         susp.lastBumpMs = nowSuspMs;
         if (typeof audio.playImpact === 'function') audio.playImpact(0.24);
+        PadControl.rumble(0.22, 90);
     }
 
     const sDt = dt * 0.5;
@@ -1886,7 +1889,7 @@ function updateVehiclePhysics(dt, elapsed) {
     const sLeftX = Math.cos(vehicle.heading), sLeftZ = -Math.sin(vehicle.heading);
     const nowMs = performance.now();
 
-    if (input.gas && nowMs - lastExhaustMs > 220) {
+    if (input.gasAmount > 0 && nowMs - lastExhaustMs > 220) {
         lastExhaustMs = nowMs;
         spawnExhaustPuff();
     }
@@ -1984,7 +1987,8 @@ function updateVehiclePhysics(dt, elapsed) {
     }
     updateSnowSprayPool(clampedDt);
 
-    const braking = (input.brake && vehicle.speed > 0.25) || (input.gas && vehicle.speed < -0.25) || (input.gas && input.brake);
+    const gasOn = input.gasAmount > 0, brakeOn = input.brakeAmount > 0;
+    const braking = (brakeOn && vehicle.speed > 0.25) || (gasOn && vehicle.speed < -0.25) || (gasOn && brakeOn);
     brakeLights.forEach(l => l.material.color.setHex(braking ? 0xff2b2b : 0x7f1d1d));
     if (brakePointLight) brakePointLight.intensity = braking ? 1.8 : 0.0;
     const reversing = vehicle.gear === 'R' && vehicle.speed < -0.05;

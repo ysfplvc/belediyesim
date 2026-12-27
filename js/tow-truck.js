@@ -425,8 +425,8 @@ const TowTruck = (() => {
     }
     const mission = () => ({
         label: 'ARAÇ ÇEKME', counter: `${count()} / ${TOTAL} Araba`, short: `${count()} / ${TOTAL}`, icon: '🚚', part: count() / TOTAL,
-        status: cargo ? '🅿️ Araba yüklü. Belediye otoparkının kuzeydoğu köşesindeki mavi alana geri yanaşıp BOŞLUK ile indirin.'
-            : count() >= TOTAL ? '✨ Bütün arabalar çekildi! Yollar açık.' : '🚚 Yolda kalan arabayı geçip geri yanaşın. Arkadaki işaret yeşil olunca durup BOŞLUK ile çekin.'
+        status: cargo ? `🅿️ Araba yüklü. Belediye otoparkının kuzeydoğu köşesindeki mavi alana geri yanaşıp ${actionKey()} ile indirin.`
+            : count() >= TOTAL ? '✨ Bütün arabalar çekildi! Yollar açık.' : `🚚 Yolda kalan arabayı geçip geri yanaşın. Arkadaki işaret yeşil olunca durup ${actionKey()} ile çekin.`
     });
     function waypoint() {
         if (cargo) return { pos: V(PAD.x, 0, PAD.z), isLandfill: false, icon: '🅿️' };

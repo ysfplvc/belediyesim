@@ -145,6 +145,7 @@ function bootGame() {
     }, 12000);
     setTimeOfDay(0);
     bindControls();
+    PadControl.bind();
     updateMissionUI();
     if (typeof updateDockUI === 'function') updateDockUI();
 
@@ -227,6 +228,7 @@ function animate(now) {
         const dt = Math.min(0.05, rawDt);
         const elapsed = clock.elapsedTime;
 
+        PadControl.update(dt);
         Garage.update(dt);
         updateVehiclePhysics(dt, elapsed);
         if (typeof updateFuelAttendant === 'function') updateFuelAttendant(dt, elapsed);

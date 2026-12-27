@@ -40,6 +40,7 @@ const CORE_ASSETS = [
     './js/gameplay.js',
     './js/camera-ui.js',
     './js/controls.js',
+    './js/gamepad.js',
     './js/main.js'
 ];
 

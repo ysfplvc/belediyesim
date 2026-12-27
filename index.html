@@ -290,6 +290,16 @@
                     <span class="flex items-center gap-1"><kbd class="keycap">L</kbd> <span class="text-slate-300">Far</span></span>
                     <span class="flex items-center gap-1"><kbd class="keycap">H</kbd> <span class="text-slate-300">Korna</span></span>
                 </div>
+                <div id="pad-hints" class="items-center gap-2.5 text-[11px] text-slate-200/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                    <span class="flex items-center gap-1"><kbd class="keycap">RT</kbd> <span class="text-slate-300">Gaz</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">LT</kbd> <span class="text-slate-300">Fren / geri</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">A</kbd> <span class="text-slate-300">İş</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">B</kbd> <span class="text-slate-300">Korna</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">X</kbd> <span class="text-slate-300">İkaz</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">Y</kbd> <span class="text-slate-300">Kamera</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">⧉</kbd> <span class="text-slate-300">Araç</span></span>
+                    <span class="flex items-center gap-1"><kbd class="keycap">☰</kbd> <span class="text-slate-300">Ayarlar</span></span>
+                </div>
                 <div class="dock-bar flex items-center gap-0.5">
                     <button id="dock-traffic" class="dock-btn active-green" title="Trafiği Aç/Kapat (Y)">
                         <span class="dock-dot"></span>
@@ -408,9 +418,10 @@
             </div>
 
             <!-- 2-Tab Settings Bar -->
-            <div class="grid grid-cols-2 gap-1.5 mb-3 p-1 rounded-xl bg-slate-950/60 border border-white/10 text-[11px] font-bold">
+            <div class="grid grid-cols-3 gap-1.5 mb-3 p-1 rounded-xl bg-slate-950/60 border border-white/10 text-[11px] font-bold">
                 <button id="stab-drive" data-tab="drive" class="settings-tab-btn active py-1.5 rounded-lg">🚛 Sürüş</button>
                 <button id="stab-graphics" data-tab="graphics" class="settings-tab-btn py-1.5 rounded-lg">🖥️ Görüntü</button>
+                <button id="stab-pad" data-tab="pad" class="settings-tab-btn py-1.5 rounded-lg">🎮 Kol</button>
             </div>
 
             <!-- TAB 1: SÜRÜŞ (Sol: 1-5 Kaydırıcılar | Sağ: Trafik, Yayalar, Park Alanı) -->
@@ -505,6 +516,30 @@
                 </div>
             </div>
 
+            <!-- Xbox kolu: tus duzeni (js/gamepad.js) -->
+            <div id="spanel-pad" class="settings-panel hidden text-xs">
+                <p id="pad-status" class="pad-status"></p>
+                <div class="pad-grid">
+                    <span class="pad-row"><kbd class="keycap">Sol çubuk</kbd> Direksiyon</span>
+                    <span class="pad-row"><kbd class="keycap">RT</kbd> Gaz</span>
+                    <span class="pad-row"><kbd class="keycap">LT</kbd> Fren, durunca geri</span>
+                    <span class="pad-row"><kbd class="keycap">Sağ çubuk</kbd> Etrafa bak</span>
+                    <span class="pad-row"><kbd class="keycap">A</kbd> İş düğmesi</span>
+                    <span class="pad-row"><kbd class="keycap">B</kbd> Korna</span>
+                    <span class="pad-row"><kbd class="keycap">X</kbd> Tepe lambası, siren</span>
+                    <span class="pad-row"><kbd class="keycap">Y</kbd> Kamera değiştir</span>
+                    <span class="pad-row"><kbd class="keycap">LB / RB</kbd> Sol / sağ sinyal</span>
+                    <span class="pad-row"><kbd class="keycap">▲</kbd> Far</span>
+                    <span class="pad-row"><kbd class="keycap">▶</kbd> Silecek</span>
+                    <span class="pad-row"><kbd class="keycap">▼</kbd> Dörtlü</span>
+                    <span class="pad-row"><kbd class="keycap">◀</kbd> Küreme yönü</span>
+                    <span class="pad-row"><kbd class="keycap">☰</kbd> Ayarlar</span>
+                    <span class="pad-row"><kbd class="keycap">⧉</kbd> Araç değiştir</span>
+                    <span class="pad-row"><kbd class="keycap">Sağ çubuğa bas</kbd> Yakınlaştır</span>
+                </div>
+                <button id="set-rumble-btn" class="w-full mt-3 py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">📳 Titreşim: Açık</button>
+            </div>
+
             <div class="settings-footer mt-2.5 pt-2 border-t border-white/10 text-center text-[10px] mono text-slate-400">
                 BelediyeSim • <span class="text-slate-300 font-semibold">v1.10.2</span>
             </div>
@@ -572,6 +607,7 @@
     <script src="js/gameplay.js?v=1.10.2"></script>
     <script src="js/camera-ui.js?v=1.10.2"></script>
     <script src="js/controls.js?v=1.10.2"></script>
+    <script src="js/gamepad.js?v=1.10.2"></script>
     <script src="js/main.js?v=1.10.2"></script>
 </body>
 </html>

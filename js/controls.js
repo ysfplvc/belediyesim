@@ -434,7 +434,7 @@ function toggleMirrors() {
 }
 
 function selectSettingsTab(tabKey) {
-    ['drive', 'graphics'].forEach(k => {
+    ['drive', 'graphics', 'pad'].forEach(k => {
         const b = document.getElementById('stab-' + k);
         const p = document.getElementById('spanel-' + k);
         const active = k === tabKey;
@@ -452,6 +452,7 @@ function saveSettings() {
             baseFov: state.baseFov,
             cameraHeightOffset: state.cameraHeightOffset,
             curbBumpEnabled: state.curbBumpEnabled,
+            padRumble: state.padRumble,
             graphicsQuality: state.graphicsQuality,
             fpsLimit: state.fpsLimit,
             bloomEnabled: state.bloomEnabled,
@@ -484,6 +485,7 @@ function loadSettings() {
         if (typeof d.baseFov === 'number') state.baseFov = Math.max(54, Math.min(82, d.baseFov));
         if (typeof d.cameraHeightOffset === 'number') state.cameraHeightOffset = Math.max(-0.20, Math.min(0.45, d.cameraHeightOffset));
         if (typeof d.curbBumpEnabled === 'boolean') state.curbBumpEnabled = d.curbBumpEnabled;
+        if (typeof d.padRumble === 'boolean') state.padRumble = d.padRumble;
         if (['low', 'medium', 'high', 'ultra'].indexOf(d.graphicsQuality) !== -1) state.graphicsQuality = d.graphicsQuality;
         else state.graphicsQuality = mob ? 'medium' : 'high';
         if ([30, 40, 45, 60].indexOf(d.fpsLimit) !== -1) state.fpsLimit = d.fpsLimit;
@@ -831,7 +833,7 @@ function bindControls() {
         el.addEventListener('touchend', onUp, { passive: false });
         el.addEventListener('touchcancel', onUp, { passive: false });
     }
-    window.addEventListener('blur', () => { input.left = input.right = input.gas = input.brake = false; });
+    window.addEventListener('blur', () => input.clear());
     bindHold('btn-left', 'left');
     bindHold('btn-right', 'right');
     bindHold('btn-gas', 'gas');
@@ -952,7 +954,7 @@ function bindControls() {
     bindClick('set-fps-btn', () => { state.showFps = !state.showFps; applySettings(); saveSettings(); });
     bindClick('set-traffic-btn', () => { if (typeof toggleTraffic === 'function') toggleTraffic(); saveSettings(); syncSettingsUI(); });
     bindClick('set-peds-btn', () => { if (typeof togglePedestrians === 'function') togglePedestrians(); saveSettings(); syncSettingsUI(); });
-    ['drive', 'graphics'].forEach(k => {
+    ['drive', 'graphics', 'pad'].forEach(k => {
         bindClick('stab-' + k, () => selectSettingsTab(k));
     });
     bindClick('set-mirrors-btn', toggleMirrors);

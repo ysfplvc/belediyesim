@@ -824,6 +824,7 @@ const state = {
     baseFov: 62,
     cameraHeightOffset: 0.18, // Airy ETS 2 high seat default (-0.20..+0.45)
     curbBumpEnabled: true,
+    padRumble: true,
     graphicsQuality: IS_MOBILE_DEVICE ? 'medium' : 'high',  // 'low' | 'medium' | 'high' | 'ultra'
     fpsLimit: IS_MOBILE_DEVICE ? 40 : 60,                   // 30 | 40 | 45 | 60
     bloomEnabled: !IS_MOBILE_DEVICE,
@@ -953,4 +954,18 @@ const vehicle = {
     lastRailClackMs: 0
 };
 
-const input = { left: false, right: false, gas: false, brake: false };
+// Is dugmesinin ekranda yazan adi: Xbox kolu kullanilirken A, klavyede BOSLUK
+const actionKey = () => document.body.classList.contains('pad-mode') ? 'A' : 'BOŞLUK';
+
+// Klavye/dokunmatik (ac-kapa) ile Xbox kolu (kademeli) ayni yerde birlesir; surus kodu asagidaki uc degeri okur
+const input = {
+    left: false, right: false, gas: false, brake: false,
+    padSteer: 0, padGas: 0, padBrake: 0,
+    get steerAmount() { return (this.left || this.right) ? (this.left ? 1 : 0) - (this.right ? 1 : 0) : this.padSteer; },   // +1 sol, -1 sag
+    get gasAmount() { return this.gas ? 1 : this.padGas; },
+    get brakeAmount() { return this.brake ? 1 : this.padBrake; },
+    clear() {
+        this.left = this.right = this.gas = this.brake = false;
+        this.padSteer = this.padGas = this.padBrake = 0;
+    }
+};

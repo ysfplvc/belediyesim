@@ -665,8 +665,8 @@ body.tablet-mode #speedo-cluster {
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .cab-svg { width: 18px; height: 18px; display: block; }
-@media (pointer: coarse) { .key-hint { display: none; } }
-body.tablet-mode .key-hint { display: none; }
+@media (pointer: coarse) { body:not(.pad-mode) .key-hint { display: none; } }
+body.tablet-mode:not(.pad-mode) .key-hint { display: none; }
 .cab-pill-btn:hover { background: rgba(30, 41, 59, 0.95); color: #ffffff; }
 .cab-pill-btn.active-sky { background: rgba(14, 165, 233, 0.24); border-color: rgba(56, 189, 248, 0.72); color: #bae6fd; }
 .cab-pill-btn.active-amber { background: rgba(245, 158, 11, 0.24); border-color: rgba(251, 191, 36, 0.72); color: #fde68a; }
@@ -708,4 +708,24 @@ body.tablet-mode .key-hint { display: none; }
 @media (max-height: 420px) {
     .veh-card { padding: 10px 4px 8px; gap: 2px; }
     .veh-card-icon svg { width: 34px; height: 34px; }
+}
+
+/* Xbox kolu: menude secili dugme, ipucu satiri ve tus listesi */
+.pad-focus { outline: 3px solid #fbbf24 !important; outline-offset: 2px; }
+#pad-hints { display: none; }
+.pad-status { margin-bottom: 10px; text-align: center; font-weight: 700; color: #cbd5e1; }
+.pad-status.is-on { color: #6ee7b7; }
+.pad-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 14px; }
+.pad-row { display: flex; align-items: center; gap: 7px; color: #cbd5e1; }
+.pad-row .keycap { flex-shrink: 0; }
+@media (min-width: 768px) and (min-height: 541px) {
+    body.pad-mode:not(.tablet-mode) #keycap-hints { display: none !important; }
+    body.pad-mode:not(.tablet-mode) #pad-hints { display: flex; }
+}
+@media (pointer: coarse) {
+    body.pad-mode #touch-controls { display: none !important; }      /* ekrana dokununca geri gelir */
+}
+@media (orientation: landscape) and (min-width: 560px) {
+    .pad-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; }
+    #set-rumble-btn { margin-top: 8px; padding-top: 7px; padding-bottom: 7px; }
 }

@@ -349,7 +349,7 @@ function updateSnowPlowLights() {
     const set = (list, v) => { for (let i = 0; i < list.length; i++) list[i].emissiveIntensity = v; };
     const on = active && state.lightsOn;
     set(p.lampMats, on ? 1.6 : 0.10);
-    set(p.brakeMats, active && input.brake && vehicle.speed > 0.25 ? 2.6 : (on ? 0.8 : 0.15));
+    set(p.brakeMats, active && input.brakeAmount > 0 && vehicle.speed > 0.25 ? 2.6 : (on ? 0.8 : 0.15));
     set(p.reverseMats, active && vehicle.gear === 'R' && vehicle.speed < -0.05 ? 1.8 : 0.05);
 }
 
@@ -382,7 +382,7 @@ function updatePlowMissionUI() {
     if (counter) counter.textContent = '%' + pct + ' • ' + m + ' m';
     if (status) {
         if (state.weather !== 2) status.textContent = 'Yerde kar yok. Havayı "Karlı" yapmak için M tuşuna basın.';
-        else if (!state.plowDown) status.textContent = 'Kar bıçağını indirmek için BOŞLUK tuşuna basın.';
+        else if (!state.plowDown) status.textContent = `Kar bıçağını indirmek için ${actionKey()} tuşuna basın.`;
         else if (pct >= 100 || m >= PLOW.goalM) status.textContent = 'Harika iş! Caddelerin %' + pct + '\'i açıldı (' + m + ' m).';
         else status.textContent = 'Bıçak yerde, ilerleyin (Açılan cadde: %' + pct + ', yön: ' + plowSideLabel().toLocaleLowerCase('tr') + ').';
     }

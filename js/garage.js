@@ -185,7 +185,7 @@ const Garage = (() => {
         closeMenu();
         wall.active = false;
         placeVehicle(depotBayPos(state.activeVehicle), Math.PI, 0);
-        input.gas = input.brake = input.left = input.right = false;
+        input.clear();
         state.turnSignal = 0;
         state.hazardsOn = false;
         camTransition.active = false;
@@ -197,7 +197,7 @@ const Garage = (() => {
         doors[run.key].target = 1;
         audio.playGateMotor(1.2);
         const st = document.getElementById('status-msg');
-        if (st) st.textContent = `🚪 ${nameOf(run.key)} garajdan çıkıyor. BOŞLUK veya gaz: geç.`;
+        if (st) st.textContent = `🚪 ${nameOf(run.key)} garajdan çıkıyor. ${actionKey()} veya gaz: geç.`;
     }
     function finish() {
         const k = run.key;
@@ -330,7 +330,7 @@ const Garage = (() => {
             if (togo < 0.05) finish();
             else {
                 if (run.t > 0.6) run.v = Math.max(0.3, Math.min(run.v + 3.4 * dt, Math.sqrt(6.8 * togo), 6.2));
-                input.gas = input.brake = input.left = input.right = false;
+                input.clear();
                 vehicle.steerAngle = 0;
                 vehicle.speed = run.v;
             }

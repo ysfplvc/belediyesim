@@ -189,13 +189,13 @@ function setActionUI(dockIcon, label, tone, icon, text, key) {
     if (c.label !== label) { c.label = label; el('dock-action-label').textContent = label; }
     if (c.tone !== tone) { c.tone = tone; el('dock-action').className = 'dock-btn' + (tone ? ' active-' + tone : ''); }
     if (icon && c.icon !== icon) { c.icon = icon; el('action-icon').innerHTML = ACTION_SVG[icon]; }
-    const full = text ? text + (key ? '|' : '') : '';
+    const full = text ? text + (key ? '|' + actionKey() : '') : '';
     if (text && c.text !== full) {
         c.text = full;
         el('action-text').textContent = text;
-        if (key) {                                  // klavye ipucu dokunmatik ekranda gizlenir (css .key-hint)
+        if (key) {                                  // tus ipucu (BOSLUK / A) dokunmatik ekranda gizlenir (css .key-hint)
             const k = document.createElement('span');
-            k.className = 'key-hint'; k.textContent = ' (BOŞLUK)';
+            k.className = 'key-hint'; k.textContent = ` (${actionKey()})`;
             el('action-text').appendChild(k);
         }
     }
@@ -395,9 +395,9 @@ function updateMissionUI() {
         if (waterPill) waterPill.title = 'Su Tankı: ' + wPct + '%';
         if (status) {
             if (state.weather === 2) status.textContent = '❄️ Karlı havada yol süpürme yapılamaz (Güneşli/Yağmurlu modda çalışır).';
-            else if (state.sweeperDumping) status.textContent = 'Vakumlu hazne açık. Kapatmak için BOŞLUK tuşuna basın.';
+            else if (state.sweeperDumping) status.textContent = `Vakumlu hazne açık. Kapatmak için ${actionKey()} tuşuna basın.`;
             else if (state.sweeperActive) status.textContent = 'Fırçalar aktif! Kenardaki yaprak ve çöpleri süpürün (Su: %' + wPct + ').';
-            else status.textContent = 'Yol Süpürme Aracı hazır. Başlatmak için BOŞLUK tuşuna basın.';
+            else status.textContent = `Yol Süpürme Aracı hazır. Başlatmak için ${actionKey()} tuşuna basın.`;
         }
         buildMissionSegments();
         return;
@@ -438,7 +438,7 @@ function updateMissionUI() {
         if (cargoPill) cargoPill.title = `Taşınan Yolcu: ${pax}`;
         if (status) {
             status.textContent = stop
-                ? `🚌 Sıradaki durak: ${stop.name}. Mavi halkada durup BOŞLUK ile kapıları açın.`
+                ? `🚌 Sıradaki durak: ${stop.name}. Mavi halkada durup ${actionKey()} ile kapıları açın.`
                 : '🚌 Belediye otobüsü hazır.';
         }
         buildMissionSegments();
@@ -458,7 +458,7 @@ function updateMissionUI() {
         if (status) {
             if (state.weather === 2) status.textContent = '❄️ Karlı havada sıcak asfalt yaması kapalıdır (Güneşli/Yağmurlu modda çalışır).';
             else if (fixed >= total) status.textContent = '✨ Tüm asfalt çukurları onarıldı! Caddeler pürüzsüz.';
-            else status.textContent = '🛣️ Çukuru geçip geri yanaşın. Arkadaki halka yeşil olunca durup BOŞLUK ile asfaltı dökün.';
+            else status.textContent = `🛣️ Çukuru geçip geri yanaşın. Arkadaki halka yeşil olunca durup ${actionKey()} ile asfaltı dökün.`;
         }
         buildMissionSegments();
         return;
@@ -476,7 +476,7 @@ function updateMissionUI() {
         if (cargoPill) cargoPill.title = `Onarılan Lamba: ${fixed} / ${total}`;
         if (status) {
             if (fixed >= total) status.textContent = '✨ Tüm arızalı sokak lambaları onarıldı!';
-            else status.textContent = '💡 Kırmızı yanıp sönen arızalı lambanın yanında durup BOŞLUK ile sepeti yükseltin.';
+            else status.textContent = `💡 Kırmızı yanıp sönen arızalı lambanın yanında durup ${actionKey()} ile sepeti yükseltin.`;
         }
         buildMissionSegments();
         return;
@@ -924,6 +924,15 @@ function updateCamera(dt, elapsed = 0) {
         camera.fov = baseFov;
         camera.updateProjectionMatrix();
         _smoothCamScale = 1.0;
+    }
+
+    // Xbox kolunun sag cubugu: kamera aracin cevresinde doner, birakinca arkaya doner
+    const lookYaw = PadControl.look.yaw, lookPitch = PadControl.look.pitch;
+    if (lookYaw !== 0 || lookPitch !== 0) {
+        _camFwd.set(Math.sin(camVehHeading + lookYaw), 0, Math.cos(camVehHeading + lookYaw));
+        _camLeft.set(Math.cos(camVehHeading + lookYaw), 0, -Math.sin(camVehHeading + lookYaw));
+        camHeight += lookPitch * 3.2;
+        lookY -= Math.min(0, lookPitch) * 1.6;
     }
 
     const roadBob = state.cameraMode === 2 ? 0 : (vehicle.renderCabShakeY || 0) * 0.85;

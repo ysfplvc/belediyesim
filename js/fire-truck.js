@@ -530,7 +530,7 @@ const FireTruck = (() => {
     }
     const mission = () => ({
         label: 'YANGIN SÖNDÜRME', counter: `${count()} / ${TOTAL} Yangın`, short: `${count()} / ${TOTAL}`, icon: '🚒', part: count() / TOTAL,
-        status: count() >= TOTAL ? '✨ Bütün yangınlar söndürüldü! Şehir güvende.' : '🚒 Dumanı izleyin, yanan pencerenin önünde kaldırıma yanaşıp durun ve BOŞLUK ile söndürün.'
+        status: count() >= TOTAL ? '✨ Bütün yangınlar söndürüldü! Şehir güvende.' : `🚒 Dumanı izleyin, yanan pencerenin önünde kaldırıma yanaşıp durun ve ${actionKey()} ile söndürün.`
     });
     return {
         init, update, reset, trigger, getJobView, getAction, mission, SITES, getPlan, pose,
