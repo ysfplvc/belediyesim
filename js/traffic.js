@@ -12,7 +12,7 @@ const Traffic = (() => {
     const BOX = 8.2;                 // kavsak alani yari boyu (yaya gecidi dahil)
     const ACC = 2.2, BRAKE = 3.0, BRAKE_MAX = 8.0, AXLE = 1.3;
     const nodes = [], paths = [];
-    let clockT = 0;
+    let clockT = 0, playerStill = 0, playerParked = false;   // 5 sn'den uzun duran kamyon park etmis sayilir: yanindan gecilir
 
     // Kose noktalarindan yuvarlatilmis kapali yol: esit aralikli ornekler
     function makePath(wp) {
@@ -134,11 +134,15 @@ const Traffic = (() => {
         };
         trafficVehicles.forEach(t => put(t.group.position.x, t.group.position.z, t.group.rotation.y, t.halfLen, 0.95, t.speed, t, false));
         // Cop kamyonunun arkasinda konteynerin donecegi yer her zaman acik kalir (4.1 m on, 8.2 m arka)
-        const tail = state.activeVehicle === 'garbage' ? 2.05 : 0;
+        // Asfalt aracinin arkasi da cukura yanasirken ve calisirken bos kalir
+        const paving = state.activeVehicle === 'asphalt' && (state.isAnimating || (typeof ExtraVehicles !== 'undefined' && ExtraVehicles.getPatchAim(9)));
+        const tail = state.activeVehicle === 'garbage' || paving ? 2.05 : 0;
         put(vehicle.pos.x - Math.sin(vehicle.heading) * tail, vehicle.pos.z - Math.cos(vehicle.heading) * tail, vehicle.heading,
             (state.activeVehicle === 'snowplow' ? 4.6 : 4.1) + tail, 1.35, vehicle.speed, null, true);
         if (state.isAnimating) {                                      // sahneye inmis gorevliler ve itilen konteyner
             workers.forEach(w => { if (w.group.parent === scene) put(w.group.position.x, w.group.position.z, w.group.rotation.y, 0.7, 0.7, 0, null, false); });
+            const m = typeof ExtraVehicles !== 'undefined' && ExtraVehicles.crewOutside;
+            if (m) put(m.position.x, m.position.z, m.rotation.y, 0.7, 0.7, 0, null, false);
             bins.forEach(b => { if (b.state === 'animating' && b.group.parent === scene) put(b.group.position.x, b.group.position.z, b.group.rotation.y, 0.9, 0.9, 0, null, false); });
         }
         bodies.length = n;
@@ -187,7 +191,7 @@ const Traffic = (() => {
         q.seen = clockT;
         if (nd.rail && TrainWorld.isCrossingClosing(nd.x)) return false;
         q.blocked = false;                                            // cikis dolu mu
-        eachObstacle(tv, exitDist, exitDist + tv.halfLen * 2 + 2.0, (d, sp) => { if (sp < 2.5) q.blocked = true; });
+        eachObstacle(tv, exitDist, exitDist + tv.halfLen * 2 + 2.0, (d, sp, isPlayer) => { if (sp < 2.5 && !(isPlayer && playerParked)) q.blocked = true; });
         if (q.blocked || playerClaims(nd, pass)) return false;
         if (nd.holders.some(h => conflicts(h.pass, pass))) return false;
         if (nd.queue.some(e => e !== q && !e.blocked && (e.t < q.t || (e.t === q.t && e.tv.idx < tv.idx)) && conflicts(e.pass, pass))) return false;
@@ -209,19 +213,22 @@ const Traffic = (() => {
             if (vc < 50) { want = Math.min(want, Math.sqrt(vc * vc + 2 * 2.2 * d)); break; }
         }
         let blockedByWorkingPlayer = false;
-        const playerWorking = (state.beaconOn || state.hazardsOn) && Math.abs(vehicle.speed) < 1.5;
+        const playerWorking = Math.abs(vehicle.speed) < 1.5 && (state.beaconOn || state.hazardsOn || state.isAnimating || playerParked);
 
         eachObstacle(tv, 1.0, 14 + v * v / (2 * BRAKE), (d, sp, isPlayer) => {
-            if (isPlayer && playerWorking && tv.held.length === 0) {
+            if (isPlayer && playerWorking && (playerParked || tv.held.length === 0 || tv.passOff > 0.5)) {
                 blockedByWorkingPlayer = true;
                 // 2.0 sn sabirla bekledikten sonra sol serit aciksa yavasca yanindan gecer
                 tv.workWait = (tv.workWait || 0) + dt;
                 if (tv.workWait > 2.0 && !state.isAnimating) {
                     const fx = Math.sin(tv.group.rotation.y), fz = Math.cos(tv.group.rotation.y);
                     const lx = Math.cos(tv.group.rotation.y), lz = -Math.sin(tv.group.rotation.y);
-                    const checkX = tv.group.position.x + fx * 5.0 + lx * 3.1;
-                    const checkZ = tv.group.position.z + fz * 5.0 + lz * 3.1;
-                    const laneBusy = bodies.some(b => b.tv !== tv && !b.player && Math.hypot(b.x - checkX, b.z - checkZ) < 11.0);
+                    // Yalniz sol seritteki araclar engeldir (arkada bekleyenler degil); gecise baslayan geri donmez
+                    const laneBusy = tv.passOff < 1.2 && bodies.some(b => {
+                        if (b.tv === tv || b.player) return false;
+                        const dx = b.x - tv.group.position.x, dz = b.z - tv.group.position.z, fwd = dx * fx + dz * fz, left = dx * lx + dz * lz;
+                        return left > 1.4 && left < 5.2 && fwd > -5 && fwd < (b.speed > 0.4 ? 30 : 17);
+                    });
                     if (!laneBusy) {
                         tv.passTarget = 3.15;
                         want = Math.min(want, 3.2);
@@ -233,6 +240,17 @@ const Traffic = (() => {
             }
             stopIn(d - L - 2.0, sp * 0.95);
         });
+
+        // Yanindan gecerken kuyruk da kurtulana kadar serite donulmez
+        if (!blockedByWorkingPlayer && tv.passOff > 0.5) {
+            const h = tv.group.rotation.y, fx = Math.sin(h), fz = Math.cos(h);
+            blockedByWorkingPlayer = bodies.some(b => {
+                if (!b.player) return false;
+                const dx = b.x - tv.group.position.x, dz = b.z - tv.group.position.z, right = -(dx * fz - dz * fx);
+                return right > 0 && right < 5 && Math.abs(dx * fx + dz * fz) < b.half + L + 0.6;
+            });
+            if (blockedByWorkingPlayer) { tv.passTarget = 3.15; want = Math.min(want, 3.2); }
+        }
 
         if (!blockedByWorkingPlayer) {
             tv.workWait = Math.max(0, (tv.workWait || 0) - dt * 1.5);
@@ -267,6 +285,8 @@ const Traffic = (() => {
 
     function update(dt) {
         clockT += dt;
+        playerStill = Math.abs(vehicle.speed) < 1.5 ? playerStill + dt : 0;
+        playerParked = playerStill > 5 && !state.isAnimating;
         collectBodies();
         for (let i = 0; i < trafficVehicles.length; i++) drive(trafficVehicles[i], dt);
         nodes.forEach(nd => { for (let i = nd.queue.length - 1; i >= 0; i--) if (nd.queue[i].seen < clockT) nd.queue.splice(i, 1); });

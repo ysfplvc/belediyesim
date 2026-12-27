@@ -60,10 +60,6 @@ class DieselTruckAudio {
         this._lastBumpSfxMs = 0;
         this._lastGullMs = 0;
         this._cricketTimer = 0;
-        this.radioOn = false;
-        this._radioTimer = 0;
-        this._radioStep = 0;
-        this.radioGain = null;
         this.washGain = null;
     }
 
@@ -276,11 +272,6 @@ class DieselTruckAudio {
             this.streamWaterGain.gain.value = 0.0001;
             strSrc.connect(strF); strF.connect(this.streamWaterGain); this.streamWaterGain.connect(this.cabFilter);
             strSrc.start();
-
-            // Kabin radyosu cikis hatti (kabin icinde net, cabFilter disinda)
-            this.radioGain = this.ctx.createGain();
-            this.radioGain.gain.value = 0.0001;
-            this.radioGain.connect(this.masterGain);
 
             // Yikama istasyonu tazyikli su sesi (0 GPU yuku)
             const washSrc = this.ctx.createBufferSource();
@@ -1086,34 +1077,6 @@ class DieselTruckAudio {
         o.start(now); o.stop(now + dur + 0.015);
     }
 
-    playHandbrake(engaged) {
-        this.unlock();
-        if (!this.ctx || !this.started || this.muted) return;
-        const now = this.ctx.currentTime;
-        // Mekanik mandala tiki + kisa hava tahliyesi
-        const o = this.ctx.createOscillator();
-        o.type = 'square';
-        o.frequency.setValueAtTime(engaged ? 420 : 280, now);
-        o.frequency.exponentialRampToValueAtTime(engaged ? 190 : 120, now + 0.055);
-        const g = this.ctx.createGain();
-        g.gain.setValueAtTime(0.08, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-        o.connect(g); g.connect(this.masterGain);
-        o.start(now); o.stop(now + 0.075);
-        if (this.whiteBuffer) {
-            const src = this.ctx.createBufferSource();
-            src.buffer = this.whiteBuffer;
-            const bp = this.ctx.createBiquadFilter();
-            bp.type = 'bandpass'; bp.frequency.value = engaged ? 2400 : 1850; bp.Q.value = 1.6;
-            const ng = this.ctx.createGain();
-            ng.gain.setValueAtTime(0.001, now + 0.02);
-            ng.gain.linearRampToValueAtTime(0.12, now + 0.045);
-            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-            src.connect(bp); bp.connect(ng); ng.connect(this.masterGain);
-            src.start(now + 0.02, Math.random() * 0.5, 0.25);
-        }
-    }
-
     playWindowMotor(opening) {
         this.unlock();
         if (!this.ctx || !this.started || this.muted) return;
@@ -1157,45 +1120,6 @@ class DieselTruckAudio {
         og.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
         o.connect(og); og.connect(this.masterGain);
         o.start(now + 0.04); o.stop(now + 0.17);
-    }
-
-    setRadioEnabled(on) {
-        this.radioOn = !!on;
-        if (this.radioOn) this.unlock();
-        if (this.radioGain && this.ctx) {
-            this.radioGain.gain.setTargetAtTime(this.radioOn && !this.muted ? 0.55 : 0.0001, this.ctx.currentTime, 0.15);
-        }
-    }
-
-    updateRadio(dt) {
-        if (!this.radioOn || !this.ctx || !this.started || this.muted || !this.radioGain) return;
-        this._radioTimer -= dt;
-        if (this._radioTimer > 0) return;
-        this._radioTimer = 2.15;
-        // Yumusak prosedurel lo-fi akor dongusu (Am7 - Fmaj7 - Cmaj7 - G6)
-        const chords = [
-            [220.0, 261.6, 329.6, 392.0],
-            [174.6, 220.0, 261.6, 329.6],
-            [261.6, 329.6, 392.0, 493.9],
-            [196.0, 246.9, 293.7, 329.6]
-        ];
-        const ch = chords[this._radioStep % chords.length];
-        this._radioStep++;
-        const now = this.ctx.currentTime;
-        const lp = this.ctx.createBiquadFilter();
-        lp.type = 'lowpass'; lp.frequency.value = 980;
-        lp.connect(this.radioGain);
-        ch.forEach((freq, idx) => {
-            const o = this.ctx.createOscillator();
-            o.type = idx === 0 ? 'triangle' : 'sine';
-            o.frequency.value = freq;
-            const g = this.ctx.createGain();
-            g.gain.setValueAtTime(0.0001, now);
-            g.gain.linearRampToValueAtTime(idx === 0 ? 0.032 : 0.020, now + 0.22);
-            g.gain.exponentialRampToValueAtTime(0.0001, now + 2.08);
-            o.connect(g); g.connect(lp);
-            o.start(now); o.stop(now + 2.12);
-        });
     }
 
     updateAmbientEnvironment(x, z, tod, weather, dt) {
@@ -1324,6 +1248,36 @@ class DieselTruckAudio {
         src.connect(lp); lp.connect(g); g.connect(this.cabFilter || this.masterGain);
         src.start(now); lfo.start(now);
         src.stop(now + dur + 0.05); lfo.stop(now + dur + 0.05);
+    }
+
+    // Tirmik agzinin asfalta surtunmesi
+    // Kamyon kapisi: acilirken mandal tiki, kapanirken tok bir kapanma
+    playCabDoor(open) {
+        if (!this.ctx || !this.started || this.muted || !this.brownBuffer) return;
+        const now = this.ctx.currentTime;
+        (open ? [[1900, 0.10, 0.05, 0], [900, 0.12, 0.07, 0.05]] : [[140, 0.85, 0.20, 0], [1500, 0.14, 0.05, 0.03]]).forEach(([hz, vol, len, at]) => {
+            const src = this.ctx.createBufferSource(), bp = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+            src.buffer = this.brownBuffer;
+            bp.type = 'bandpass'; bp.frequency.value = hz; bp.Q.value = 0.9;
+            g.gain.setValueAtTime(vol, now + at); g.gain.exponentialRampToValueAtTime(0.001, now + at + len);
+            src.connect(bp); bp.connect(g); g.connect(this.cabFilter || this.masterGain);
+            src.start(now + at, Math.random()); src.stop(now + at + len + 0.02);
+        });
+    }
+
+    playRakeScrape() {
+        if (!this.ctx || !this.started || this.muted || !this.brownBuffer) return;
+        const now = this.ctx.currentTime, src = this.ctx.createBufferSource();
+        src.buffer = this.brownBuffer; src.loop = true;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.Q.value = 0.8;
+        bp.frequency.setValueAtTime(1500, now); bp.frequency.linearRampToValueAtTime(2300, now + 0.55);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.32, now + 0.12);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+        src.connect(bp); bp.connect(g); g.connect(this.cabFilter || this.masterGain);
+        src.start(now, Math.random()); src.stop(now + 0.7);
     }
 
     playElectricFix() {

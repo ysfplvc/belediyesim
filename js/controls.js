@@ -66,7 +66,7 @@ function bindFreeCameraControls() {
     const canvas = renderer.domElement;
 
     const isFreeCamActive = () => {
-        if (state.cameraMode !== 6 || state.isAnimating) return false;
+        if (state.cameraMode !== 6 || (state.isAnimating && !(typeof ExtraVehicles !== 'undefined' && ExtraVehicles.getJobView()))) return false;
         const sm = document.getElementById('settings-modal');
         if (sm && !sm.classList.contains('hidden')) return false;
         return true;
@@ -238,15 +238,6 @@ function toggleCabDrawer(forceVal) {
     updateDockUI();
 }
 
-function toggleHandbrake() {
-    audio.unlock();
-    if (state.childMode) { state.handbrakeOn = false; updateDockUI(); return; }
-    state.handbrakeOn = !state.handbrakeOn;
-    if (typeof audio.playHandbrake === 'function') audio.playHandbrake(state.handbrakeOn);
-    showCameraToast(state.handbrakeOn ? '🅿️ El Freni Çekildi' : 'El Freni Bırakıldı');
-    updateDockUI();
-}
-
 function toggleCabWindow() {
     audio.unlock();
     state.windowOpen = !state.windowOpen;
@@ -265,7 +256,6 @@ function toggleDomeLight() {
 function toggleChildMode() {
     state.childMode = !state.childMode;
     if (state.childMode) {
-        state.handbrakeOn = false;
         state.fuel = 100;
         state.sweeperWater = 100;
     }
@@ -288,9 +278,8 @@ function toggleDynamicTime() {
 
 function toggleCabRadio() {
     audio.unlock();
-    state.radioOn = !state.radioOn;
-    if (typeof audio.setRadioEnabled === 'function') audio.setRadioEnabled(state.radioOn);
-    showCameraToast(state.radioOn ? '📻 Kabin Radyosu Açık' : '📻 Kabin Radyosu Kapalı');
+    state.radioOn = CabRadio.toggle();
+    showCameraToast(state.radioOn ? '📻 Çalıyor: ' + CabRadio.trackName : '📻 Radyo Kapalı');
     updateDockUI();
 }
 
@@ -330,11 +319,9 @@ function updateDockUI() {
     if (pHint) pHint.classList.toggle('plow-hint-on', isPlow);
 
     const cabBtn = document.getElementById('dock-cab');
-    const anyCab = state.cabDrawerOpen || state.handbrakeOn || state.windowOpen || state.domeLightOn || state.radioOn;
+    const anyCab = state.cabDrawerOpen || state.windowOpen || state.domeLightOn || state.radioOn;
     if (cabBtn) cabBtn.className = anyCab ? 'dock-btn active-sky' : 'dock-btn';
 
-    const hbEl = document.getElementById('cab-handbrake');
-    if (hbEl) hbEl.className = state.handbrakeOn ? 'cab-pill-btn active-red' : 'cab-pill-btn';
     const winEl = document.getElementById('cab-window');
     if (winEl) winEl.className = state.windowOpen ? 'cab-pill-btn active-sky' : 'cab-pill-btn';
     const domEl = document.getElementById('cab-dome');
@@ -385,9 +372,6 @@ function toggleTurnSignal(dir) {
 
 function toggleBeacon() {
     state.beaconOn = !state.beaconOn;
-    // IMPORTANT: Never toggle PointLight.visible (causes 1-2s WebGL shader recompile stall in Three.js r128!).
-    if (beaconInnerBeam) beaconInnerBeam.visible = true;
-    if (beaconPointLight) beaconPointLight.intensity = state.beaconOn ? 1.45 : 0.0;
     updateDockUI();
 }
 
@@ -471,7 +455,6 @@ function saveSettings() {
             graphicsQuality: state.graphicsQuality,
             fpsLimit: state.fpsLimit,
             bloomEnabled: state.bloomEnabled,
-            trafficEnabled: state.trafficEnabled,
             pedestriansEnabled: state.pedestriansEnabled,
             showFps: state.showFps,
             mirrorsEnabled: state.mirrorsEnabled,
@@ -507,7 +490,6 @@ function loadSettings() {
         else state.fpsLimit = mob ? 40 : 60;
         if (typeof d.bloomEnabled === 'boolean') state.bloomEnabled = d.bloomEnabled;
         else state.bloomEnabled = (state.graphicsQuality === 'high' || state.graphicsQuality === 'ultra');
-        if (typeof d.trafficEnabled === 'boolean') state.trafficEnabled = d.trafficEnabled;
         if (typeof d.pedestriansEnabled === 'boolean') state.pedestriansEnabled = d.pedestriansEnabled;
         if (typeof d.showFps === 'boolean') state.showFps = d.showFps;
         if (typeof d.mirrorsEnabled === 'boolean') state.mirrorsEnabled = d.mirrorsEnabled;
@@ -755,17 +737,7 @@ function toggleSettingsModal(forceOpen) {
 }
 
 function resetShift() {
-    if (state.isAnimating) return;
-    if (state.activeVehicle === 'snowplow') vehicle.pos.set(DEPOT_POS.x - 5.4, 0.24, DEPOT_POS.z + 1.5);   // kendi park yeri
-    else vehicle.pos.set(3.1, 0, 28);
-    vehicle.heading = Math.PI;
-    vehicle.speed = 0;
-    vehicle.steerAngle = 0;
-    vehicle.lateralSlip = 0;
-    vehicle.velX = 0;
-    vehicle.velZ = 0;
-    vehicle.gearIndex = 1;
-    vehicle.gearLabel = 'D1';
+    if (state.isAnimating || Garage.running) return;
     vehicle.rpm = 700;
     vehicle.rpmNorm = 0;
     vehicle.throttle = 0;
@@ -775,10 +747,6 @@ function resetShift() {
     vehicle.reverseHoldTimer = 0;
     vehicle.lastAccel = 0;
     vehicle.physicsAccum = 0;
-    if (vehicle.prevPos) vehicle.prevPos.copy(vehicle.pos);
-    vehicle.prevHeading = vehicle.heading;
-    if (vehicle.renderPos) vehicle.renderPos.copy(vehicle.pos);
-    vehicle.renderHeading = vehicle.heading;
     vehicle.prevHeave = 0;
     vehicle.prevRoll = 0;
     vehicle.prevPitch = 0;
@@ -814,13 +782,13 @@ function resetShift() {
     state.plowedMeters = 0;
     state.plowedRoadPct = 0;
     state.sweeperWater = 100;
-    state.handbrakeOn = false;
     if (typeof ExtraVehicles !== 'undefined') ExtraVehicles.reset();
     state.plowDown = false;
     state.plowSide = -1;
     state.fuel = 100;
     state.isRefueling = false;
-    state.turnSignal = 0;
+    resetVehicleLights();
+    if (!state.trafficEnabled) toggleTraffic();
     if (typeof resetRoadLitter === 'function') resetRoadLitter();
     state.shiftDone = false;
     state.shiftStarted = false;
@@ -837,15 +805,24 @@ function resetShift() {
     });
     DumpTrash.clear();
     document.getElementById('shift-modal').classList.add('hidden');
+    Garage.reset();
     updateMissionUI();
     updateDockUI();
+}
+
+// Vardiya farlar, tepe lambasi ve sinyaller kapali baslar
+function resetVehicleLights() {
+    state.beaconOn = state.hazardsOn = false;
+    state.turnSignal = 0;
+    state.lightsOn = true;
+    toggleHeadlights();
 }
 
 function bindControls() {
     function bindHold(id, key) {
         const el = document.getElementById(id);
         if (!el) return;
-        const onDown = e => { e.preventDefault(); audio.unlock(); input[key] = true; el.classList.add('pressed'); };
+        const onDown = e => { e.preventDefault(); audio.unlock(); if (key === 'gas') Garage.skip(); input[key] = true; el.classList.add('pressed'); };
         const onUp = e => { e.preventDefault(); input[key] = false; el.classList.remove('pressed'); };
         el.addEventListener('mousedown', onDown);
         el.addEventListener('mouseup', onUp);
@@ -896,7 +873,6 @@ function bindControls() {
     bindClick('dock-action', triggerContextAction);
     bindClick('dock-plow-side', cyclePlowSide);
     bindClick('dock-cab', () => toggleCabDrawer());
-    bindClick('cab-handbrake', toggleHandbrake);
     bindClick('cab-window', toggleCabWindow);
     bindClick('cab-dome', toggleDomeLight);
     bindClick('cab-radio', toggleCabRadio);
@@ -927,7 +903,10 @@ function bindControls() {
     bindClick('btn-cam-cockpit', () => setCameraMode(3));
     bindClick('btn-cam-other', cycleOtherCamera);
     syncCameraShortcutUI();
-    bindClick('btn-vehicle', () => { if (typeof switchVehicle === 'function') switchVehicle(); });
+    bindClick('btn-vehicle', Garage.toggleMenu);
+    bindClick('vehicle-menu-close', Garage.closeMenu);
+    const vmenu = document.getElementById('vehicle-menu');
+    if (vmenu) vmenu.addEventListener('click', e => { if (e.target === vmenu) Garage.closeMenu(); });
     bindClick('btn-time', cycleTimeOfDay);
     bindClick('btn-weather', () => { if (typeof cycleWeather === 'function') cycleWeather(); });
     bindClick('btn-touch-toggle', () => toggleTouchControls());
@@ -948,7 +927,7 @@ function bindControls() {
     if (sHt) sHt.addEventListener('input', e => { state.cameraHeightOffset = Number(e.target.value); applySettings(); saveSettings(); });
     bindClick('set-height-reset', () => { state.cameraHeightOffset = 0.18; state.baseFov = 62; applySettings(); saveSettings(); });
     bindClick('set-weather-btn', () => { if (typeof cycleWeather === 'function') cycleWeather(); syncSettingsUI(); });
-    bindClick('set-goto-depot', () => { if (typeof teleportToDepot === 'function') teleportToDepot(); toggleSettingsModal(false); });
+    bindClick('set-goto-depot', () => { toggleSettingsModal(false); Garage.teleport(); });
     ['low', 'medium', 'high', 'ultra'].forEach(lv => {
         bindClick('set-gfx-' + lv, () => {
             state.graphicsQuality = lv;
@@ -980,6 +959,8 @@ function bindControls() {
 
     loadSettings();
     applySettings();
+    resetVehicleLights();
+    Garage.begin(true);                     // yukleme ekrani kalkinca garajdan cikar
     bindFreeCameraControls();
     if (typeof bindCockpitLook === 'function') bindCockpitLook();
     bindClick('btn-sound', e => {
@@ -1001,11 +982,13 @@ function bindControls() {
         audio.unlock();
         const k = e.key.toLowerCase();
         const c = e.code || '';
+        if (Garage.menuKey(e)) return;
+        if ((c === 'KeyW' || e.key === 'ArrowUp') && !e.repeat) Garage.skip();
         if (c === 'KeyW' || e.key === 'ArrowUp') input.gas = true;
         if (c === 'KeyS' || e.key === 'ArrowDown') input.brake = true;
         if (c === 'KeyA' || e.key === 'ArrowLeft') input.left = true;
         if (c === 'KeyD' || e.key === 'ArrowRight') input.right = true;
-        if (c === 'Space') { e.preventDefault(); triggerContextAction(); }
+        if (c === 'Space') { e.preventDefault(); if (!e.repeat || !Garage.running) triggerContextAction(); }
         if (c === 'KeyQ') toggleTurnSignal(-1);
         if (c === 'KeyE') toggleTurnSignal(1);
         if (c === 'KeyF' && !e.repeat) cyclePlowSide();
@@ -1015,13 +998,12 @@ function bindControls() {
         if (c === 'Digit1') setCameraMode(3);      // 1 = İç (Kokpit)
         if (c === 'Digit2') setCameraMode(6);      // 2 = Serbest
         if (c === 'Digit3') cycleOtherCamera();    // 3 = Diğerleri
-        if (c === 'KeyV' && typeof switchVehicle === 'function') switchVehicle();
+        if (c === 'KeyV' && !e.repeat) Garage.toggleMenu();
         if (c === 'KeyT') cycleTimeOfDay();
         if (c === 'KeyM' && typeof cycleWeather === 'function') cycleWeather();
         if (c === 'KeyY' && typeof toggleTraffic === 'function') toggleTraffic();
         if (c === 'KeyX') toggleHazards();
         if (c === 'KeyB') toggleBeacon();
-        if (c === 'KeyP' && !e.repeat) toggleHandbrake();
         if (c === 'KeyK' && !e.repeat) toggleCabWindow();
         if (c === 'KeyG' && !e.repeat) toggleDomeLight();
         if (c === 'KeyR' && !e.repeat) toggleCabRadio();

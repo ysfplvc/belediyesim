@@ -1,6 +1,7 @@
 """
 Termos kasali asfalt bakim kamyonu: beyaz kabin, izoleli sari silo (V taban, kaburgalar, cift kapak), brulor platformu,
-arkada helezon + donen dokum olugu, yon oklu LED tabela, kompaktor.
+arkada helezon + katlanan dokum olugu, yon oklu LED tabela. Sag arka dolap acilir; icinde plakali kompaktor, yan duvarda tirmik.
+Hareketli dugumler (js/road-crew.js): Asphalt_Chute, Asphalt_Door, Tool_Compactor > Tool_Compactor_Handle, Tool_Rake
 Calistir: blender -b --factory-startup -P blender/build_asphalt_truck.py
 Cikti: assets/asphalt/asphalt_truck.glb
 """
@@ -15,6 +16,7 @@ os.makedirs(OUT_DIR, exist_ok=True)
 
 box, cyl, tube, prof_x = GT.bm_add_box_clean, GT.bm_add_cyl, GT.bm_add_tube_between, GT.bm_add_extruded_profile_x
 Y_FRONT, Y_REAR, R = -2.25, 1.55, 0.50
+CHUTE = (0, 3.60, .66)                       # katlanan olugun mafsali
 
 
 def arrow_dots(cols, rows):
@@ -48,14 +50,16 @@ def main():
         P("Mat_Gas_Blue", "#2F6FA8", metallic=0.2, roughness=0.42),
         P("Mat_Hose_Rubber", "#17191C", roughness=0.80),
         P("Mat_Asphalt_Residue", "#24262A", roughness=0.95),
+        P("Mat_Tool_Orange", "#EF8412", roughness=0.42),
+        P("Mat_Tool_Grey", "#7E858E", roughness=0.60),
     ]
-    YEL, DARK, ALU, CAB, RED, AMB, WHT, BCN, TW, TR, CONE, LED, CHR, GAS, HOSE, ASPH = range(len(mats))
-    make = lambda name, bm: GT.create_mesh_object(name, bm, mats, smooth_angle=35.0, col=col, recalc_normals=False)
+    YEL, DARK, ALU, CAB, RED, AMB, WHT, BCN, TW, TR, CONE, LED, CHR, GAS, HOSE, ASPH, TORG, TGRY = range(len(mats))
+    make = lambda name, bm, origin=(0, 0, 0): GT.create_mesh_object(name, bm, mats, origin=origin, smooth_angle=35.0, col=col, recalc_normals=False)
     M = dict(dark=DARK, alu=ALU, red=RED, amber=AMB, white=WHT, refl=TR)
     text = GT._bm_add_text
 
     # ================= 1. KABIN + TEPE LAMBASI =================
-    cab = GT.build_cab(g, col)
+    cab = GT.build_cab(g, col, door=True)
     bm = bmesh.new()
     K.lightbar(bm, 0, -2.50, 2.955, .62, DARK, BCN, TW)
     bar = make("Cab_Beacon_Bar", bm)
@@ -72,16 +76,16 @@ def main():
     for sx in (-1, 1):
         box(bm, (sx * .62, 3.16, .66), (.08, .10, .32), DARK)
     chassis = make("Asphalt_Chassis", bm)
+    bm = bmesh.new()
+    K.rear_fenders(bm, M, Y_REAR)
+    fenders = make("Rear_Fenders", bm, (0, Y_REAR, R))
 
     # ================= 3. TERMOS SILO =================
     bm = bmesh.new()
     Y0, Y1 = -.22, 3.02
     # platform cercevesi
-    K.beam(bm, 0, [(-1.30, 1.02, 1.17, .055), (3.12, 1.02, 1.17, .055)], YEL, r=.02)
-    for sx in (-1, 1):
-        for i in range(13):                                          # kenar boyunca kirmizi/beyaz reflektif bant
-            y = -1.24 + i * .335
-            box(bm, (sx * 1.172, y + .16, 1.02), (.006, .30, .05), TR if i % 2 else TW)
+    K.bed_frame(bm, -1.30, 3.12, 1.02, 1.17, .055, YEL, Y_REAR)
+    K.bed_tape(bm, -1.23, 3.12, 1.02, 1.172, (TW, TR), Y_REAR)
     # silo: V taban -> dik yan duvar -> flans -> egimli cati
     ring = lambda z, hx, ya, yb, r=.05: K.rring(0, (ya + yb) / 2, z, hx, (yb - ya) / 2, r, 2)
     K.loft(bm, [ring(1.07, .60, .10, 2.70), ring(1.50, .72, .02, 2.80), ring(1.98, 1.125, Y0, Y1), ring(2.50, 1.135, Y0, Y1),
@@ -114,6 +118,13 @@ def main():
     for sx in (-1, 1):
         for y0, y1 in ((-.18, .56), (.64, 1.36), (1.44, 2.16), (2.24, 2.97)):
             yc, w = (y0 + y1) / 2, y1 - y0
+            if sx < 0 and y0 > 2.2:                                  # kompaktor dolabi: ici bos, kapagi ayri parca
+                for y in (y0 + .015, y1 - .015):
+                    K.plate_y(bm, [(-.62, 1.075), (-1.15, 1.075), (-1.15, 1.53), (-1.09, 1.585), (-.62, 1.62)], y, .03, YEL)
+                K.plate_y(bm, [(-.62, 1.535), (-1.145, 1.535), (-1.09, 1.585), (-.62, 1.62)], yc, w, YEL)
+                box(bm, (-.885, yc, 1.082), (.53, w, .014), DARK)
+                box(bm, (-.628, yc, 1.31), (.016, w - .06, .45), CAB)
+                continue
             xs = [(sx * .62, 1.075), (sx * 1.15, 1.075), (sx * 1.15, 1.53), (sx * 1.09, 1.585), (sx * .62, 1.62)]
             K.plate_y(bm, xs, yc, w, YEL)
             K.beam(bm, sx * 1.152, [(yc - w / 2 + .05, 1.30, .008, .19), (yc + w / 2 - .05, 1.30, .008, .19)], CAB, r=.006, n=1)
@@ -121,6 +132,9 @@ def main():
             box(bm, (sx * 1.172, yc, 1.17), (.014, .13, .045), ALU, bevel=.004)
             for dy in (-w * .30, w * .30):
                 cyl(bm, (sx * 1.163, yc + dy, 1.492), .013, .09, segments=6, axis='Y', mat_idx=ALU)
+    for y in (.60, 1.40):                                            # tirmik askilari
+        box(bm, (-1.195, y, 1.645), (.06, .04, .018), DARK)
+        box(bm, (-1.222, y, 1.665), (.012, .04, .05), DARK)
     # yazilar
     for sx in (1, -1):
         side = lambda u, v, d, yc, zc, s=sx: (s * (1.137 + d), yc + s * u, zc + v)
@@ -173,11 +187,14 @@ def main():
     cyl(bm, (0, 3.30, 1.10), .15, .16, segments=16, mat_idx=DARK)
     cyl(bm, (0, 3.30, 1.035), .185, .03, segments=16, mat_idx=YEL)
     tmp = bmesh.new()
-    K.loft(tmp, [K.rring(0, y, z, hx, hy, .05, 2) for y, z, hx, hy in ((3.50, .60, .13, .09), (3.42, .80, .14, .11), (3.30, 1.02, .15, .15))], CAB)
+    K.loft(tmp, [K.rring(0, y, z, hx, hy, .05, 2) for y, z, hx, hy in ((3.47, .72, .12, .08), (3.41, .84, .14, .11), (3.30, 1.02, .15, .15))], CAB)
     bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
     GT._merge_bmesh(bm, tmp); tmp.free()
-    box(bm, (0, 3.51, .597), (.20, .12, .012), ASPH)
-    tube(bm, (.15, 3.42, .84), (.42, 3.50, .92), .014, 6, RED)
+    box(bm, (0, 3.47, .717), (.19, .11, .012), ASPH)
+    for sx in (-1, 1):                                               # katlanan olugun mafsal kollari
+        tube(bm, (sx * .175, 3.30, .80), (sx * .175, CHUTE[1], CHUTE[2]), .018, 8, DARK)
+        tube(bm, (sx * .175, 3.24, .56), (sx * .175, CHUTE[1], CHUTE[2]), .014, 8, DARK)
+        cyl(bm, (sx * .175, CHUTE[1], CHUTE[2]), .03, .035, segments=12, axis='X', mat_idx=DARK)
     # sag arkada kumanda panosu
     box(bm, (.60, 3.10, 1.52), (.30, .14, .40), CAB, bevel=.015)
     for k, m in enumerate((RED, WHT, AMB)):
@@ -198,11 +215,6 @@ def main():
         K.stripes(bm, (x0, yb + .005, 2.02), (-sx * .22, 0, 0), (0, 0, .46), 2, (TR, TW), (0, 1, 0), slant=.5)
         box(bm, (sx * .98, 3.10, 1.20), (.28, .02, .22), DARK)
         K.stripes(bm, (sx * 1.12, 3.115, 1.09), (-sx * .28, 0, 0), (0, 0, .22), 3, (TR, TW), (0, 1, 0))
-    # sol arka platformda kompaktor (titresimli plaka) ve koni askısı
-    K.pillow(bm, -.62, 3.13, 1.08, 1.13, .17, .13, .04, DARK, edge=.015, n=2)
-    K.pillow(bm, -.62, 3.13, 1.13, 1.34, .11, .09, .03, CONE, edge=.03, n=2)
-    cyl(bm, (-.62, 3.13, 1.37), .055, .06, segments=12, mat_idx=CAB)
-    GT.bm_add_polyline_tube(bm, [(-.72, 3.10, 1.22), (-.74, 3.08, 1.78), (-.50, 3.08, 1.78), (-.52, 3.10, 1.22)], .013, segments=6, mat_idx=DARK)
     for k in range(3):
         z = 1.11 + k * .085
         box(bm, (-.88, -.62, z), (.27, .27, .02), CAB)
@@ -215,10 +227,81 @@ def main():
     cyl(bm, (-.88, -.62, 1.555), .056, .075, segments=14, mat_idx=TW)
     hopper = make("Asphalt_Body", bm)
 
-    # ================= 6. HIYERARSI, TEKERLEKLER =================
+    # ================= 6. HAREKETLI PARCALAR VE EL ALETLERI =================
+    poly = GT.bm_add_polyline_tube
+    # katlanan dokum olugu: mafsaldan arkaya (+Y) uzanan U kesitli tekne
+    cx, cy, cz = CHUTE
+    bm = bmesh.new()
+    ya, yb2 = cy - .18, cy + .86
+    box(bm, (0, (ya + yb2) / 2, cz), (.28, yb2 - ya, .012), CAB)
+    box(bm, (0, (ya + yb2) / 2, cz + .008), (.24, yb2 - ya - .02, .006), ASPH)
+    for sx in (-1, 1):
+        box(bm, (sx * .138, (ya + yb2) / 2, cz + .045), (.012, yb2 - ya, .09), CAB)
+        box(bm, (sx * .148, (ya + yb2) / 2, cz + .086), (.022, yb2 - ya, .014), YEL)
+    K.stripes(bm, (.13, cy + .10, cz - .0075), (0, .70, 0), (-.26, 0, 0), 4, (TR, TW), (0, 0, -1))
+    chute = make("Asphalt_Chute", bm, CHUTE)
+    chute.rotation_euler.x = 1.50                                    # park: dik katli
+
+    # kompaktor dolabinin yukari acilan kapagi
+    yc, w, hinge = 2.605, .73, (-1.152, 2.605, 1.492)
+    bm = bmesh.new()
+    K.beam(bm, -1.156, [(yc - w / 2 + .04, 1.305, .008, .20), (yc + w / 2 - .04, 1.305, .008, .20)], CAB, r=.006, n=1)
+    box(bm, (-1.166, yc, 1.30), (.012, w - .20, .28), CAB, bevel=.005)
+    box(bm, (-1.174, yc, 1.17), (.014, .13, .045), ALU, bevel=.004)
+    for dy in (-w * .30, w * .30):
+        cyl(bm, (-1.165, yc + dy, 1.492), .013, .09, segments=6, axis='Y', mat_idx=ALU)
+    door = make("Asphalt_Door", bm, hinge)
+
+    # plakali kompaktor: on = -Y, orijin yerde ve ortada
+    bm = bmesh.new()
+    prof_x(bm, [(-.30, .085), (-.245, .012), (.22, .012), (.29, .065), (.285, .085), (.215, .036), (-.235, .036), (-.29, .105)], -.20, .20, mat_idx=DARK)
+    K.pillow(bm, 0, -.02, .035, .135, .145, .19, .04, CAB, edge=.02, n=2)
+    for sx in (-1, 1):
+        box(bm, (sx * .165, 0, .160), (.045, .46, .045), TORG, bevel=.008)
+        for y in (-.17, .17):
+            cyl(bm, (sx * .165, y, .10), .03, .08, segments=10, mat_idx=HOSE)
+        poly(bm, [(sx * .165, -.20, .17), (sx * .165, -.20, .33), (sx * .165, -.13, .405), (sx * .165, .11, .405), (sx * .165, .20, .32), (sx * .165, .20, .17)], .014, segments=7, mat_idx=TORG)
+        cyl(bm, (sx * .18, .20, .30), .025, .03, segments=10, axis='X', mat_idx=DARK)
+    for y in (-.21, .21):
+        box(bm, (0, y, .160), (.33, .04, .045), TORG, bevel=.008)
+    for y in (-.11, .10):
+        tube(bm, (-.165, y, .405), (.165, y, .405), .012, 7, TORG)
+    box(bm, (0, -.005, .408), (.05, .22, .014), TORG)
+    cyl(bm, (0, -.155, .285), .092, .285, segments=16, axis='X', mat_idx=TGRY, bevel=.03)
+    cyl(bm, (0, -.155, .383), .022, .02, segments=8, mat_idx=CAB)
+    box(bm, (.01, .065, .245), (.20, .20, .15), CAB, bevel=.02)
+    box(bm, (.01, .055, .345), (.16, .15, .06), TW, bevel=.02)
+    cyl(bm, (-.115, .065, .25), .068, .05, segments=14, axis='X', mat_idx=DARK, bevel=.012)
+    cyl(bm, (.125, .02, .19), .075, .035, segments=14, axis='X', mat_idx=CAB, bevel=.01)
+    cyl(bm, (.06, .165, .33), .032, .11, segments=10, axis='X', mat_idx=ALU, bevel=.008)
+    poly(bm, [(.13, -.17, .21), (.185, -.255, .19), (.185, -.262, .14), (-.185, -.262, .14)], .009, segments=6, mat_idx=GAS)
+    comp = make("Tool_Compactor", bm)
+    bm = bmesh.new()
+    poly(bm, [(-.197, .20, .30), (-.197, .47, .78), (-.187, .50, .825), (-.155, .515, .85), (.155, .515, .85), (.187, .50, .825), (.197, .47, .78), (.197, .20, .30)], .0135, segments=8, mat_idx=DARK)
+    tube(bm, (-.13, .515, .85), (.13, .515, .85), .018, 8, HOSE)
+    handle = make("Tool_Compactor_Handle", bm, (0, .20, .30))
+
+    # asfalt tirmigi (gelberi): sap +Z, orijin agzin yere degen ortasinda
+    bm = bmesh.new()
+    K.plate_y(bm, [(-.30, 0), (.30, 0), (.30, .075), (.06, .10), (-.06, .10), (-.30, .075)], 0, .010, ALU)
+    for sx in (-1, 1):
+        tube(bm, (sx * .13, .006, .07), (0, .010, .26), .008, 6, DARK)
+    tube(bm, (0, .008, .08), (0, .008, 1.58), .0145, 8, TORG)
+    tube(bm, (0, .008, 1.38), (0, .008, 1.59), .0175, 8, HOSE)
+    rake = make("Tool_Rake", bm)
+
+    # ================= 7. HIYERARSI, TEKERLEKLER =================
     root = bpy.data.objects.new("Asphalt_Root", None)
     col.objects.link(root)
-    for o in (cab, chassis, hopper):
+    GT._parent_keep_world(handle, comp)
+    comp.location = (-.885, yc, 1.09)                                # dolapta, onu aracin arkasina bakar
+    comp.rotation_euler.z = math.pi
+    comp.scale = (.95, .95, .95)
+    handle.rotation_euler.x = 2.09
+    handle.scale = (1, .7, .7)
+    rake.location, rake.rotation_euler = (-1.205, .22, 1.668), (-math.pi / 2, math.pi / 2, 0)
+    bpy.context.view_layer.update()
+    for o in (cab, chassis, fenders, hopper, chute, door, comp, rake):
         GT._parent_keep_world(o, root)
     K.add_wheels(col, root, [g["tire"], g["alu"]], Y_FRONT, Y_REAR, R)
     K.export(col, os.path.join(OUT_DIR, "asphalt_truck.glb"))

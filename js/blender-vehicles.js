@@ -13,13 +13,11 @@ const blenderHazardState = {
     busMeshes: [],
     asphaltMeshes: [],
     bucketMeshes: [],
-    garbageLight: null,
-    sweeperLight: null,
-    sharedLight: null,
     rearLightPos: new THREE.Vector3(0, 1.35, -4.1),
     matOff: new THREE.MeshStandardMaterial({ color: 0x5c2f06, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.35 }),
     matOn: new THREE.MeshStandardMaterial({ color: 0xff8800, emissive: 0xff6a00, emissiveIntensity: 1.55, roughness: 0.25 }),
-    frontGlowMat: new THREE.MeshStandardMaterial({ color: 0xfff3cc, emissive: 0xffe8a8, emissiveIntensity: 1.9, roughness: 0.2 })
+    frontGlowMat: new THREE.MeshStandardMaterial({ color: 0xfff3cc, emissive: 0xffe8a8, emissiveIntensity: 1.9, roughness: 0.2 }),
+    frontOffMat: new THREE.MeshStandardMaterial({ color: 0x7c8694, roughness: 0.2 })
 };
 
 function _attachHazardBlinkers(bodyGrp, vehicleKey) {
@@ -110,10 +108,11 @@ function _attachHazardBlinkers(bodyGrp, vehicleKey) {
         lens.position.set(s * hx, hy, hz);
         lens.rotation.y = s * ry;
         lens.name = 'Shared_Headlight_Glow';
+        lens.visible = state.lightsOn;
         bodyGrp.add(lens);
         headlights.push(lens);
     }));
-    return { meshes, light: null };
+    return { meshes };
 }
 
 function syncBlenderHeadlightGlow() {
@@ -129,15 +128,10 @@ function updateHazardBlinkers(leftOn, rightOn) {
         const on = m.userData.side === 'right' ? rOn : lOn;
         m.material = on ? blenderHazardState.matOn : blenderHazardState.matOff;
     };
-    blenderHazardState.garbageMeshes.forEach(applySide);
-    blenderHazardState.sweeperMeshes.forEach(applySide);
-    blenderHazardState.snowplowMeshes.forEach(applySide);
-    blenderHazardState.busMeshes.forEach(applySide);
-    blenderHazardState.asphaltMeshes.forEach(applySide);
-    blenderHazardState.bucketMeshes.forEach(applySide);
-    const anyOn = lOn || rOn;
-    if (blenderHazardState.sharedLight) {
-        blenderHazardState.sharedLight.intensity = anyOn ? 1.25 : 0.0;
+    const off = m => { m.material = blenderHazardState.matOff; };
+    for (let i = 0; i < VEHICLE_KEYS.length; i++) {
+        const k = VEHICLE_KEYS[i], list = blenderHazardState[k + 'Meshes'];
+        if (list) list.forEach(k === state.activeVehicle ? applySide : off);
     }
 }
 
@@ -188,6 +182,33 @@ const blenderSweeper = {
 // ------------------------------------------------------------------------------------------
 // V tusunun gezdigi sira. Otobus gizli: modeli ve kodu duruyor, geri getirmek icin listeye 'bus' eklemek yeterli.
 const VEHICLE_KEYS = ['garbage', 'sweeper', 'snowplow', 'asphalt', 'bucket'];
+// Arac adi, simgesi ve boyu (nose/tail: merkezden on ve arka uca metre)
+const VEHICLE_INFO = {
+    garbage: {
+        name: 'Çöp Kamyonu', color: 'text-emerald-300', nose: 3.85, tail: 3.85,
+        icon: '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16V7a2 2 0 0 1 2-2h10v11H2z"/><path d="M14 9h4l3 3.5V16h-7V9z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg>'
+    },
+    snowplow: {
+        name: 'Kar Küreme', color: 'text-orange-300', nose: 5.95, tail: 3.75,
+        icon: '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16V8a2 2 0 0 0-2-2h-8v10h10z"/><path d="M12 9H9l-2.5 3.5V16H12"/><circle cx="9.5" cy="17.5" r="2"/><circle cx="18" cy="17.5" r="2"/><path d="M4 11c-1.6 2-1.6 5 0 8"/><path d="M4 15h2.5"/></svg>'
+    },
+    bus: {
+        name: 'Belediye Otobüsü', color: 'text-blue-300', nose: 4.8, tail: 4.8,
+        icon: '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 10h18"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>'
+    },
+    asphalt: {
+        name: 'Asfalt Bakım', color: 'text-yellow-300', nose: 3.8, tail: 3.7,
+        icon: '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16V7a2 2 0 0 1 2-2h10v11H2z"/><path d="M14 9h4l3 3.5V16h-7V9z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg>'
+    },
+    bucket: {
+        name: 'Sepetli Bakım', color: 'text-amber-300', nose: 3.8, tail: 3.8,
+        icon: '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16h12V9H3z"/><path d="M15 11h4l2 2.5V16h-6"/><path d="M8 9l5-5 5 2"/><circle cx="7" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg>'
+    },
+    sweeper: {
+        name: 'Yol Süpürme', color: 'text-sky-300', nose: 3.75, tail: 3.2,
+        icon: '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16V8a2 2 0 0 1 2-2h9v10H3z"/><path d="M14 10h4l3 3v3h-7v-6z"/><circle cx="7" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/><path d="M10 20h5"/></svg>'
+    }
+};
 
 function getVehicleStore(key) {
     if (key === 'sweeper') return blenderSweeper;
@@ -272,6 +293,14 @@ function loadExteriorDriver(loader) {
             o.geometry.boundingSphere.radius *= 1.35;
         });
         extDriver = createSteerRig(gltf);
+        extDriver.mats = [];
+        gltf.scene.traverse(o => {
+            if (!o.isMesh || extDriver.mats.includes(o.material)) return;
+            const m = o.material;
+            m.emissive.copy(m.color).multiply(new THREE.Color(1.0, 0.86, 0.62)); m.emissiveMap = m.map; m.emissiveIntensity = 0;
+            m.needsUpdate = true;
+            extDriver.mats.push(m);
+        });
         attachExteriorDriver();
     }, undefined, err => console.warn('cab_driver.glb yüklenemedi:', err));
 }
@@ -291,7 +320,48 @@ const _wiperMotion = {
 const _wiperAxis = new THREE.Vector3(0, 0, 1);
 const _wiperQuat = new THREE.Quaternion();
 
+// Surucu cami (+X) tek mesh'ten ayrilir: kapinin icine inerken alt kenari esikte kalir, ust kenari alcalir
+function _splitDriverGlass(root) {
+    let src = null;
+    root.traverse(o => { if (!src && o.isMesh && o.geometry.index && o.material.name && o.material.name.indexOf('Mat_Cab_Glass') === 0 && o.parent.name !== 'Cab_Door_R') src = o; });
+    if (!src) return null;
+    const pos = src.geometry.attributes.position, idx = src.geometry.index, side = [], rest = [];
+    let y0 = Infinity;
+    for (let i = 0; i < idx.count; i += 3) {
+        const t = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)], left = t.every(k => pos.getX(k) > 1.0);
+        (left ? side : rest).push(...t);
+        if (left) t.forEach(k => { y0 = Math.min(y0, pos.getY(k)); });
+    }
+    if (!side.length || !rest.length) return null;
+    const geo = src.geometry.clone();
+    geo.setIndex(side);
+    geo.translate(0, -y0, 0);
+    src.geometry.setIndex(rest);
+    const pane = new THREE.Mesh(geo, src.material);
+    pane.name = 'Driver_Side_Glass';
+    pane.position.y = y0;
+    pane.castShadow = pane.receiveShadow = false;
+    src.add(pane);
+    return pane;
+}
+
+// Aktif aracin acilan cami ve tavan isiginin disaridan gorunusu
+function _updateExteriorCab() {
+    for (let i = 0; i < VEHICLE_KEYS.length; i++) {
+        const k = VEHICLE_KEYS[i], st = getVehicleStore(k), use = k === state.activeVehicle;
+        const s = use ? Math.max(0.02, 1 - (state.windowOpenAmt || 0)) : 1;
+        if (st.sideGlass) { st.sideGlass.scale.y = s; st.sideGlass.visible = s > 0.03; }
+        if (st.extWeatherLeft) { st.extWeatherLeft.scale.y = s; st.extWeatherLeft.visible = s > 0.03; }
+        const glow = use && state.domeLightOn ? (state.timeOfDay === 2 ? 0.62 : 0.40) : 0;
+        if (st.innerMats) st.innerMats.forEach(m => { m.emissiveIntensity = glow; });
+        if (use && extDriver) extDriver.mats.forEach(m => { m.emissiveIntensity = glow; });
+    }
+}
+
 function _bindExteriorCab(store, root) {
+    store.sideGlass = _splitDriverGlass(root);
+    store.innerMats = _collectMatByName(root, 'Mat_Inner_View');
+    store.innerMats.forEach(m => { m.emissive.copy(m.color).multiply(new THREE.Color(1.0, 0.86, 0.62)); m.emissiveMap = m.map; m.emissiveIntensity = 0; });
     store.extWheel = root.getObjectByName('Ext_Steering_Wheel') || null;
     store.wipers = [['Ext_Wiper_R', 1.42], ['Ext_Wiper_L', 1.60]].map(([n, max]) => {   // kokpit silecekleriyle ayni aci
         const node = root.getObjectByName(n);
@@ -646,10 +716,9 @@ function _buildExteriorWindowWeather(store, glbRoot) {
     const sFallback = (!leftOuter.length && leftAny.length > 0) || (!rightOuter.length && rightAny.length > 0);
 
     const frontGeo = buildGeo([{ tris: fTris, mode: 'front', outSign: 1 }]);
-    const sideGeo = buildGeo([
-        { tris: lTris, mode: 'side', outSign: 1 },
-        { tris: rTris, mode: 'side', outSign: -1 }
-    ]);
+    const door = glbRoot.getObjectByName('Cab_Door_R');      // acilan yolcu kapisi: sag cam katmani kapiyla doner
+    const L = { tris: lTris, mode: 'side', outSign: 1 }, R = { tris: rTris, mode: 'side', outSign: -1 };
+    const sideGeo = buildGeo([L]), rightGeo = buildGeo([R]), doorGeo = door ? rightGeo : null;
     if (!frontGeo && !sideGeo) return;
 
     const grp = new THREE.Group();
@@ -685,6 +754,24 @@ function _buildExteriorWindowWeather(store, glbRoot) {
         sMesh.receiveShadow = false;
         sMesh.frustumCulled = false;
         grp.add(sMesh);
+        sideGeo.computeBoundingBox();                                   // surucu camiyla birlikte iner
+        sMesh.position.y = sideGeo.boundingBox.min.y;
+        sideGeo.translate(0, -sMesh.position.y, 0);
+        store.extWeatherLeft = sMesh;
+        if (!door && rightGeo) {
+            const rMesh = sMesh.clone();
+            rMesh.geometry = rightGeo; rMesh.position.y = 0;
+            grp.add(rMesh);
+        }
+        if (doorGeo) {
+            const dMesh = sMesh.clone();
+            dMesh.geometry = doorGeo.applyMatrix4(toRoot.multiplyMatrices(invRoot, door.matrixWorld).invert());
+            dMesh.name = 'Ext_DoorWindow_Weather';
+            dMesh.position.y = 0;
+            dMesh.visible = false;
+            door.add(dMesh);
+            store.extWeatherDoor = dMesh;
+        }
     }
 
     glbRoot.add(grp);
@@ -697,6 +784,7 @@ function _syncVehicleExtWeather(key, store, tintHex) {
     const hideForCockpit = (state.cameraMode === 3 && !state.isAnimating && isActive);
     const show = (state.weather > 0) && !hideForCockpit;
     store.extWeatherGroup.visible = show;
+    if (store.extWeatherDoor) store.extWeatherDoor.visible = show;
     if (!show) return;
 
     if (store.extWeatherFrontMat && typeof Tex !== 'undefined') {
@@ -930,7 +1018,8 @@ function loadBlenderVehicles() {
             blenderGarbage.steerPivotFR = spFR;
             blenderGarbage.rollingWheels = gWheels;
             blenderGarbage.wheelNodes = gWheelNodes;
-            blenderGarbage.beaconMats = _collectMatByName(bodyGrp, 'Mat_Light_Amber');
+            blenderGarbage.beaconMats = RoofBeacons.lensMats(bodyGrp, 'Mat_Light_Amber', ['Beacon_Light']);
+            RoofBeacons.addCabBar(bodyGrp, blenderGarbage.beaconMats[0]);
             blenderGarbage.brakeMats = _collectMatByName(bodyGrp, 'Mat_Light_Red');
             blenderGarbage.reverseMats = _collectMatByName(bodyGrp, 'Mat_Light_White');
             blenderGarbage.loaded = true;
@@ -940,32 +1029,22 @@ function loadBlenderVehicles() {
             blenderGarbage.kinematics = _measureVehicleKinematics(wheelsGrp, spFL, spFR, wFL, wFR, wRL, wRR);
             truckRoot.add(wheelsGrp);
 
-            // Keep procedural headlight SpotLights, cones, and beacon PointLight active on Blender vehicles!
+            // Keep procedural headlight SpotLights, cones active on Blender vehicles!
             const keepLightsGrp = new THREE.Group();
             keepLightsGrp.name = 'Shared_Vehicle_Lights';
             headlightSpots.forEach(s => {
                 keepLightsGrp.add(s);
                 if (s.target) keepLightsGrp.add(s.target);
             });
-            if (beaconPointLight) {
-                beaconPointLight.position.set(0, 3.35, -2.55);
-                keepLightsGrp.add(beaconPointLight);
-            }
             if (brakePointLight) {
                 brakePointLight.position.set(0, 1.35, -4.1);
                 keepLightsGrp.add(brakePointLight);
-            }
-            if (!blenderHazardState.sharedLight) {
-                blenderHazardState.sharedLight = new THREE.PointLight(0xff8c00, 0.0, 15, 2);
-                blenderHazardState.sharedLight.position.set(0, 1.9, -4.0);
-                keepLightsGrp.add(blenderHazardState.sharedLight);
             }
             truckSuspensionGroup.add(keepLightsGrp);
 
             // Attach dedicated visible hazard blinkers & rear amber PointLight onto Blender garbage body!
             const hzG = _attachHazardBlinkers(bodyGrp, 'garbage');
             blenderHazardState.garbageMeshes = hzG.meshes;
-            blenderHazardState.garbageLight = hzG.light;
             syncBlenderHeadlightGlow();
 
             // Hide procedural garbage truck meshes (but keep cockpitInteriorGroup & Shared_Vehicle_Lights!)
@@ -1045,7 +1124,7 @@ function loadBlenderVehicles() {
             blenderSweeper.hopperHinge = glbSweeperRoot.getObjectByName('Hopper_Hinge_Pivot');
             blenderSweeper.hopperCylinder = glbSweeperRoot.getObjectByName('Hopper_Hydraulic_Cylinder');
             blenderSweeper.tailgateHinge = glbSweeperRoot.getObjectByName('Tailgate_Hinge');
-            blenderSweeper.beaconMats = _collectMatByName(bodyGrp, 'Mat_Amber_Beacon');
+            blenderSweeper.beaconMats = RoofBeacons.lensMats(bodyGrp, 'Mat_Amber_Beacon', ['Beacon_Light_Front', 'Beacon_Light_Rear']);
             blenderSweeper.loaded = true;
             state.sweeperLoaded = true;
 
@@ -1067,7 +1146,6 @@ function loadBlenderVehicles() {
 
             const hzS = _attachHazardBlinkers(bodyGrp, 'sweeper');
             blenderHazardState.sweeperMeshes = hzS.meshes;
-            blenderHazardState.sweeperLight = hzS.light;
 
             applyActiveVehicleVisuals();
             console.log('Blender Yol Süpürme Aracı (assets/sweeper/road_sweeper.glb) başarıyla yüklendi.');
@@ -1161,7 +1239,7 @@ function loadBlenderVehicles() {
                 w.usingBlenderModel = true;
             });
 
-            if (typeof ExtraVehicles !== 'undefined') ExtraVehicles.setTechnicianModel(workers[0].group.children[0]);   // sepetteki teknisyen
+            if (typeof ExtraVehicles !== 'undefined') ExtraVehicles.setWorkerModels(workers[0].group.children[0], workers[1].group.children[0]);   // sepetli arac ve asfalt ekibi
             applyActiveVehicleVisuals();
             console.log('Blender Temizlik Görevlileri (assets/worker/sanitation_worker.glb) başarıyla yüklendi.');
             if (typeof window.markAssetLoaded === 'function') window.markAssetLoaded('worker');
@@ -1174,16 +1252,28 @@ function loadBlenderVehicles() {
     );
 }
 
+// Kullanilmayan aracin tepe lambasi, fari ve sinyali soner (gorunurlugu js/garage.js yonetir)
+function _syncParkedVehicles() {
+    for (let i = 0; i < VEHICLE_KEYS.length; i++) {
+        const k = VEHICLE_KEYS[i], r = getVehicleRoot(k), st = getVehicleStore(k), active = state.activeVehicle === k;
+        if (!r) continue;
+        if (!active) {
+            r.position.copy(vehiclesState[k].pos);
+            r.rotation.y = vehiclesState[k].heading;
+        }
+        if (!active && st.beaconMats) st.beaconMats.forEach(m => { if (m.emissiveIntensity !== undefined) m.emissiveIntensity = 0; });
+        if (st.bodyGroup) st.bodyGroup.traverse(o => {
+            if (o.name === 'Shared_Headlight_Glow') o.material = active ? blenderHazardState.frontGlowMat : blenderHazardState.frontOffMat;
+        });
+    }
+}
+
 function applyActiveVehicleVisuals() {
     const activeK = state.activeVehicle;
     const isGarbage = activeK === 'garbage';
     const store = getVehicleStore(activeK);
 
-    // Kapali garaj kurali: haritada yalnizca aktif arac gorunur, digerleri garajda gizli kalir
-    for (let i = 0; i < VEHICLE_KEYS.length; i++) {
-        const k = VEHICLE_KEYS[i], r = getVehicleRoot(k);
-        if (r) r.visible = (state.activeVehicle === k);
-    }
+    _syncParkedVehicles();
 
     // Rebind active steering, wheel roll & 4-corner suspension wheel nodes
     const activeKin = store.kinematics || {
@@ -1227,37 +1317,11 @@ function applyActiveVehicleVisuals() {
     const iconEl = document.getElementById('veh-icon');
     const labelEl = document.getElementById('veh-label');
     if (iconEl && labelEl) {
-        if (isGarbage) {
-            iconEl.className = 'text-emerald-300 flex items-center';
-            iconEl.innerHTML = '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16V7a2 2 0 0 1 2-2h10v11H2z"/><path d="M14 9h4l3 3.5V16h-7V9z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg>';
-            labelEl.textContent = 'Çöp Kamyonu';
-            labelEl.className = 'hidden md:inline text-emerald-300';
-        } else if (state.activeVehicle === 'snowplow') {
-            iconEl.className = 'text-orange-300 flex items-center';
-            iconEl.innerHTML = '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16V8a2 2 0 0 0-2-2h-8v10h10z"/><path d="M12 9H9l-2.5 3.5V16H12"/><circle cx="9.5" cy="17.5" r="2"/><circle cx="18" cy="17.5" r="2"/><path d="M4 11c-1.6 2-1.6 5 0 8"/><path d="M4 15h2.5"/></svg>';
-            labelEl.textContent = 'Kar Küreme';
-            labelEl.className = 'hidden md:inline text-orange-300';
-        } else if (state.activeVehicle === 'bus') {
-            iconEl.className = 'text-blue-300 flex items-center';
-            iconEl.innerHTML = '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 10h18"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>';
-            labelEl.textContent = 'Belediye Otobüsü';
-            labelEl.className = 'hidden md:inline text-blue-300';
-        } else if (state.activeVehicle === 'asphalt') {
-            iconEl.className = 'text-yellow-300 flex items-center';
-            iconEl.innerHTML = '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16V7a2 2 0 0 1 2-2h10v11H2z"/><path d="M14 9h4l3 3.5V16h-7V9z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg>';
-            labelEl.textContent = 'Asfalt Bakım';
-            labelEl.className = 'hidden md:inline text-yellow-300';
-        } else if (state.activeVehicle === 'bucket') {
-            iconEl.className = 'text-amber-300 flex items-center';
-            iconEl.innerHTML = '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16h12V9H3z"/><path d="M15 11h4l2 2.5V16h-6"/><path d="M8 9l5-5 5 2"/><circle cx="7" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg>';
-            labelEl.textContent = 'Sepetli Bakım';
-            labelEl.className = 'hidden md:inline text-amber-300';
-        } else {
-            iconEl.className = 'text-sky-300 flex items-center';
-            iconEl.innerHTML = '<svg class="top-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16V8a2 2 0 0 1 2-2h9v10H3z"/><path d="M14 10h4l3 3v3h-7v-6z"/><circle cx="7" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/><path d="M10 20h5"/></svg>';
-            labelEl.textContent = 'Yol Süpürme';
-            labelEl.className = 'hidden md:inline text-sky-300';
-        }
+        const info = VEHICLE_INFO[activeK];
+        iconEl.className = info.color + ' flex items-center';
+        iconEl.innerHTML = info.icon;
+        labelEl.textContent = info.name;
+        labelEl.className = 'hidden md:inline ' + info.color;
     }
     // Keep Shared_Vehicle_Lights & cockpitInteriorGroup attached to the active vehicle root!
     const targetSusp = getActiveVehicleSusp();
@@ -1270,82 +1334,16 @@ function applyActiveVehicleVisuals() {
         if (sharedL && sharedL.parent !== targetSusp) targetSusp.add(sharedL);
     }
 
-    const activeRootNow = getActiveVehicleRoot();
-    if (beaconGroundGlow && activeRootNow && beaconGroundGlow.parent !== activeRootNow) {
-        activeRootNow.add(beaconGroundGlow);
-    }
 
     if (typeof updateMissionUI === 'function') updateMissionUI();
 }
 
-function isNearDepot() {
-    return typeof DEPOT_POS !== 'undefined' && vehicle.pos.distanceTo(DEPOT_POS) < 22.0;
-}
-
-function teleportToDepot() {
-    if (state.isAnimating || typeof DEPOT_POS === 'undefined') return;
-    vehicle.pos.set(DEPOT_POS.x - 4.5, 0.24, DEPOT_POS.z - 9.0);
-    vehicle.heading = Math.PI; // Kuzeye (z = -96 caddesine) bakar
+// Kullanilan araci verilen yere durur halde koyar
+function placeVehicle(pos, heading, steer) {
+    vehicle.pos.copy(pos);
+    vehicle.heading = heading;
     vehicle.speed = 0;
-    vehicle.steerAngle = 0;
-    if (typeof resetWheelTrackAnchors === 'function') resetWheelTrackAnchors();
-    if (typeof vehiclesState !== 'undefined') {
-        const vs = vehiclesState[state.activeVehicle];
-        vs.pos.copy(vehicle.pos);
-        vs.heading = vehicle.heading;
-    }
-    const status = document.getElementById('status-msg');
-    if (status) status.textContent = 'Belediye Park Alanı\'na geldiniz. V tuşuyla araçlar arası kamera geçişi yapabilirsiniz!';
-}
-
-function switchVehicle() {
-    if (state.isAnimating) return;
-    audio.unlock();
-
-    // Arac degisimi yalnizca Belediye Park Alani'nda ve arac dururken yapilir
-    if (!isNearDepot()) {
-        if (typeof showRadioToast === 'function') {
-            showRadioToast('🅿️ Araç değiştirmek için Belediye Park Alanı\'na dönün!');
-        }
-        const st = document.getElementById('status-msg');
-        if (st) st.textContent = '🅿️ Araç değiştirmek için Belediye Park Alanı\'na (P) gidin!';
-        return;
-    }
-    if (Math.abs(vehicle.speed) > 1.5) {
-        if (typeof showRadioToast === 'function') {
-            showRadioToast('🛑 Araç değiştirmeden önce tamamen durun.');
-        }
-        return;
-    }
-
-    const from = VEHICLE_KEYS.indexOf(state.activeVehicle);
-    let newKey = state.activeVehicle;
-    for (let i = 1; i < VEHICLE_KEYS.length; i++) {
-        const k = VEHICLE_KEYS[(from + i) % VEHICLE_KEYS.length];
-        if (k === 'garbage' || getVehicleStore(k).loaded) { newKey = k; break; }
-    }
-    if (newKey === state.activeVehicle) return;
-
-    const oldKey = state.activeVehicle;
-    if (typeof vehiclesState !== 'undefined') {
-        const oldS = vehiclesState[oldKey];
-        oldS.fuel = state.fuel;
-        oldS.speed = 0;
-    }
-
-    state.activeVehicle = newKey;
-    state.isRefueling = false;
-    state.handbrakeOn = false;
-    if (oldKey === 'sweeper') {
-        state.sweeperActive = false;
-        state.sweeperDumping = false;
-    }
-
-    // Yeni arac kapali garajdan otopark cikis alanina cikar
-    vehicle.pos.set(DEPOT_POS.x, 0.24, DEPOT_POS.z - 2.2);
-    vehicle.heading = Math.PI;
-    vehicle.speed = 0;
-    vehicle.steerAngle = 0;
+    vehicle.steerAngle = steer || 0;
     vehicle.gear = 'D';
     vehicle.gearIndex = 1;
     vehicle.gearLabel = 'D1';
@@ -1354,39 +1352,57 @@ function switchVehicle() {
     vehicle.lateralSlip = 0;
     vehicle.velX = 0;
     vehicle.velZ = 0;
+    vehicle.prevPos.copy(pos);
+    vehicle.prevHeading = heading;
+    vehicle.renderPos.copy(pos);
+    vehicle.renderHeading = heading;
     if (vehicle.susp) {
         vehicle.susp.comp.fill(0);
         vehicle.susp.vel.fill(0);
         vehicle.susp.heave = 0;
     }
     if (typeof resetWheelTrackAnchors === 'function') resetWheelTrackAnchors();
-
-    if (typeof vehiclesState !== 'undefined') {
-        const newS = vehiclesState[newKey];
-        newS.pos.copy(vehicle.pos);
-        newS.heading = vehicle.heading;
-        state.fuel = (typeof newS.fuel === 'number') ? newS.fuel : 100;
+    const vs = vehiclesState[state.activeVehicle];
+    vs.pos.copy(pos);
+    vs.heading = heading;
+    const root = getVehicleRoot(state.activeVehicle);
+    if (root) {
+        root.position.copy(pos);
+        root.rotation.y = heading;
     }
+}
 
-    const newRoot = getVehicleRoot(newKey);
-    if (newRoot) {
-        newRoot.position.copy(vehicle.pos);
-        newRoot.rotation.y = vehicle.heading;
+// Secilen araca gecer; fly: arac disarida duruyorsa kamera ona ucar (garajdan cikista js/garage.js yonetir)
+function switchVehicle(newKey, fly) {
+    const oldKey = state.activeVehicle, oldS = vehiclesState[oldKey], newS = vehiclesState[newKey];
+    oldS.pos.copy(vehicle.pos);
+    oldS.heading = vehicle.heading;
+    oldS.steerAngle = vehicle.steerAngle;
+    oldS.fuel = state.fuel;
+
+    camTransition.active = !!fly;
+    camTransition.t = 0;
+    camTransition.dur = 0.85;
+    camTransition.fromPos.copy(camera.position);
+    camTransition.fromLook.copy(vehicle.pos).add(new THREE.Vector3(0, 1.8, 0));
+
+    state.activeVehicle = newKey;
+    state.isRefueling = false;
+    state.turnSignal = 0;
+    if (oldKey === 'sweeper') {
+        state.sweeperActive = false;
+        state.sweeperDumping = false;
     }
+    if (oldKey === 'snowplow') state.plowDown = false;
+
+    placeVehicle(newS.pos.clone(), newS.heading, newS.steerAngle);
+    state.fuel = newS.fuel;
 
     audio.playAirBrake();
     applyActiveVehicleVisuals();
     if (typeof updateDockUI === 'function') updateDockUI();
 
-    const names = {
-        garbage: 'Çöp Kamyonu',
-        sweeper: 'Yol Süpürme Aracı',
-        snowplow: 'Kar Küreme Aracı',
-        bus: 'Belediye Otobüsü',
-        asphalt: 'Asfalt Bakım',
-        bucket: 'Sepetli Bakım'
-    };
-    const msg = `🅿️ Garajdan ${names[newKey] || newKey} çıkarıldı.`;
+    const msg = `🚚 ${VEHICLE_INFO[newKey].name} aracına geçildi.`;
     if (typeof showRadioToast === 'function') showRadioToast(msg, true);
     const status = document.getElementById('status-msg');
     if (status) status.textContent = msg;
@@ -1444,51 +1460,21 @@ const _sweeperUpAxis = new THREE.Vector3(0, 1, 0);
 function updateBlenderVehicles(dt, elapsed) {
     updateWipers(dt);
     updateExteriorWindowWeather();
-    // Asenkron yuklenen modellerin garajda gizli kalmasini garantile
-    for (let i = 0; i < VEHICLE_KEYS.length; i++) {
-        const k = VEHICLE_KEYS[i], r = getVehicleRoot(k);
-        if (r) r.visible = (state.activeVehicle === k);
-    }
+    _updateExteriorCab();
 
-    // 1. Yuksek emissive (Bloom) + 0 PointLight doner asfalt glow decali
-    const sinW = Math.max(0, Math.sin(elapsed * 9.5));
-    const pulse = state.beaconOn ? (1.1 + 1.9 * sinW) : 0.0;
-    if (beaconPointLight) beaconPointLight.intensity = 0.0;
-    if (blenderHazardState.sharedLight) blenderHazardState.sharedLight.intensity = 0.0;
-    if (beaconGroundGlow) {
-        beaconGroundGlow.visible = !!state.beaconOn;
-        if (state.beaconOn) {
-            beaconGroundGlow.rotation.y = elapsed * 6.5;
-            const todBoost = state.timeOfDay === 2 ? 0.58 : (state.timeOfDay === 1 ? 0.36 : 0.16);
-            beaconGroundGlow.material.opacity = todBoost * (0.55 + 0.45 * sinW);
-        }
-    }
-    updateSnowPlowLights(pulse);
-    if (blenderGarbage.loaded && state.activeVehicle === 'garbage') {
-        blenderGarbage.beaconMats.forEach(m => {
-            if (m.emissiveIntensity !== undefined) m.emissiveIntensity = pulse;
-        });
-    } else if (state.activeVehicle === 'bus' || state.activeVehicle === 'asphalt' || state.activeVehicle === 'bucket') {
-        const st = getVehicleStore(state.activeVehicle);
-        if (st && st.beaconMats) {
-            st.beaconMats.forEach(m => {
-                if (m.emissiveIntensity !== undefined) m.emissiveIntensity = pulse;
-            });
-        }
-    }
+    // 1. Isiklar
+    RoofBeacons.update(dt);
+    updateSnowPlowLights();
 
     // 2. Road Sweeper mechanism animations
-    if (!blenderSweeper.loaded || state.activeVehicle !== 'sweeper') return;
+    const inUse = state.activeVehicle === 'sweeper';
+    if (!blenderSweeper.loaded || (!inUse && blenderSweeper.deployAmount < 0.002 && blenderSweeper.dumpAmount < 0.002)) return;
 
     if (state.weather === 2 && state.sweeperActive) {
         state.sweeperActive = false;
         updateMissionUI();
         if (typeof updateDockUI === 'function') updateDockUI();
     }
-
-    blenderSweeper.beaconMats.forEach(m => {
-        if (m.emissiveIntensity !== undefined) m.emissiveIntensity = pulse;
-    });
 
     // Smoothly lower/deploy sweeper assembly & swing gutter brush arms out
     const targetDeploy = state.sweeperActive ? 1.0 : 0.0;

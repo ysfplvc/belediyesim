@@ -357,8 +357,8 @@ const CityExtras = (function () {
         const poleParts = [];
         const flagParts = [];
         const spots = [
-            { x: DEPOT_POS.x - 13.4, z: DEPOT_POS.z - 12.6, topHalf: true, h: 7.4 },
-            { x: DEPOT_POS.x - 10.6, z: DEPOT_POS.z - 12.6, topHalf: false, h: 6.6 },
+            { x: DEPOT_POS.x + 12.9, z: DEPOT_POS.z + 9.4, topHalf: true, h: 7.4 },
+            { x: DEPOT_POS.x + 9.3, z: DEPOT_POS.z + 9.4, topHalf: false, h: 6.6 },
             { x: -24 - 12.2, z:  24 - 12.2, topHalf: true, h: 7.0 },
             { x:  24 + 12.2, z: -24 + 12.2, topHalf: false, h: 6.6 }
         ];

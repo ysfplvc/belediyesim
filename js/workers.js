@@ -564,6 +564,40 @@ function setWorkerOperateControlPose(w, elapsed) {
     _lerpRot(w.leftArm.elbow, -0.35, 0, 0, k);
 }
 
+// Gorevli modelinin bagimsiz kopyasi (kendi iskeletiyle). Kollar/bacaklar workers[] ile ayni adlarla baglanir.
+function cloneWorkerRig(src, id) {
+    const group = src.clone(true), n = s => group.getObjectByName(s);
+    group.traverse(o => {
+        if (!o.isSkinnedMesh) return;
+        o.bind(new THREE.Skeleton(o.skeleton.bones.map(b => n(b.name)), o.skeleton.boneInverses), o.bindMatrix);
+        o.frustumCulled = false;
+    });
+    const rig = {
+        id, group, walkPhase: 0, pelvis: n('Pelvis'), torsoGroup: n('Torso'), headGroup: n('Head'),
+        leftArm: { shoulder: n('Shoulder_R'), elbow: n('Elbow_R') }, rightArm: { shoulder: n('Shoulder_L'), elbow: n('Elbow_L') },
+        leftLeg: { hip: n('Hip_R'), knee: n('Knee_R') }, rightLeg: { hip: n('Hip_L'), knee: n('Knee_L') }
+    };
+    rig.pelvisBaseY = rig.pelvis.position.y;
+    return rig;
+}
+
+// Koltukta oturus; eller dizde. Arac sallandikca bas ve govde hafifce oynar
+function setWorkerSeatedPose(w, elapsed, k) {
+    const sway = Math.max(-0.10, Math.min(0.10, (vehicle.lateralSlip || 0) * 0.05 + (vehicle.steerAngle || 0) * Math.min(1, Math.abs(vehicle.speed || 0) / 20) * 0.25));
+    const look = Math.sin(elapsed * 0.31 + w.id) * Math.sin(elapsed * 0.17) * 0.55;
+    w.pelvis.position.y = _lerpVal(w.pelvis.position.y, w.pelvisBaseY, k);
+    _lerpRot(w.pelvis, -0.10, 0, 0, k);
+    _lerpRot(w.torsoGroup, 0.03 + Math.sin(elapsed * 1.9) * 0.012, 0, sway, k);
+    _lerpRot(w.headGroup, 0.04, look, -sway * 0.6, k);
+    [[w.leftLeg, -0.10], [w.rightLeg, 0.10]].forEach(([l, z]) => { _lerpRot(l.hip, -1.38, 0, z, k); _lerpRot(l.knee, 1.36, 0, 0, k); });
+    w.railGrip = w.railGrip || new THREE.Vector3();
+    w.group.updateMatrix();
+    [[w.leftArm, -0.125], [w.rightArm, 0.125]].forEach(([a, x]) => {       // eller uylukta, dizin hemen gerisinde
+        w.railGrip.set(x, 1.00, 0.33).applyMatrix4(w.group.matrix);
+        _gripRailIK(w, a, k);
+    });
+}
+
 function setWorkerWatchPose(w, elapsed, wave) {
     const baseY = w.pelvisBaseY || 0.90;
     const k = 0.14;

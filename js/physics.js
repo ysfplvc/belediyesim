@@ -1199,16 +1199,6 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
         vehicle.reverseHoldTimer = 0;
     }
 
-    const handbrakeActive = !!state.handbrakeOn && !state.childMode;
-    if (handbrakeActive) {
-        if (wantThrottle > 0.1 && absSpd < 0.4) {
-            const st = document.getElementById('status-msg');
-            if (st) st.textContent = '🅿️ El freni çekili! Bırakmak için P tuşuna basın.';
-        }
-        wantThrottle = 0;
-        wantBrake = 1.0;
-    }
-
     const thRate = wantThrottle > (vehicle.throttle || 0) ? 5.2 : 7.5;
     vehicle.throttle = (vehicle.throttle || 0) + (wantThrottle - (vehicle.throttle || 0)) * Math.min(1, dt * thRate);
     const brRate = wantBrake > (vehicle.brakePressure || 0) ? 4.4 : 8.5;
@@ -1343,10 +1333,9 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
     const hFrontPrev = 0.5 * (vehicle.susp.groundY[0] + vehicle.susp.groundY[1]);
     const hRearPrev  = 0.5 * (vehicle.susp.groundY[2] + vehicle.susp.groundY[3]);
     const slopeSin = Math.max(-0.18, Math.min(0.18, (hFrontPrev - hRearPrev) / Math.max(2.4, (vehicle.kinematics && vehicle.kinematics.wheelbase) || 3.6)));
-    const slopeForce = (handbrakeActive || state.childMode || Math.abs(slopeSin) < 0.015) ? 0 : (-effRollMass * 9.81 * slopeSin * 1.15);
+    const slopeForce = (state.childMode || Math.abs(slopeSin) < 0.015) ? 0 : (-effRollMass * 9.81 * slopeSin * 1.15);
 
-    let maxAirBrakeForce = 50900 * brakeMult * winterBrakeTrim * absMod * vehicle.brakePressure;
-    if (handbrakeActive) maxAirBrakeForce = Math.max(maxAirBrakeForce, 74000);
+    const maxAirBrakeForce = 50900 * brakeMult * winterBrakeTrim * absMod * vehicle.brakePressure;
 
     if (wantBrake > 0.01 && absSpd > 0.02) {
         const effResistBrake = isSnow ? Math.min(resistForce, 6400) : resistForce;
@@ -1654,12 +1643,12 @@ function syncVehicleWeatherMatrices() {
         plowWorldRoot.updateMatrixWorld(true);
         winterShaderUniforms.uPlowInvMat.value.copy(plowWorldSusp.matrixWorld).invert();
     }
-    if (state.activeVehicle === 'bus' || state.activeVehicle === 'asphalt' || state.activeVehicle === 'bucket') {
-        const er = getActiveVehicleRoot(), es = getActiveVehicleSusp();
-        if (er && es) {
-            er.updateMatrixWorld(true);
-            winterShaderUniforms.uExtraVehInvMat.value.copy(es.matrixWorld).invert();
-        }
+    const extras = [[busWorldRoot, busWorldSusp, winterShaderUniforms.uBusInvMat], [asphaltWorldRoot, asphaltWorldSusp, winterShaderUniforms.uAsphaltInvMat], [bucketWorldRoot, bucketWorldSusp, winterShaderUniforms.uBucketInvMat]];
+    for (let i = 0; i < extras.length; i++) {
+        const [er, es, u] = extras[i];
+        if (!er || !es || !er.visible) continue;
+        er.updateMatrixWorld(true);
+        u.value.copy(es.matrixWorld).invert();
     }
     winterShaderUniforms.uSnowCoat.value = vehicle.snowCoat || 0;
     winterShaderUniforms.uSlushCoat.value = vehicle.slushCoat || 0;
@@ -2039,7 +2028,8 @@ function updateVehiclePhysics(dt, elapsed) {
         vehicle.rearSensorDist = 99;
     }
 
-    updateDashboardTexture(kmh, rpmNorm, displayGear, state.lightsOn);
+    // Gosterge paneli yalniz kokpitte cizilir: gorunmezken biriken cizimler tarayicida 5 sn'de bir takilma yapiyordu
+    if (state.cameraMode === 3 && !state.isAnimating) updateDashboardTexture(kmh, rpmNorm, displayGear, state.lightsOn);
     if (typeof updateSpeedometer === 'function') updateSpeedometer(kmh, rpmNorm);
     else {
         const sd = document.getElementById('speed-display');

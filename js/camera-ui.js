@@ -69,29 +69,157 @@ function _sampleCameraObstacleScale(origin, rawTarget, includePolesAndTrees) {
     return minT;
 }
 
+// Sepetli ve asfalt araclarinin is kamerasi: ise bakan, onu engelle kapanmayan bir aci secer ve isi takip eder.
+// Serbest kameradaysa oyuncu ayni anda cevirip yaklastirabilir.
+const _jobCam = { on: false, yaw: 0, pitch: 0, dist: 0, look: new THREE.Vector3(), scale: 1, keepDist: 12.5 };
+const _jcP = new THREE.Vector3(), _jcL = new THREE.Vector3();
+function _jobCamPos(look, yaw, pitch, dist, out) {
+    return out.set(look.x + Math.sin(yaw) * Math.cos(pitch) * dist, look.y + Math.sin(pitch) * dist, look.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+}
+// view.yaws'a en yakin, view.points'i kapatan engeli olmayan bakis acisi; cur: su anki aci (gereksiz donus istenmez)
+function _pickJobYaw(view, cur) {
+    let best = Infinity, out = cur;
+    // Ince direkler, tabelalar ve cop konteynerleri: kamerayi itmez ama goruntuyu boler, bu yuzden secimde sayilir
+    const near = o => Math.hypot(o.x - view.framed.x, o.z - view.framed.z) < view.far + 2;
+    const thin = worldColliders.filter(c => c.active && c.type === 'circle' && c.h > 1.5 && near({ x: c.cx, z: c.cz })).map(c => [c.cx, c.cz, Math.min(c.r, 0.4) + 0.25])
+        .concat((state.pedSigns || []).filter(near).map(s => [s.x, s.z, 0.75]))
+        .concat(bins.filter(b => near(b.group.position)).map(b => [b.group.position.x, b.group.position.z, 1.3, 0.6]));
+    const crosses = (p, e, [x, z, r]) => {
+        const dx = e.x - p.x, dz = e.z - p.z, t = Math.max(0, Math.min(1.15, ((x - p.x) * dx + (z - p.z) * dz) / (dx * dx + dz * dz || 1)));
+        return Math.hypot(p.x + dx * t - x, p.z + dz * t - z) < r;
+    };
+    // Once uygun uzakliktan, olmazsa daha yakindan: direklerle aracin arasindan bakar
+    view.near = 1;
+    for (let i = 0; i < 72; i++) {
+        const yaw = i * Math.PI / 18, k = i < 36 ? 1 : 0.72;
+        let c = (k < 1 ? 0.35 : 0) + Math.min(...view.yaws.map(([y, w]) => Math.abs(lerpAngle(0, yaw - y, 1)) + w)) + Math.abs(lerpAngle(0, yaw - cur, 1)) * 0.12
+            + Math.max(0, Math.cos(yaw - vehicle.heading)) * 1.2;                     // onden bakista kabin isi kapatir
+        _jobCamPos(view.framed, yaw, view.pitch, view.far * k, _jcP);
+        if (typeof RAIL_Z !== 'undefined' && (_jcP.z - RAIL_Z) * Math.sign(view.framed.z - RAIL_Z) < 2.4) c += 1.5;     // tren araya girmesin
+        view.points.forEach(p => { const s = _sampleCameraObstacleScale(p, _jcP, true); c += (s < 0.98 ? 0.8 + (1 - s) * 4 : 0) + thin.reduce((n, o) => n + (crosses(p, _jcP, o) ? o[3] || 0.7 : 0), 0); });
+        if (c < best) { best = c; out = yaw; view.near = k; }
+    }
+    return out;
+}
+function _updateJobCamera(dt, view) {
+    const J = _jobCam, free = state.cameraMode === 6 && typeof freeCam !== 'undefined';
+    if (!J.on) {
+        J.on = true; J.scale = 1;
+        J.yaw = _pickJobYaw(view, Math.atan2(camera.position.x - view.look.x, camera.position.z - view.look.z));
+        J.turn = 0; J.phase = view.phase;
+        J.pitch = view.pitch; J.dist = view.dist = view.far * view.near;
+        J.look.copy(view.look);
+        if (free) {
+            J.keepDist = freeCam.targetDistance;
+            freeCam.targetYaw = lerpAngle(freeCam.currentYaw, J.yaw, 1);
+            freeCam.targetPitch = view.pitch; freeCam.targetDistance = view.dist; freeCam.zoomHoldDir = 0;
+        } else J.keepDist = typeof freeCam !== 'undefined' ? freeCam.targetDistance : 12.5;
+        J.eye = J.eye || new THREE.Vector3();
+        J.eye.copy(camera.position); J.seen = J.seen || new THREE.Vector3();
+        J.seen.copy(camera.position).add(camera.getWorldDirection(_jcL).multiplyScalar(10));
+        J.t = 0;
+    }
+    if (J.phase !== view.phase) {                                                         // gorevli baska yere gecti: kamera da doner
+        J.phase = view.phase;
+        const cur = J.yaw + J.turn, next = _pickJobYaw(view, cur);
+        J.turn += lerpAngle(0, next - cur, 1);
+    }
+    const kt = 1 - Math.exp(-dt * 1.5), dYaw = J.turn * kt, dPitch = (view.pitch - J.pitch) * kt;
+    J.turn -= dYaw; J.yaw += dYaw; J.pitch += dPitch;
+    if (free) { freeCam.targetYaw += dYaw; freeCam.targetPitch += dPitch; }              // oyuncunun kendi cevirdigi aci korunur
+    _syncFreeCamZoomUI(free);
+    if (free) {
+        freeCam.targetDistance += view.dist - J.dist; J.dist = view.dist;                 // is kamerasi yaklasip uzaklasir, oyuncunun ayari korunur
+        if (freeCam.zoomHoldDir !== 0) freeCam.targetDistance = Math.max(freeCam.minDistance, Math.min(freeCam.maxDistance, freeCam.targetDistance + freeCam.zoomHoldDir * 14 * dt));
+        const k = 1 - Math.exp(-dt * 10);
+        freeCam.currentYaw += (freeCam.targetYaw - freeCam.currentYaw) * k;
+        freeCam.currentPitch += (freeCam.targetPitch - freeCam.currentPitch) * k;
+        freeCam.currentDistance += (freeCam.targetDistance - freeCam.currentDistance) * k;
+    }
+    J.look.lerp(view.look, 1 - Math.exp(-dt * 4));
+    const yaw = free ? freeCam.currentYaw : J.yaw, pitch = free ? freeCam.currentPitch : J.pitch;
+    const tall = window.innerWidth / Math.max(1, window.innerHeight) < 0.95 ? 1.35 : 1;
+    _jobCamPos(J.look, yaw, pitch, (free ? freeCam.currentDistance : view.dist) * tall, _jcP);
+    const hit = _sampleCameraObstacleScale(J.look, _jcP, false), want = hit < 0.999 ? Math.max(0.3, hit * 0.9) : 1;
+    J.scale += (want - J.scale) * Math.min(1, dt * (want < J.scale ? 14 : 4));
+    _jcP.sub(J.look).multiplyScalar(J.scale).add(J.look);
+    _jcP.y = Math.max(_jcP.y, _sampleCameraMinY(_jcP.x, _jcP.z));
+    // ilk 1.1 saniye: onceki gorunumden is kamerasina yumusak gecis
+    J.t += dt;
+    const u = Math.min(1, J.t / 1.1), e = u * u * (3 - 2 * u);
+    camera.position.lerpVectors(J.eye, _jcP, e);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(_jcL.lerpVectors(J.seen, J.look, e));
+}
+
 function _syncFreeCamZoomUI(show) {
     const el = document.getElementById('free-cam-zoom');
     if (el) el.classList.toggle('hidden', !show);
 }
 
+// Eylem dugmelerinin ortak cizgi simgeleri (dock simgeleriyle ayni tarz: 24x24, currentColor)
+const ACTION_SVG = {
+    collect: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+    dump: '<path d="M2 17h12l4-3h4v5h-2"/><path d="M3 13L14 5.5l2.4 3.6L5.6 16.6z"/><circle cx="7" cy="19.5" r="1.8"/><circle cx="17" cy="19.5" r="1.8"/>',
+    sweep: '<line x1="19.5" y1="3" x2="12.5" y2="11"/><path d="M9.5 9.5l6 5.2-3.4 6.3c-3.4.2-6.900-1-9.100-3.700z"/><path d="M7.200 19.300l2-3.500M10.300 20.600l1.700-3.600"/>',
+    stop: '<circle cx="12" cy="12" r="9"/><rect x="8.700" y="8.700" width="6.600" height="6.600" rx="1"/>',
+    bladeDown: '<path d="M4 15.500c1.500 3 4.500 4.500 8 4.500s6.500-1.500 8-4.500"/><line x1="12" y1="3" x2="12" y2="14.500"/><polyline points="7.500 10 12 14.500 16.500 10"/>',
+    bladeUp: '<path d="M4 15.500c1.500 3 4.500 4.500 8 4.500s6.500-1.500 8-4.500"/><line x1="12" y1="3.500" x2="12" y2="15"/><polyline points="7.500 8 12 3.500 16.500 8"/>',
+    pour: '<path d="M3 4h10l-1.500 6h-5z"/><path d="M11.500 10l4 3.500"/><path d="M17 14.500v2.200M14.300 15.800v1.800M19.600 15.500v2"/><path d="M4 21c1.500-1.700 3.600-1.700 5.300-.8 2-1.700 4.500-1.700 6.300 0 1.700-.8 3.400-.6 4.700.8z"/>',
+    repair: '<path d="M4 21V8a4.500 4.500 0 0 1 4.500-4.500H13"/><path d="M12 6.500h7a3.500 3.500 0 0 0-7 0z"/><line x1="2" y1="21" x2="7" y2="21"/><path d="M13.500 10v1.500M17.500 10v1.500"/><path d="M20.800 15.200a2.600 2.600 0 0 1-3.400 3.200l-2.200 2.300a1.150 1.150 0 0 1-1.700-1.700l2.300-2.200a2.600 2.600 0 0 1 3.200-3.400l-1.500 1.600.300 1.400 1.400.300z"/>',
+    fuel: '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><line x1="2.500" y1="21" x2="15.500" y2="21"/><rect x="6.500" y="6" width="5" height="4.500" rx=".6"/><path d="M14 12h1.500a1.500 1.500 0 0 1 1.500 1.500V17a1.700 1.700 0 0 0 3.400 0V9l-3-3"/>',
+    door: '<rect x="4" y="3" width="16" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="9.500" y1="11" x2="9.500" y2="14"/><line x1="14.500" y1="11" x2="14.500" y2="14"/>',
+    aim: '<circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="22"/><line x1="2" y1="12" x2="7" y2="12"/><line x1="17" y1="12" x2="22" y2="12"/>',
+    skip: '<polygon points="4 5 12 12 4 19"/><polygon points="12 5 20 12 12 19"/>'
+};
+// Aracin asil isi: yakinda is yokken de dock dugmesi bunu gosterir
+const VEHICLE_ACTION = {
+    garbage: ['collect', 'TOPLA'], sweeper: ['sweep', 'SÜPÜR'], snowplow: ['bladeDown', 'İNDİR'],
+    asphalt: ['pour', 'DÖK'], bucket: ['repair', 'DÜZELT'], bus: ['door', 'KAPI']
+};
+const _actionShown = { icon: '', dock: '', text: '', label: '', tone: null };
+
+/** Buyuk eylem dugmesi (text bos ise gizli) + alttaki dock dugmesi. Yalnizca degisen yazilir (her karede cagrilir). */
+function setActionUI(dockIcon, label, tone, icon, text, key) {
+    const c = _actionShown, el = id => document.getElementById(id);
+    if (c.dock !== dockIcon) { c.dock = dockIcon; el('dock-action-svg').innerHTML = ACTION_SVG[dockIcon]; }
+    if (c.label !== label) { c.label = label; el('dock-action-label').textContent = label; }
+    if (c.tone !== tone) { c.tone = tone; el('dock-action').className = 'dock-btn' + (tone ? ' active-' + tone : ''); }
+    if (icon && c.icon !== icon) { c.icon = icon; el('action-icon').innerHTML = ACTION_SVG[icon]; }
+    const full = text ? text + (key ? '|' : '') : '';
+    if (text && c.text !== full) {
+        c.text = full;
+        el('action-text').textContent = text;
+        if (key) {                                  // klavye ipucu dokunmatik ekranda gizlenir (css .key-hint)
+            const k = document.createElement('span');
+            k.className = 'key-hint'; k.textContent = ' (BOŞLUK)';
+            el('action-text').appendChild(k);
+        }
+    }
+    el('btn-action').classList.toggle('hidden', !text);
+}
+
 function checkInteractions() {
     if (state.isAnimating) return;
-    const btn = document.getElementById('btn-action');
-    const icon = document.getElementById('action-icon');
-    const text = document.getElementById('action-text');
-    const dockAct = document.getElementById('dock-action');
-    const dockActLabel = document.getElementById('dock-action-label');
+    if (Garage.running) {                           // garajdan cikis: tek islem animasyonu gecmek
+        nearbyBin = null; inDumpZone = inFuelZone = inDepotZone = false;
+        const [svg, lbl] = VEHICLE_ACTION[state.activeVehicle];
+        setActionUI(svg, lbl, '', 'skip', 'GEÇ', true);
+        return;
+    }
 
     const stopped = Math.abs(vehicle.speed) < 1.3;
     inFuelZone = typeof FUEL_STATION_POS !== 'undefined' && vehicle.pos.distanceTo(FUEL_STATION_POS) < 15.5;
     const fuelText = state.isRefueling
-        ? (typeof fuelAttendant !== 'undefined' && fuelAttendant && fuelAttendant.phase === 'fueling' ? 'YAKITI KES (BOŞLUK)' : 'YAKIT DOLDURULUYOR...')
-        : (inFuelZone && state.fuel < 99.5 && !planFuelStop() ? 'POMPAYA YANAŞ' : 'YAKIT DOLDUR (BOŞLUK)');
-    inDepotZone = typeof DEPOT_POS !== 'undefined' && vehicle.pos.distanceTo(DEPOT_POS) < 20.0;
+        ? (typeof fuelAttendant !== 'undefined' && fuelAttendant && fuelAttendant.phase === 'fueling' ? 'YAKITI KES' : 'YAKIT DOLDURULUYOR...')
+        : (inFuelZone && state.fuel < 99.5 && !planFuelStop() ? 'POMPAYA YANAŞ' : 'YAKIT DOLDUR');
+    const canFuel = inFuelZone && stopped && state.fuel < 99.5;
+    const showFuel = () => setActionUI('fuel', 'YAKIT', 'amber', 'fuel', fuelText, /^YAKIT(I KES| DOLDUR)$/.test(fuelText));
+    inDepotZone = Garage.inLot();
     if (inDepotZone && stopped && !state.isRefueling && !inDumpZone && !nearbyBin) {
         const st = document.getElementById('status-msg');
-        if (st && st.textContent.indexOf('Garaj') === -1) {
-            st.textContent = '🅿️ Belediye Park Alanı\'ndasınız. Araç değiştirmek için V tuşuna veya üst araç butonuna basın.';
+        if (st && !/^(🚚|⚠️)/.test(st.textContent)) {
+            st.textContent = '🅿️ Belediye garajındasınız. V: başka bir araç seçin.';
         }
     }
 
@@ -114,25 +242,11 @@ function checkInteractions() {
     if (state.activeVehicle === 'sweeper') {
         nearbyBin = null;
         inDumpZone = vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18.0 && (state.sweeperCargo > 1 || state.sweeperDumping);
-        if (inFuelZone && stopped && state.fuel < 99.5) {
-            icon.textContent = '⛽';
-            text.textContent = fuelText;
-            if (dockActLabel) dockActLabel.textContent = 'YAKIT';
-        } else if ((inDumpZone && stopped) || state.sweeperDumping) {
-            icon.textContent = '🚛';
-            text.textContent = state.sweeperDumping ? 'DAMPERİ KAPAT (BOŞLUK)' : 'DAMPERİ BOŞALT (BOŞLUK)';
-            if (dockActLabel) dockActLabel.textContent = state.sweeperDumping ? 'KAPAT' : 'BOŞALT';
-        } else {
-            icon.textContent = state.sweeperActive ? '🛑' : '🧹';
-            text.textContent = state.sweeperActive ? 'SÜPÜRMEYİ DURDUR (BOŞLUK)' : 'SÜPÜRMEYİ BAŞLAT (BOŞLUK)';
-            if (dockActLabel) dockActLabel.textContent = state.sweeperActive ? 'DURDUR' : 'SÜPÜR';
-        }
-        btn.classList.remove('hidden');
-        if (dockAct) {
-            dockAct.classList.toggle('active-sky', !!state.sweeperActive);
-            dockAct.classList.toggle('active-amber', (inDumpZone && stopped) || !!state.sweeperDumping || (inFuelZone && stopped && state.fuel < 99.5));
-            dockAct.classList.remove('active-green');
-        }
+        const dumping = (inDumpZone && stopped) || state.sweeperDumping;
+        if (canFuel) showFuel();
+        else if (dumping) setActionUI('dump', state.sweeperDumping ? 'KAPAT' : 'BOŞALT', 'amber', 'dump', state.sweeperDumping ? 'DAMPERİ KAPAT' : 'DAMPERİ BOŞALT', true);
+        else if (state.sweeperActive) setActionUI('stop', 'DURDUR', 'sky', 'stop', 'SÜPÜRMEYİ DURDUR', true);
+        else setActionUI('sweep', 'SÜPÜR', '', 'sweep', 'SÜPÜRMEYİ BAŞLAT', true);
         return;
     }
 
@@ -141,51 +255,29 @@ function checkInteractions() {
         nearbyBin = null;
         inDumpZone = false;
         inDepotZone = false;
-        const canFuel = inFuelZone && stopped && state.fuel < 99.5;
-        icon.textContent = canFuel ? '⛽' : (state.plowDown ? '⬆️' : '⬇️');
-        text.textContent = canFuel
-            ? fuelText
-            : (state.plowDown ? 'BIÇAĞI KALDIR (BOŞLUK)' : 'BIÇAĞI İNDİR (BOŞLUK)');
-        if (dockActLabel) dockActLabel.textContent = canFuel ? 'YAKIT' : (state.plowDown ? 'KALDIR' : 'İNDİR');
-        btn.classList.remove('hidden');
-        if (dockAct) {
-            dockAct.classList.toggle('active-sky', !canFuel && state.plowDown);
-            dockAct.classList.toggle('active-amber', canFuel);
-            dockAct.classList.remove('active-green');
-        }
+        if (canFuel) showFuel();
+        else if (state.plowDown) setActionUI('bladeUp', 'KALDIR', 'sky', 'bladeUp', 'BIÇAĞI KALDIR', true);
+        else setActionUI('bladeDown', 'İNDİR', '', 'bladeDown', 'BIÇAĞI İNDİR', true);
         return;
     }
 
     if (state.activeVehicle === 'bus' || state.activeVehicle === 'asphalt' || state.activeVehicle === 'bucket') {
         nearbyBin = null; inDumpZone = false;
-        const canFuel = inFuelZone && stopped && state.fuel < 99.5;
-        if (canFuel) {
-            icon.textContent = '⛽'; text.textContent = fuelText;
-            if (dockActLabel) dockActLabel.textContent = 'YAKIT';
-            btn.classList.remove('hidden');
-            if (dockAct) { dockAct.classList.add('active-amber'); dockAct.classList.remove('active-green', 'active-sky'); }
-        } else if (state.activeVehicle === 'bus' && stopped && typeof ExtraVehicles !== 'undefined') {
-            const st = ExtraVehicles.getTargetBusStop();
+        const [svg, lbl] = VEHICLE_ACTION[state.activeVehicle], ev = typeof ExtraVehicles !== 'undefined' ? ExtraVehicles : null;
+        const aim = ev && state.activeVehicle === 'asphalt' ? ev.getPatchAim(9) : null;
+        const lamp = ev && state.activeVehicle === 'bucket' && stopped ? ev.getReachableLamp() : null;
+        if (canFuel) showFuel();
+        else if (ev && state.activeVehicle === 'bus' && stopped) {
+            const st = ev.getTargetBusStop();
             const near = st && Math.hypot(vehicle.pos.x - st.laneX, vehicle.pos.z - st.laneZ) < 10.5;
-            icon.textContent = '🚌';
-            text.textContent = near ? `DURAKTA KAPILARI AÇ: ${st.name} (BOŞLUK)` : (state.busDoorsOpen ? 'KAPILARI KAPAT (BOŞLUK)' : 'KAPILARI AÇ (BOŞLUK)');
-            if (dockActLabel) dockActLabel.textContent = 'KAPI';
-            btn.classList.remove('hidden');
-            if (dockAct) { dockAct.classList.toggle('active-sky', !!state.busDoorsOpen || !!near); dockAct.classList.remove('active-amber', 'active-green'); }
-        } else if (state.activeVehicle === 'asphalt' && stopped && typeof ExtraVehicles !== 'undefined' && ExtraVehicles.getNearestPothole(9.0)) {
-            icon.textContent = '🛣️'; text.textContent = 'ASFALT YAMASI YAP (BOŞLUK)';
-            if (dockActLabel) dockActLabel.textContent = 'YAMA';
-            btn.classList.remove('hidden');
-            if (dockAct) { dockAct.classList.add('active-amber'); dockAct.classList.remove('active-green', 'active-sky'); }
-        } else if (state.activeVehicle === 'bucket' && stopped && typeof ExtraVehicles !== 'undefined' && ExtraVehicles.getReachableLamp().near) {
-            icon.textContent = '💡'; text.textContent = ExtraVehicles.getReachableLamp().plan ? 'SEPETİ YÜKSELT & ONAR (BOŞLUK)' : 'LAMBAYA YANAŞIN YA DA BİRAZ İLERLEYİN';
-            if (dockActLabel) dockActLabel.textContent = 'ONAR';
-            btn.classList.remove('hidden');
-            if (dockAct) { dockAct.classList.add('active-sky'); dockAct.classList.remove('active-amber', 'active-green'); }
-        } else {
-            btn.classList.add('hidden');
-            if (dockAct) dockAct.classList.remove('active-green', 'active-amber', 'active-sky');
-        }
+            setActionUI(svg, lbl, state.busDoorsOpen || near ? 'sky' : '', svg,
+                near ? `DURAKTA KAPILARI AÇ: ${st.name}` : (state.busDoorsOpen ? 'KAPILARI KAPAT' : 'KAPILARI AÇ'), true);
+        } else if (aim) {
+            setActionUI(svg, lbl, aim.ok ? 'green' : 'amber', aim.ok ? 'pour' : 'aim',
+                aim.ok ? (stopped ? 'ASFALTI DÖK' : 'TAM ÜSTÜNDESİN: DUR') : 'OLUĞU ÇUKURA GETİR: ' + ev.patchAimText(aim), aim.ok && stopped);
+        } else if (lamp && lamp.near) {
+            setActionUI(svg, lbl, 'sky', lamp.plan ? 'repair' : 'aim', lamp.plan ? 'LAMBAYI DÜZELT' : 'LAMBAYA YANAŞIN YA DA BİRAZ İLERLEYİN', !!lamp.plan);
+        } else setActionUI(svg, lbl, '');
         return;
     }
 
@@ -205,31 +297,15 @@ function checkInteractions() {
     }
 
     inDumpZone = vehicle.pos.distanceTo(DUMP_BAY_CENTER) < 18.0 && state.cargoCount > 0;
-    if (dockActLabel) dockActLabel.textContent = inFuelZone ? 'YAKIT' : (inDumpZone ? 'BOŞALT' : 'TOPLA');
-
-    if (nearbyBin && stopped) {
-        icon.textContent = '🗑️';
-        text.textContent = 'ÇÖPÜ TOPLA (BOŞLUK)';
-        btn.classList.remove('hidden');
-        if (dockAct) { dockAct.classList.add('active-green'); dockAct.classList.remove('active-amber', 'active-sky'); }
-    } else if (inDumpZone && stopped) {
-        icon.textContent = '🚛';
-        text.textContent = 'ÇÖPÜ BOŞALT (BOŞLUK)';
-        btn.classList.remove('hidden');
-        if (dockAct) { dockAct.classList.add('active-amber'); dockAct.classList.remove('active-green', 'active-sky'); }
-    } else if (inFuelZone && stopped && state.fuel < 99.5) {
-        icon.textContent = '⛽';
-        text.textContent = fuelText;
-        btn.classList.remove('hidden');
-        if (dockAct) { dockAct.classList.add('active-amber'); dockAct.classList.remove('active-green', 'active-sky'); }
-    } else {
-        btn.classList.add('hidden');
-        if (dockAct) dockAct.classList.remove('active-green', 'active-amber', 'active-sky');
-    }
+    if (nearbyBin && stopped) setActionUI('collect', 'TOPLA', 'green', 'collect', 'ÇÖPÜ TOPLA', true);
+    else if (inDumpZone && stopped) setActionUI('dump', 'BOŞALT', 'amber', 'dump', 'ÇÖPÜ BOŞALT', true);
+    else if (canFuel) showFuel();
+    else setActionUI(inDumpZone ? 'dump' : 'collect', inDumpZone ? 'BOŞALT' : 'TOPLA', '');
 }
 
 function triggerContextAction() {
     if (state.isAnimating) return;
+    if (Garage.running) { Garage.skip(); return; }
     audio.unlock();
     const stopped = Math.abs(vehicle.speed) < 1.3;
     if (state.isRefueling) { stopRefuel(); return; }
@@ -357,7 +433,7 @@ function updateMissionUI() {
         if (status) {
             if (state.weather === 2) status.textContent = '❄️ Karlı havada sıcak asfalt yaması kapalıdır (Güneşli/Yağmurlu modda çalışır).';
             else if (fixed >= total) status.textContent = '✨ Tüm asfalt çukurları onarıldı! Caddeler pürüzsüz.';
-            else status.textContent = '🛣️ İşaretçiyi takip edip çukurun yanında durun ve BOŞLUK ile yama yapın.';
+            else status.textContent = '🛣️ Çukuru geçip geri yanaşın. Arkadaki halka yeşil olunca durup BOŞLUK ile asfaltı dökün.';
         }
         buildMissionSegments();
         return;
@@ -602,6 +678,26 @@ function updateCamera(dt, elapsed = 0) {
             dashBounceLight.color.setHex(tod === 2 ? 0xbadbff : (tod === 1 ? 0xffd2a1 : 0xe4edf7));
         }
     };
+
+    const jobView = state.isAnimating && typeof ExtraVehicles !== 'undefined' ? ExtraVehicles.getJobView() : null;
+    if (jobView) {
+        _wasAnimating = true;
+        setCockpitVisibility(false, 54);
+        _updateJobCamera(dt, jobView);
+        return;
+    }
+    if (_jobCam.on) {
+        _jobCam.on = false;
+        if (typeof freeCam !== 'undefined') freeCam.targetDistance = _jobCam.keepDist;
+    }
+
+    if (Garage.running && state.cameraMode !== 3) {              // garajdan cikis: karsidan bakis (kokpitteyse kokpitte kalir)
+        _wasAnimating = true;
+        _syncFreeCamZoomUI(false);
+        setCockpitVisibility(false, window.innerWidth < window.innerHeight * 0.95 ? 64 : 48);
+        Garage.placeCamera();
+        return;
+    }
 
     if (state.isAnimating) {
         _wasAnimating = true;
@@ -1173,7 +1269,7 @@ function updateCockpitGPS() {
     ctx.fillStyle = '#94a3b8';
     ctx.textAlign = 'right';
     ctx.font = 'bold 18px ui-monospace, monospace';
-    ctx.fillText(state.activeVehicle === 'sweeper' ? 'SÜPÜRME' : (state.activeVehicle === 'snowplow' ? 'KAR KÜREME' : 'ÇÖP ARACI'), w - 16, 24);
+    ctx.fillText(VEHICLE_INFO[state.activeVehicle].name.toLocaleUpperCase('tr'), w - 16, 24);
 
     // Bottom Status Pill Bar (Distance | Speed | Progress)
     ctx.fillStyle = 'rgba(8, 13, 20, 0.90)';
@@ -1185,12 +1281,26 @@ function updateCockpitGPS() {
         ? Math.round(state.plowedMeters) + ' m'
         : state.activeVehicle === 'sweeper'
         ? (state.sweptCount || 0) + ' / ' + roadLitterItems.length
+        : state.activeVehicle === 'asphalt' ? (state.potholesFixed || 0) + ' / 5'
+        : state.activeVehicle === 'bucket' ? (state.lampsFixed || 0) + ' / 5'
         : state.collectedCount + ' / ' + state.totalBins;
     ctx.font = 'bold 22px ui-monospace, monospace';
     ctx.fillStyle = '#fbbf24'; ctx.textAlign = 'left'; ctx.fillText(dStr, 20, h - 25);
     ctx.fillStyle = '#38bdf8'; ctx.textAlign = 'center'; ctx.fillText(kmhStr, cx, h - 25);
     ctx.fillStyle = '#22c55e'; ctx.textAlign = 'right'; ctx.fillText(progStr, w - 20, h - 25);
 
+    // Radyo paneli: parca adi + oynayan ses cubuklari (tavandaki radyo ekrani da bu seridi gosterir, js/cockpit.js)
+    if (state.radioOn) {
+        ctx.fillStyle = '#0b2a3f'; ctx.fillRect(0, 204, w, 64);
+        ctx.fillStyle = '#38bdf8'; ctx.fillRect(0, 204, w, 3);
+        ctx.fillStyle = '#e0f2fe'; ctx.textAlign = 'left'; ctx.font = 'bold 27px sans-serif';
+        ctx.fillText('♪ ' + CabRadio.trackName, 18, 238);
+        for (let i = 0; i < 12; i++) {
+            const lv = 4 + 42 * CabRadio.level(i);
+            ctx.fillStyle = lv > 34 ? '#fbbf24' : '#22c55e';
+            ctx.fillRect(330 + i * 14, 260 - lv, 9, lv);
+        }
+    }
     Tex.gpsTex.needsUpdate = true;
 }
 

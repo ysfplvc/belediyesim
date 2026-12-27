@@ -212,9 +212,11 @@ const SnowField = (function () {
                         const rel = (isPark && hasRelief) ? sampleTerrainRelief(wx, wz, false) : 0;
                         baseY = isPark ? (0.285 + rel) : (isFuelOrDepot ? 0.274 : 0.244);
                         if (isFuelOrDepot) {
+                            const inGarage = isDepot && wx > DEPOT_POS.x + GARAGE.x0 && wx < DEPOT_POS.x + GARAGE.x1 && wz > DEPOT_POS.z + GARAGE.front;
                             const underFuelCanopy = isFuel && Math.abs(wx + 24) < 9.0 && Math.abs(wz - 70) < 6.0;
-                            const underDepotShed = isDepot && Math.abs(wx - 24) < 11.4 && Math.abs(wz + 70.0) < 5.4;
-                            if (underFuelCanopy || underDepotShed) {
+                            if (inGarage) {
+                                depth = 0.0;
+                            } else if (underFuelCanopy) {
                                 depth = 0.026 + Math.max(0, windDrift) * 0.012;
                                 compact = 0.42;
                             } else {

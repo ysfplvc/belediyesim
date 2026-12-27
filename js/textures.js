@@ -146,7 +146,7 @@ function updateDashboardTexture(kmh, rpmNorm, gear, lightsOn) {
     const beaconOn = (typeof state !== 'undefined' && !!state.beaconOn);
     const turnSig = (typeof state !== 'undefined' && state.turnSignal) || 0;
     const fuelVal = (typeof state !== 'undefined' && typeof state.fuel === 'number') ? state.fuel : 100;
-    const blinkOn = (Math.floor(performance.now() / 360) % 2) === 0;
+    const blinkOn = !!(typeof state !== 'undefined' && state.blinkOn);      // dis sinyallerle ayni role (js/main.js)
     const leftArrowOn = blinkOn && (hazardsOn || turnSig === -1);
     const rightArrowOn = blinkOn && (hazardsOn || turnSig === 1);
 
@@ -296,7 +296,6 @@ function updateDashboardTexture(kmh, rpmNorm, gear, lightsOn) {
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(text, px + 33, 264);
     };
-    const hbOn = (typeof state !== 'undefined' && !!state.handbrakeOn && !state.childMode);
     const lowFuel = fuelVal < 20;
     const isPlow = (typeof state !== 'undefined' && state.activeVehicle === 'snowplow');
     const isSwp = (typeof state !== 'undefined' && state.activeVehicle === 'sweeper');
@@ -312,10 +311,9 @@ function updateDashboardTexture(kmh, rpmNorm, gear, lightsOn) {
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(text, px + pw * 0.5, py + 11.5);
     };
-    drawLed(396, 238, 54, 'FAR', lightsOn, '#38bdf8');
-    drawLed(455, 238, 54, 'İKAZ', beaconOn, '#f59e0b');
-    drawLed(514, 238, 58, 'DÖRTLÜ', hazardsOn, '#ef4444');
-    drawLed(577, 238, 50, 'P', hbOn, '#ef4444');
+    drawLed(396, 238, 72, 'FAR', lightsOn, '#38bdf8');
+    drawLed(474, 238, 72, 'İKAZ', beaconOn, '#f59e0b');
+    drawLed(552, 238, 75, 'DÖRTLÜ', hazardsOn, '#ef4444');
 
     drawLed(396, 265, 72, isPlow ? 'BIÇAK' : 'SÜPÜR', workOn, '#22c55e');
     drawLed(474, 265, 72, 'YAKIT', lowFuel, '#ef4444');
@@ -1307,7 +1305,7 @@ function buildTextures() {
     Tex.yardSign = makeSignTex('ATIK DEPOLAMA SAHASI', 'DÖKÜM VE AKTARMA TESİSİ', '#1e293b', '#f59e0b');
     Tex.gateSign = makeSignTex('KONTROLLÜ GİRİŞ', 'KANTAR • YAVAŞLAYIN', '#7f1d1d', '#fde047');
     Tex.fuelSign = makeSignTex('AKARYAKIT', 'DİZEL • 7/24 AÇIK', '#991b1b', '#fbbf24');
-    Tex.depotSign = makeSignTex('BELEDİYE PARK ALANI', 'ARAÇ DEĞİŞİM MERKEZİ', '#1e3a8a', '#38bdf8');
+    Tex.depotSign = makeSignTex('BELEDİYE PARK ALANI', 'HİZMET ARAÇLARI OTOPARKI', '#1e3a8a', '#38bdf8');
 
     // Crisp dashboard smartphone display texture (live-look route & clock)
     const phC = document.createElement('canvas');
@@ -2196,24 +2194,18 @@ function buildTextures() {
     Tex.snowRough.repeat.set(16, 16);
     Tex.snowRough.anisotropy = 8;
 
-    // 15C. Asfalt uzeri doner cakar halesi (PointLight yerine 0 maliyetli Additive decal!)
+    // 15C. Tepe lambasi halesi (js/roof-beacons.js)
     const bgC = document.createElement('canvas');
-    bgC.width = 128; bgC.height = 128;
+    bgC.width = bgC.height = 64;
     const bgX = bgC.getContext('2d');
-    const bgG = bgX.createRadialGradient(64, 64, 4, 64, 64, 62);
-    bgG.addColorStop(0.0, 'rgba(255, 165, 20, 0.65)');
-    bgG.addColorStop(0.35, 'rgba(255, 130, 0, 0.34)');
-    bgG.addColorStop(0.75, 'rgba(255, 105, 0, 0.10)');
-    bgG.addColorStop(1.0, 'rgba(255, 90, 0, 0.0)');
-    bgX.fillStyle = bgG; bgX.fillRect(0, 0, 128, 128);
-    // Yonlu donen isik huzmesi
-    const beamG = bgX.createLinearGradient(64, 64, 128, 64);
-    beamG.addColorStop(0, 'rgba(255, 210, 90, 0.52)');
-    beamG.addColorStop(1, 'rgba(255, 130, 0, 0.0)');
-    bgX.fillStyle = beamG;
-    bgX.beginPath(); bgX.moveTo(64, 64); bgX.arc(64, 64, 62, -0.42, 0.42); bgX.closePath(); bgX.fill();
-    Tex.beaconGlow = new THREE.CanvasTexture(bgC);
-    Tex.beaconGlow.encoding = THREE.sRGBEncoding;
+    const bgG = bgX.createRadialGradient(32, 32, 1, 32, 32, 31);
+    bgG.addColorStop(0.0, 'rgba(255, 244, 214, 1.0)');
+    bgG.addColorStop(0.16, 'rgba(255, 214, 140, 0.75)');
+    bgG.addColorStop(0.42, 'rgba(255, 180, 80, 0.20)');
+    bgG.addColorStop(1.0, 'rgba(255, 160, 40, 0.0)');
+    bgX.fillStyle = bgG; bgX.fillRect(0, 0, 64, 64);
+    Tex.beaconFlare = new THREE.CanvasTexture(bgC);
+    Tex.beaconFlare.encoding = THREE.sRGBEncoding;
 
     // 15D. Kabin ici nazar boncugu susu dokusu (64x64)
     const nzC = document.createElement('canvas');
@@ -2227,23 +2219,6 @@ function buildTextures() {
     nz.beginPath(); nz.arc(54, 52, 6, 0, Math.PI * 2); nz.fill();
     Tex.nazarCharm = new THREE.CanvasTexture(nzC);
     Tex.nazarCharm.encoding = THREE.sRGBEncoding;
-
-    // 15E. Kapali belediye garaji kepenk kapisi dokusu
-    const gdC = document.createElement('canvas');
-    gdC.width = 256; gdC.height = 256;
-    const gd = gdC.getContext('2d');
-    gd.fillStyle = '#475569'; gd.fillRect(0, 0, 256, 256);
-    for (let y = 0; y < 256; y += 16) {
-        gd.fillStyle = y % 32 === 0 ? '#55657a' : '#3e4c5e';
-        gd.fillRect(4, y + 2, 248, 12);
-        gd.fillStyle = 'rgba(15,23,42,0.45)';
-        gd.fillRect(4, y + 14, 248, 2);
-    }
-    gd.strokeStyle = '#1e293b'; gd.lineWidth = 10; gd.strokeRect(5, 5, 246, 246);
-    gd.fillStyle = '#f59e0b';
-    for (let x = 16; x < 240; x += 32) gd.fillRect(x, 224, 16, 14);
-    Tex.garageDoor = new THREE.CanvasTexture(gdC);
-    Tex.garageDoor.encoding = THREE.sRGBEncoding;
 
     // 16. Dynamic Windshield & Side Window Weather Layers
     makeWindshieldWeatherCanvas();

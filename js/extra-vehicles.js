@@ -2,7 +2,7 @@
  * ============================================================
  * 6D. FAZ 4: 3 YENİ BELEDİYE ARACI & OYNANIŞ DÖNGÜLERİ
  *     1) Belediye Otobüsü ('bus')      -> 7 Durak, kapı + yolcu binişi
- *     2) Asfalt Bakım ('asphalt')      -> 5 Çukur, duba + sıcak asfalt yama
+ *     2) Asfalt Bakım ('asphalt')      -> 5 Çukur; oluk çukurun üstüne getirilir, ekip yamalar (js/road-crew.js)
  *     3) Sepetli Aydınlatma ('bucket') -> 5 Arızalı Sokak Lambası + hidrolik sepet
  * ============================================================
  */
@@ -34,6 +34,7 @@ const ExtraVehicles = (function () {
     let potholeGroup = null;
     let faultMarkerGroup = null;
     let busStopMarker = null;
+    let aimRing = null;
     let activeJob = null; // { kind: 'bus'|'asphalt'|'bucket', target, t, phase }
 
     // --- Ortak Yardımcı: Prosedürel Yedek Tekerlek & Gövde Kurucu ---
@@ -110,7 +111,10 @@ const ExtraVehicles = (function () {
             turret: n('Turret'), boom1: n('Boom1'), boomExt: n('Boom1_Ext'), boom2: n('Boom2'), basket: n('Basket'),
             cylBarrel: n('Cyl'), cylRod: n('Rod'), feet: n('Feet')
         });
+        techCab = n('Gate') ? Crew.makeCab(blenderBucket, bucketWorldSusp, root) : null;          // yalnizca GLB'de acilan kapi var
+        gate = Crew.makeDoor(n('Gate'), 1.62, 0.55);
         _attachTechnician();
+        _attachOperator();
     }
 
     // --- 1. BELEDİYE OTOBÜSÜ (Prosedürel Yedek + GLB Yükleyici) ---
@@ -314,6 +318,8 @@ const ExtraVehicles = (function () {
             if (spFR) _reparentKeepLocal(spFR, wheelsGrp);
             if (wRL) _reparentKeepLocal(wRL, wheelsGrp);
             if (wRR) _reparentKeepLocal(wRR, wheelsGrp);
+            store.rearFenders = model.getObjectByName('Rear_Fenders') || null;        // dingille birlikte (yaylanmayan) parca
+            if (store.rearFenders) { _reparentKeepLocal(store.rearFenders, wheelsGrp); store.rearFenders.userData.baseY = store.rearFenders.position.y; }
             bodyGrp.add(model);
             if (typeof _buildExteriorWindowWeather === 'function') _buildExteriorWindowWeather(store, model);
 
@@ -338,6 +344,8 @@ const ExtraVehicles = (function () {
                 store.doorLeaves = _findDoorLeaves(model);
             } else if (key === 'bucket') {
                 _bindBucketNodes(model);
+            } else if (key === 'asphalt') {
+                RoadCrew.bindTruck(model);
             }
 
             addFuelFillers(key, bodyGrp);
@@ -352,27 +360,41 @@ const ExtraVehicles = (function () {
 
     // --- 4. Dünya Görev Nesneleri: 5 Asfalt Çukuru + 5 Arızalı Sokak Lambası + Otobüs Durak İşaretçisi ---
     function _makePotholeTex(patched) {
-        const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
         const x = c.getContext('2d');
-        x.clearRect(0, 0, 128, 128);
-        if (patched) {
-            x.fillStyle = '#252b33';
-            x.beginPath(); x.ellipse(64, 64, 54, 42, 0.18, 0, Math.PI * 2); x.fill();
-            x.strokeStyle = 'rgba(15,20,26,0.75)'; x.lineWidth = 4; x.stroke();
-        } else {
-            // Catlakli koyu asfalt cukuru
-            x.fillStyle = '#333a44';
-            x.beginPath(); x.ellipse(64, 64, 54, 42, 0.18, 0, Math.PI * 2); x.fill();
-            x.fillStyle = '#14171c';
-            x.beginPath(); x.ellipse(64, 64, 38, 28, 0.18, 0, Math.PI * 2); x.fill();
-            x.strokeStyle = '#0b0e12'; x.lineWidth = 3;
-            for (let i = 0; i < 6; i++) {
-                const a = i * 1.05;
-                x.beginPath(); x.moveTo(64 + Math.cos(a) * 28, 64 + Math.sin(a) * 20);
-                x.lineTo(64 + Math.cos(a) * 58, 64 + Math.sin(a) * 46); x.stroke();
+        // kenar cizgisi js/road-crew.js'deki yama agi ile ayni egri (2.2 x 1.7 m)
+        const edge = (s, jag) => {
+            x.beginPath();
+            for (let i = 0; i <= 72; i++) {
+                const p = i / 72 * Math.PI * 2, w = s * (1 + 0.05 * Math.sin(p * 3 + 0.7) + 0.035 * Math.sin(p * 7 + 2.1) + jag * Math.sin(i * 12.9) * Math.cos(i * 4.1));
+                const a = Math.cos(p) * 0.98 * w, b = Math.sin(p) * 0.74 * w, cs = Math.cos(0.18), sn = Math.sin(0.18);
+                x.lineTo(128 + (a * cs - b * sn) * 116.4, 128 + (a * sn + b * cs) * 150.6);
             }
+            x.closePath();
+        };
+        const grit = (n, cols, r) => { for (let i = 0; i < n; i++) { x.fillStyle = cols[i % cols.length]; x.fillRect(Math.random() * 256, Math.random() * 256, r * (0.5 + Math.random()), r * (0.5 + Math.random())); } };
+        if (patched) {
+            x.save(); edge(1, 0); x.fillStyle = '#363b42'; x.fill(); x.clip();
+            grit(2600, ['#434952', '#2b3037', '#4c525b', '#31363d'], 2.2);
+            x.restore();
+            edge(0.985, 0); x.strokeStyle = 'rgba(12,14,17,0.8)'; x.lineWidth = 4; x.stroke();
+        } else {
+            x.strokeStyle = 'rgba(14,16,20,0.85)';                   // cevreye yayilan catlaklar
+            for (let i = 0; i < 9; i++) {
+                let a = i * 0.7 + 0.2, r = 70;
+                x.lineWidth = 2.4; x.beginPath(); x.moveTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r);
+                for (let k = 0; k < 3; k++) { r += 16; a += Math.sin(i * 7 + k * 5) * 0.12; x.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r); }
+                x.stroke();
+            }
+            x.save(); edge(0.90, 0.05); x.fillStyle = '#4b5059'; x.fill(); x.clip();                       // kirik asfalt agzi
+            grit(500, ['#5b616b', '#363b43'], 3); x.restore();
+            x.save(); edge(0.76, 0.07); x.fillStyle = '#1a1b1e'; x.fill(); x.clip();
+            const g = x.createRadialGradient(134, 142, 14, 128, 128, 96);
+            g.addColorStop(0, 'rgba(74,64,52,0.95)'); g.addColorStop(0.65, 'rgba(46,41,36,0.8)'); g.addColorStop(1, 'rgba(8,8,10,0.95)');
+            x.fillStyle = g; x.fillRect(0, 0, 256, 256);              // dipte toprak ve cakil
+            grit(420, ['#6d6455', '#2c2822', '#857a68'], 4); x.restore();
         }
-        const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+        const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
         return t;
     }
 
@@ -381,30 +403,44 @@ const ExtraVehicles = (function () {
         const holeTex = _makePotholeTex(false);
         const patchTex = _makePotholeTex(true);
         const holeCoords = [
-            [  3.0, -18.0], [ 45.0,  22.0], [-24.0,   3.0],
-            [ 72.0,  45.0], [-93.0, -24.0]
-        ];
+            [  3.0, -18.0, 0], [ 45.0,  22.0, 0], [-24.0,   3.0, 1],
+            [ 72.0,  45.0, 1], [-93.0, -24.0, 0]
+        ];                                                       // son sayi: yol dogu-bati ise 1 (cukurun uzunu hep yola enine)
         potholeGroup = new THREE.Group(); potholeGroup.name = 'City_Potholes';
         const pGeo = new THREE.PlaneGeometry(2.2, 1.7); pGeo.rotateX(-Math.PI / 2);
-        holeCoords.forEach(([px, pz], idx) => {
-            const mat = new THREE.MeshBasicMaterial({ map: holeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+        holeCoords.forEach(([px, pz, ew], idx) => {
+            const mat = new THREE.MeshStandardMaterial({ map: holeTex, roughness: 0.95, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+            const rot = ew ? Math.PI / 2 : 0;
             const mesh = new THREE.Mesh(pGeo, mat);
             mesh.position.set(px, 0.062, pz);
+            mesh.rotation.y = rot;
+            mesh.receiveShadow = true;
             mesh.renderOrder = 5;
             potholeGroup.add(mesh);
-            potholes.push({ id: idx, pos: new THREE.Vector3(px, 0.06, pz), mesh, mat, holeTex, patchTex, patched: false });
+            potholes.push({ id: idx, rot, pos: new THREE.Vector3(px, 0.06, pz), mesh, mat, holeTex, patchTex, patched: false });
         });
         scene.add(potholeGroup);
 
         // 4 adet gecici guvenlik dubasi (yama aninda cukurun etrafina dizilir)
-        const cMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.42 });
-        const cGeo = new THREE.ConeGeometry(0.18, 0.56, 10); cGeo.translate(0, 0.28, 0);
+        const cPart = (geo, y, hex) => { geo.translate(0, y, 0); return { geo, hex: new THREE.Color(hex).convertSRGBToLinear().getHex() }; };
+        const cGeo = _mergeColoredGeos([
+            cPart(new THREE.BoxGeometry(0.40, 0.035, 0.40), 0.018, 0x1b1d21), cPart(new THREE.CylinderGeometry(0.105, 0.150, 0.22, 14), 0.145, 0xf2600c),
+            cPart(new THREE.CylinderGeometry(0.072, 0.106, 0.16, 14), 0.335, 0xf4f4f4), cPart(new THREE.CylinderGeometry(0.030, 0.071, 0.20, 14), 0.515, 0xf2600c)
+        ]);
+        const cMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 });
         for (let i = 0; i < 4; i++) {
             const cm = new THREE.Mesh(cGeo, cMat);
             cm.visible = false; cm.castShadow = true;
             scene.add(cm);
             coneMeshes.push(cm);
         }
+
+        // Olugun dokecegi yeri gosteren halka: hizasizken kirmizi, cukurun ustundeyken yesil
+        const aimG = new THREE.RingGeometry(0.36, 0.52, 36); aimG.rotateX(-Math.PI / 2);
+        const dotG = new THREE.CircleGeometry(0.09, 16); dotG.rotateX(-Math.PI / 2);
+        aimRing = new THREE.Mesh(_mergeLocalGeos([aimG, dotG]), new THREE.MeshBasicMaterial({ color: 0xef4444, toneMapped: false, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8 }));
+        aimRing.renderOrder = 7; aimRing.visible = false;
+        scene.add(aimRing);
 
         // B) 5 Arizali Sokak Lambasi (mevcut sokak lambalarindan secilir)
         faultMarkerGroup = new THREE.Group(); faultMarkerGroup.name = 'Faulty_Lamp_Markers';
@@ -440,8 +476,8 @@ const ExtraVehicles = (function () {
         _buildFallbackBucket();
         _buildWorldJobs();
         if (hasBus) _tryLoadGLB(loader, 'bus', 'assets/bus/city_bus.glb?m=4', blenderBus, busWorldRoot, busWorldSusp, 'Bus_Root');
-        _tryLoadGLB(loader, 'asphalt', 'assets/asphalt/asphalt_truck.glb?m=4', blenderAsphalt, asphaltWorldRoot, asphaltWorldSusp, 'Asphalt_Root');
-        _tryLoadGLB(loader, 'bucket', 'assets/bucket/bucket_truck.glb?m=5', blenderBucket, bucketWorldRoot, bucketWorldSusp, 'Bucket_Root');
+        _tryLoadGLB(loader, 'asphalt', 'assets/asphalt/asphalt_truck.glb?m=8', blenderAsphalt, asphaltWorldRoot, asphaltWorldSusp, 'Asphalt_Root');
+        _tryLoadGLB(loader, 'bucket', 'assets/bucket/bucket_truck.glb?m=9', blenderBucket, bucketWorldRoot, bucketWorldSusp, 'Bucket_Root');
     }
 
     function getTargetBusStop() {
@@ -459,6 +495,20 @@ const ExtraVehicles = (function () {
             if (d < bd) { bd = d; best = p; }
         }
         return best;
+    }
+
+    // Dokum olugunun cukura gore yeri (js/road-crew.js aim); maxDist icinde cukur yoksa null
+    function getPatchAim(maxDist) {
+        const hole = getNearestPothole(maxDist + 5);
+        if (!hole) return null;
+        const a = RoadCrew.aim(hole);
+        return a.d < maxDist ? a : null;
+    }
+    function patchAimText(a) {
+        const p = [];
+        if (Math.abs(a.dz) > 0.25) p.push(Math.abs(a.dz).toFixed(1) + ' m ' + (a.dz > 0 ? 'İLERİ' : 'GERİ'));
+        if (Math.abs(a.dx) > 0.25) p.push(Math.abs(a.dx).toFixed(1) + ' m ' + (a.dx > 0 ? 'SOLA' : 'SAĞA'));
+        return p.join(' • ');
     }
 
     function getNearestFaultyLamp(maxDist = Infinity) {
@@ -610,7 +660,7 @@ const ExtraVehicles = (function () {
                     let ok = true;
                     for (let s = 0; s < 3 && ok; s++) for (let i = 1; i <= 24 && ok; i++) ok = !_boomBlocked(_pathPose(plan, s, i / 24, _bpQ), env);
                     if (!ok) continue;
-                    plan.dur = [3.0, 0.6 + Math.abs(yaw) / 1.0, 2.2];
+                    plan.dur = [1.8, 0.3 + Math.abs(yaw) / 1.7, 1.4];
                     return plan;
                 }
             }
@@ -628,48 +678,135 @@ const ExtraVehicles = (function () {
         return reach;
     }
 
-    // Sepetteki teknisyen: temizlik gorevlisi modelinin kopyasi, yalnizca calisma sirasinda gorunur
-    let techSource = null, tech = null;
-    function setTechnicianModel(src) { techSource = src; _attachTechnician(); }
-    function _attachTechnician() {
-        if (!techSource || !blenderBucket.basket) return;
-        if (!tech) {
-            const root = techSource.clone(true), n = s => root.getObjectByName(s);
-            root.traverse(o => {
-                if (!o.isSkinnedMesh) return;
-                o.bind(new THREE.Skeleton(o.skeleton.bones.map(b => n(b.name)), o.skeleton.boneInverses), o.bindMatrix);
-                o.frustumCulled = false;
-            });
-            tech = {
-                id: 2, root, pelvis: n('Pelvis'), torsoGroup: n('Torso'), headGroup: n('Head'),
-                leftArm: { shoulder: n('Shoulder_R'), elbow: n('Elbow_R') }, rightArm: { shoulder: n('Shoulder_L'), elbow: n('Elbow_L') },
-                leftLeg: { hip: n('Hip_R'), knee: n('Knee_R') }, rightLeg: { hip: n('Hip_L'), knee: n('Knee_L') }
-            };
-            tech.pelvisBaseY = tech.pelvis.position.y;
-            root.visible = false;
+    // Ucuncu gorevli: yolda soforun yaninda oturur; iste kapidan iner, aracin onunden dolasip basamaktan sepete cikar
+    let techSource = null, tech = null, techCab = null, gate = null, operatorSource = null, operator = null;
+    function setWorkerModels(a, b) {
+        techSource = a; operatorSource = b;
+        _attachTechnician(); _attachOperator();
+        RoadCrew.setSource(b);
+    }
+    // Kuledeki kabinde oturan operator: kule donunce onunla doner, elleri kumanda kollarinda
+    const LEVER = { x: 0.46, dx: 0.10, y: 0.885, z: 0.295 };
+    function _attachOperator() {
+        if (!operatorSource || !blenderBucket.turret) return;
+        if (!operator) {
+            operator = cloneWorkerRig(operatorSource, 4);
+            operator.group.scale.setScalar(0.95);
+            [operator.leftLeg, operator.rightLeg].forEach(l => l.knee.scale.setScalar(0.001));   // baldirlar dolu govdenin icinde kalir, cizilmez
+            operator.railGrip = new THREE.Vector3();
         }
-        tech.root.position.set(0.49, -BOOM.drop, 0);
-        blenderBucket.basket.add(tech.root);
+        operator.group.position.set(LEVER.x, -0.355, -0.06);
+        operator.group.rotation.set(0, 0, 0);
+        blenderBucket.turret.add(operator.group);
+        _poseOperator(0, 1);
+    }
+    function _poseOperator(elapsed, k) {
+        const o = operator, busy = !!activeJob && activeJob.kind === 'bucket' && !(activeJob.step === 3.5);
+        setWorkerSeatedPose(o, elapsed, k);
+        const up = busy ? Math.max(0, Math.min(1, (boomPose.t1 + 0.1) * 1.2)) : 0;
+        _lerpRot(o.headGroup, -0.42 * up, busy ? Math.sin(elapsed * 0.9) * 0.15 : o.headGroup.rotation.y, 0, k);
+        [[o.leftArm, -1], [o.rightArm, 1]].forEach(([arm, s]) => {
+            o.railGrip.set(LEVER.x + s * LEVER.dx, LEVER.y, LEVER.z + (busy ? Math.sin(elapsed * 2.1 + s) * 0.018 : 0));
+            _gripRailIK(o, arm, 1);
+        });
+    }
+    function _attachTechnician() {
+        if (!techSource || !techCab) return;
+        if (!tech) tech = cloneWorkerRig(techSource, 2);
+        Crew.sit(tech, techCab);
+    }
+    // Yerden sepete cikis: tutunma ve basma noktalari arac ekseninde (blender/build_bucket_truck.py basamak ve sepet olculeri). Yuz araca donuk.
+    function _basketKeys(gy) {
+        const P = -Math.PI / 2, FL = 1.225, R1 = 0.515, R2 = 0.815, TOP = 1.37;
+        const rear = y => [1.07, y, -0.99], front = y => [1.07, y, -0.41];
+        return [
+            { d: 0,    p: [1.76, gy, -0.62],        yaw: P, lean: 0.05, F: [[1.69, gy, -0.715], [1.69, gy, -0.525]],     H: [null, front(1.72)] },
+            { d: 0.50, p: [1.68, gy + 0.02, -0.62], yaw: P, lean: 0.14, F: [[1.66, gy, -0.715], [1.27, R1, -0.54]],      H: [rear(1.72), front(1.72)] },
+            { d: 0.46, p: [1.54, 0.34, -0.62],      yaw: P, lean: 0.20, F: [[1.27, R2, -0.68], [1.27, R1, -0.54]],       H: [rear(2.00), front(1.85)] },
+            { d: 0.46, p: [1.44, 0.70, -0.62],      yaw: P, lean: 0.24, F: [[1.27, R2, -0.68], [1.16, TOP, -0.54]],      H: [rear(2.05), front(2.22)] },
+            { d: 0.40, p: [1.28, 0.98, -0.63],      yaw: P, lean: 0.26, F: [[1.06, 1.68, -0.76], [1.15, TOP, -0.54]],    H: [rear(2.25), front(2.25)] },
+            { d: 0.40, p: [1.02, 1.18, -0.68],      yaw: P, lean: 0.20, F: [[0.78, FL, -0.84], [1.15, TOP, -0.54]],      H: [rear(2.25), front(2.25)] },
+            { d: 0.40, p: [0.86, 1.21, -0.72],      yaw: P, lean: 0.12, F: [[0.74, FL, -0.84], [1.06, 1.68, -0.60]],     H: [rear(2.25), front(2.25)] },
+            { d: 0.42, p: [0.61, FL, -0.72],        yaw: P, lean: 0.03, F: [[0.60, FL, -0.82], [0.60, FL, -0.62]],       H: [null, null] }
+        ];
+    }
+    const _gh = new THREE.Vector3(), LADDER = [1.76, -0.62];
+    const _latch = () => gate.node.localToWorld(_gh.set(0.02, 1.90, 0.48));
+    // Kapidan one, aracin onunden sol yana; onu kapaliysa arkadan dolasir
+    function _wayToLadder() {
+        const front = [[-1.85, 3.5], [-1.35, 4.25], [1.35, 4.25], [1.85, 3.5], [1.86, 0.2]], back = [[-1.90, 0], [-1.85, -3.75], [1.75, -3.85], [2.02, -2.6]];
+        const blocked = pts => pts.some(([x, z]) => {
+            const w = truckLocalToWorldXZ(x, z);
+            return worldColliders.some(c => c.active && c.h > 0.3 && (c.type === 'circle' ? Math.hypot(w.x - c.cx, w.z - c.cz) < c.r + 0.35 : Math.abs(w.x - c.cx) < c.hx + 0.35 && Math.abs(w.z - c.cz) < c.hz + 0.35))
+                || trafficVehicles.some(v => v.group.visible && Math.hypot(w.x - v.group.position.x, w.z - v.group.position.z) < 2.6);
+        });
+        return blocked(front) && !blocked(back) ? back : front;
+    }
+    function* _boardBasket() {
+        const w = tech, say = s => { const el = document.getElementById('status-msg'); if (el) el.textContent = s; };
+        yield* Crew.exitCab(w, techCab);
+        yield* Crew.walk(w, _wayToLadder().concat([LADDER]), Crew.WALK);
+        yield* Crew.face(w, vehicle.heading - Math.PI / 2);
+        say('💡 Teknisyen sepete çıkıyor...');
+        gate.want = 1;
+        for (let t = 0; t < 0.2; t += Crew.dt) {
+            Crew.moveDoor(gate); Crew.idle(w, t, { arms: false, lean: 0.10 });
+            if (gate.u < 0.6) Crew.grip(w, w.rightArm, _latch(), Math.min(1, Crew.dt * 14));
+            yield;
+        }
+        Crew.reparent(w, bucketWorldSusp);
+        const gy = bucketWorldSusp.worldToLocal(Crew.W(LADDER[0], LADDER[1])).y;
+        yield* Crew.climb(w, _basketKeys(gy), false, () => Crew.moveDoor(gate));
+        gate.want = 0;
+        while (gate.u > 0) { Crew.moveDoor(gate); Crew.idle(w, 0, { arms: false }); Crew.grip(w, w.rightArm, _latch(), Math.min(1, Crew.dt * 10)); yield; }
+        Crew.reparent(w, blenderBucket.basket);
+        say('💡 Hidrolik sepet arızalı sokak lambasına yükseliyor...');
+    }
+    function* _leaveBasket() {
+        const w = tech;
+        Crew.reparent(w, bucketWorldSusp);
+        yield* Crew.face(w, -Math.PI / 2);
+        gate.want = 1;
+        while (gate.u < 1) { Crew.moveDoor(gate); Crew.idle(w, 0, { arms: false }); if (gate.u < 0.6) Crew.grip(w, w.rightArm, _latch(), Math.min(1, Crew.dt * 12)); yield; }
+        const gy = bucketWorldSusp.worldToLocal(Crew.W(LADDER[0], LADDER[1])).y;
+        yield* Crew.climb(w, _basketKeys(gy), true);
+        Crew.reparent(w, scene);
+        gate.want = 0;
+        while (gate.u > 0) { Crew.moveDoor(gate); Crew.idle(w, 0, { arms: false }); if (gate.u < 0.7) Crew.grip(w, w.rightArm, _latch(), Math.min(1, Crew.dt * 12)); yield; }
+        const way = _wayToLadder().reverse();
+        yield* Crew.walk(w, way[0][1] < -1 ? way : way.slice(0, -1).concat([[-2.10, 2.4]]), Crew.WALK);
+        yield* Crew.enterCab(w, techCab);
     }
     function _poseTechnician(elapsed, working, face) {
-        if (!tech) return;
-        tech.root.visible = true;
-        tech.root.rotation.y = _lerpVal(tech.root.rotation.y, Math.PI + face, 0.10);
-        if (!working) { setWorkerOperateControlPose(tech, elapsed); return; }
+        if (!tech || !techCab) return;
+        const g = tech.group;
+        Crew.turnTo(tech, Math.PI + face, 4);
+        g.position.x = _lerpVal(g.position.x, 0.49, Crew.dt * 4); g.position.z = _lerpVal(g.position.z, 0, Crew.dt * 4);
+        if (!working) { setWorkerOperateControlPose(tech, elapsed); Crew.stand(tech); return; }
         const k = 0.14, tw = Math.sin(elapsed * 9) * 0.10;
         tech.pelvis.position.y = _lerpVal(tech.pelvis.position.y, tech.pelvisBaseY, k);
         _lerpRot(tech.pelvis, 0, 0, 0, k);
         _lerpRot(tech.torsoGroup, 0.06, 0, 0, k);
         _lerpRot(tech.headGroup, -0.24, 0, 0, k);
-        [[tech.leftLeg, -0.05], [tech.rightLeg, 0.05]].forEach(([l, z]) => { _lerpRot(l.hip, 0, 0, z, k); _lerpRot(l.knee, 0.04, 0, 0, k); });
         _lerpRot(tech.leftArm.shoulder, -1.72, 0, 0.16, k);
         _lerpRot(tech.leftArm.elbow, -0.34, 0, 0, k);
         _lerpRot(tech.rightArm.shoulder, -1.80 + tw, 0, -0.14 + tw, k);
         _lerpRot(tech.rightArm.elbow, -0.46 - tw, 0, 0, k);
+        Crew.stand(tech);
     }
 
-    const FEET_T = 0.9, FIX_T = 2.4, DOWN = 1.3;      // ayak inisi, tamir suresi, inis hiz carpani
-    function _updateBucketJob(job, elapsed) {
+    const FEET_T = 0.9, FIX_T = 1.4, DOWN = 1.7;      // ayak inisi, tamir suresi, inis hiz carpani
+    function _updateBucketJob(job, elapsed, dt) {
+        Crew.dt = Math.min(0.05, dt) * Crew.PACE;
+        bucketWorldRoot.updateMatrixWorld(true);
+        // Asama 0: teknisyen sepete cikar (ayaklar bu sirada iner), 1: sepet calisir, 2: teknisyen kabine doner
+        if (job.stage !== 1) {
+            job.st += Crew.dt;
+            boomPose.feet = job.stage === 0 ? _ease(job.st / FEET_T) : 1 - _ease((job.st - 3.6) / FEET_T);
+            if (!job.script.next().done) return false;
+            if (job.stage === 2) return true;
+            job.stage = 1; job.t = FEET_T;
+        }
         const [d0, d1, d2] = job.plan.dur, up = d0 + d1 + d2;
         const back = job.t > FEET_T + up + FIX_T;
         // Ortak yol degiskeni: 0 = park, up = lambada; inis ayni yolun tersidir
@@ -678,7 +815,7 @@ const ExtraVehicles = (function () {
         else if (s < d0) _pathPose(job.plan, 0, s / d0, boomPose);
         else if (s < d0 + d1) _pathPose(job.plan, 1, (s - d0) / d1, boomPose);
         else _pathPose(job.plan, 2, (s - d0 - d1) / d2, boomPose);
-        boomPose.feet = back ? 1 - _ease(-s / DOWN / FEET_T) : _ease(job.t / FEET_T);
+        boomPose.feet = 1;
         const working = !back && s >= up - 0.3;
         _poseTechnician(elapsed, working, s > d0 + d1 ? job.plan.goal.face : 0);
 
@@ -694,12 +831,69 @@ const ExtraVehicles = (function () {
             const st = document.getElementById('status-msg');
             if (st) st.textContent = '✨ Sokak lambası onarıldı! Sepet iniyor...';
         }
-        return back && s <= -FEET_T * DOWN;
+        if (back && s <= 0) {
+            if (!tech || !techCab) return true;
+            _applyBoomPose(); bucketWorldRoot.updateMatrixWorld(true);
+            job.stage = 2; job.st = 0; job.script = _leaveBasket();
+            const st = document.getElementById('status-msg');
+            if (st) st.textContent = '💡 Teknisyen iniyor, araca dönüyor...';
+        }
+        return false;
     }
     function _stowBoom() {
         Object.assign(boomPose, STOW, { feet: 0 });
         _applyBoomPose();
-        if (tech) tech.root.visible = false;
+        if (gate) { gate.u = gate.want = 0; Crew.setDoor(gate); }
+        if (tech && techCab) Crew.sit(tech, techCab);
+    }
+
+    // --- 6. Is kamerasi: neye, nereden bakilacagi (js/camera-ui.js _updateJobCamera) ---
+    // Iki evre: 'kapi' (gorevli sag kapidan iner/biner, kamera sag arkada) ve 'is' (sepet ya da cukur). Evre degisince kamera yumusakca doner.
+    const view = { look: new THREE.Vector3(), framed: new THREE.Vector3(), points: [], yaws: [], dist: 10, pitch: 0.3, phase: '' };
+    const _bk = new THREE.Vector3(), _bl = new THREE.Vector3();
+    const _spot = (lx, lz, y) => { const s = truckLocalToWorldXZ(lx, lz); s.y = vehicle.pos.y + y; return s; };
+    function getJobView() {
+        if (!activeJob || activeJob.kind === 'bus') return null;
+        const first = view.job !== activeJob, p = vehicle.pos, H = vehicle.heading, bucket = activeJob.kind === 'bucket';
+        const l = activeJob.target.pos, man = bucket ? (activeJob.stage !== 1 && tech ? tech.group : null) : RoadCrew.body;
+        view.job = activeJob;
+        if (man) man.getWorldPosition(_bl).setY(p.y + 1.2);
+        const at = man ? worldToTruckLocalXZ(_bl) : null;
+        const door = !!at && (bucket ? at.x < (view.phase === 'kapi' ? 0.3 : -0.3) : at.z > (view.phase === 'kapi' ? -0.8 : -0.2));
+        const phase = door ? 'kapi' : 'is';
+        if (first || phase !== view.phase) {
+            view.phase = phase;
+            const R = H + Math.PI + 0.85, side = Math.atan2(l.x - p.x, l.z - p.z);           // R: sag arka capraz
+            if (door) {
+                view.framed.copy(_spot(-1.2, 1.4, 1.5));
+                view.points = [_spot(-1.9, 2.4, 1.2), _spot(-1.8, 0.5, 1.2)];
+                view.yaws = [[R, 0], [R + 0.5, 0.1]];
+                view.far = 7.4; view.pitch = 0.22;
+            } else if (bucket) {                                                                // hem arac hem sepet kadraja girer, basamak solda
+                view.framed.set(_mix(p.x, l.x, 0.5), p.y + 3.5, _mix(p.z, l.z, 0.5));
+                view.points = [new THREE.Vector3(l.x, 5.6, l.z), _spot(0, 0, 2.2), _spot(1.8, -0.6, 1.4)];
+                view.yaws = [[H + Math.PI - 0.75, 0], [side + Math.PI / 2, 0.4], [side - Math.PI / 2, 0.4], [side + Math.PI, 0.9]];
+                view.far = 9.8 + Math.hypot(l.x - p.x, l.z - p.z) * 0.35; view.pitch = 0.16;
+            } else {
+                view.framed.set(_mix(p.x, l.x, 0.78), p.y + 0.9, _mix(p.z, l.z, 0.78));
+                view.points = [new THREE.Vector3(l.x, 0.9, l.z), _spot(-1.9, -2.0, 1.2), _spot(-1.3, -4.8, 1.2)];
+                view.yaws = [[R, 0], [H + Math.PI - 0.85, 0.7]];
+                view.far = 7.6; view.pitch = 0.36;
+            }
+        }
+        if (first) view.dist = view.far;
+        view.dist = _lerpVal(view.dist, bucket && !door && activeJob.stage !== 1 ? 8.4 : view.far * (view.near || 1), Crew.dt * 1.5);
+        if (door) view.look.copy(view.framed).lerp(_bl, 0.55);
+        else if (bucket) {
+            blenderBucket.basket.getWorldPosition(_bk);
+            const u = _ease((_bk.y - 2.2) / 3.0);
+            view.look.set(_mix(p.x, _bk.x, 0.5 * u), p.y + _mix(1.8, 3.5, u), _mix(p.z, _bk.z, 0.5 * u));
+            if (man) view.look.lerp(_bl.setY(view.look.y), 0.45);
+        } else {
+            view.look.copy(view.framed);
+            if (man) view.look.lerp(_bl.setY(view.look.y), 0.38);                               // gorevli uzaktayken kamera ona dogru kayar
+        }
+        return view;
     }
 
     function triggerAction() {
@@ -735,19 +929,26 @@ const ExtraVehicles = (function () {
                 if (typeof showRadioToast === 'function') showRadioToast('❄️ Karlı havada sıcak asfalt yaması yapılamaz.');
                 return true;
             }
-            const hole = getNearestPothole(9.0);
-            if (!hole || !stopped) return false;
+            const aim = getPatchAim(9);
+            if (!aim || !stopped || !RoadCrew.ready()) return false;
+            if (!aim.ok) {
+                if (typeof showRadioToast === 'function') showRadioToast('🎯 Asfalt tam çukurun üstüne dökülmeli: ' + patchAimText(aim));
+                return true;
+            }
+            const hole = aim.hole;
+            vehicle.speed = 0;
             activeJob = { kind: 'asphalt', target: hole, t: 0 };
             state.isAnimating = true;
             state.hazardsOn = true;
-            // 4 dubayi cukurun kosesine yerlestir
-            [[-1.3, -1.1], [1.3, -1.1], [-1.3, 1.1], [1.3, 1.1]].forEach(([ox, oz], i) => {
-                coneMeshes[i].position.set(hole.pos.x + ox, 0.04, hole.pos.z + oz);
-                coneMeshes[i].visible = true;
+            // Dubalar calisma alaninin arkasina ve trafik tarafina dizilir (kamyon ekseninde)
+            [[-1.7, -6.5], [0.1, -6.9], [1.9, -6.4], [2.1, -4.3]].forEach(([lx, lz], i) => {
+                const c = coneMeshes[i], w = truckLocalToWorldXZ(lx, lz);
+                c.position.set(w.x, walkGroundY(w.x, w.z), w.z);
+                c.scale.setScalar(0.01); c.visible = true;
             });
-            if (typeof audio.playCompactor === 'function') audio.playCompactor(3.0);
+            RoadCrew.start(hole);
             const st = document.getElementById('status-msg');
-            if (st) st.textContent = '🛣️ Dubalar dizildi! Sıcak asfalt yama dökülüp sıkıştırılıyor...';
+            if (st) st.textContent = '🛣️ Sıcak asfalt çukura dökülüyor, görevli iniyor...';
             return true;
         }
 
@@ -760,17 +961,24 @@ const ExtraVehicles = (function () {
                 if (typeof showRadioToast === 'function') showRadioToast('💡 Sepet buradan yetişmiyor. Kaldırıma biraz daha yanaşın ya da birkaç metre ilerleyin.');
                 return true;
             }
-            activeJob = { kind: 'bucket', target: lamp, plan, t: 0, repaired: false, step: -1 };
+            const crew = tech && techCab;
+            activeJob = { kind: 'bucket', target: lamp, plan, t: 0, st: 0, stage: crew ? 0 : 1, script: crew ? _boardBasket() : null, repaired: false, step: -1 };
             state.isAnimating = true;
             state.hazardsOn = true;
             const st = document.getElementById('status-msg');
-            if (st) st.textContent = '💡 Hidrolik sepet arızalı sokak lambasına yükseliyor...';
+            if (st) st.textContent = crew ? '💡 Teknisyen araçtan iniyor, denge ayakları açılıyor...' : '💡 Hidrolik sepet arızalı sokak lambasına yükseliyor...';
             return true;
         }
         return false;
     }
 
     function update(dt, elapsed) {
+        const act = getVehicleStore(state.activeVehicle);
+        if (act && act.rearFenders) {                                 // arka camurluklar iki arka tekeri izler
+            const l = act.wheelNodes[2], r = act.wheelNodes[3], yl = l.position.y - l.userData.baseY, yr = r.position.y - r.userData.baseY;
+            act.rearFenders.position.y = act.rearFenders.userData.baseY + (yl + yr) / 2;
+            act.rearFenders.rotation.z = Math.atan2(yl - yr, 1.88);
+        }
         // Cukurlar karli havada gizli
         if (potholeGroup) potholeGroup.visible = (state.weather !== 2);
 
@@ -803,6 +1011,21 @@ const ExtraVehicles = (function () {
         blenderBus.doorAmt += (dTarget - blenderBus.doorAmt) * Math.min(1, dt * 4.5);
         blenderBus.doorLeaves.forEach(l => { l.node.rotation.y = l.dir * blenderBus.doorAmt * 1.48; });
 
+        // Dokum halkasi, araclardaki ekip
+        const aim = state.activeVehicle === 'asphalt' && !activeJob ? getPatchAim(14) : null;
+        aimRing.visible = !!aim;
+        if (aim) {
+            const w = truckLocalToWorldXZ(0, RoadCrew.POUR_Z);
+            aimRing.position.set(w.x, Math.max(0.075, walkGroundY(w.x, w.z) + 0.03), w.z);
+            aimRing.material.color.setHex(aim.ok ? 0x12d14e : 0xf01818);
+            aimRing.scale.setScalar(aim.ok ? 1 + Math.sin(elapsed * 6) * 0.06 : 1);
+        }
+        if (state.activeVehicle === 'asphalt') RoadCrew.idle(dt, elapsed);
+        else if (state.activeVehicle === 'bucket') {
+            if (operator) _poseOperator(elapsed, Math.min(1, dt * 6));
+            if (tech && techCab && !activeJob) Crew.seated(tech, elapsed, Math.min(1, dt * 6));
+        }
+
         // Aktif is akisi
         if (!activeJob) return;
         activeJob.t += dt;
@@ -825,13 +1048,8 @@ const ExtraVehicles = (function () {
                 if (typeof updateMissionUI === 'function') updateMissionUI();
             }
         } else if (activeJob.kind === 'asphalt') {
-            if (Math.random() < dt * 7.0 && typeof makePuffSprite === 'function') {
-                const p = makePuffSprite(0xcbd5e1, 0.30);
-                p.position.set(activeJob.target.pos.x + (Math.random() - 0.5), 0.25, activeJob.target.pos.z + (Math.random() - 0.5));
-                p.scale.setScalar(0.85); scene.add(p);
-                dustPuffs.push({ mesh: p, life: 0, baseSize: 0.85, baseOpacity: 0.30 });
-            }
-            if (activeJob.t >= 3.2) {
+            coneMeshes.forEach((c, i) => c.scale.setScalar(Math.max(0.01, _ease((activeJob.t - 0.25 * i) / 0.35))));
+            if (RoadCrew.update(dt)) {
                 activeJob.target.patched = true;
                 activeJob.target.mat.map = activeJob.target.patchTex;
                 activeJob.target.mat.needsUpdate = true;
@@ -846,7 +1064,7 @@ const ExtraVehicles = (function () {
                 if (typeof updateMissionUI === 'function') updateMissionUI();
             }
         } else if (activeJob.kind === 'bucket') {
-            const done = _updateBucketJob(activeJob, elapsed);
+            const done = _updateBucketJob(activeJob, elapsed, dt);
             _applyBoomPose();
             if (done) {
                 _stowBoom();
@@ -865,6 +1083,7 @@ const ExtraVehicles = (function () {
     function reset() {
         activeJob = null;
         _stowBoom();
+        RoadCrew.reset();
         potholes.forEach(p => { p.patched = false; p.mat.map = p.holeTex; p.mat.needsUpdate = true; });
         faultyLamps.forEach(l => { l.fixed = false; });
         coneMeshes.forEach(c => { c.visible = false; });
@@ -874,7 +1093,10 @@ const ExtraVehicles = (function () {
 
     return {
         init, update, reset, triggerAction,
-        getTargetBusStop, getNearestPothole, getNearestFaultyLamp, getReachableLamp, setTechnicianModel,
+        getTargetBusStop, getNearestPothole, getNearestFaultyLamp, getReachableLamp, setWorkerModels,
+        getPatchAim, patchAimText, getJobView,
+        // Yolda yuruyen gorevli (trafik ona carpmaz)
+        get crewOutside() { return RoadCrew.outside || (activeJob && tech && tech.group.parent === scene ? tech.group : null); },
         potholes, faultyLamps
     };
 })();

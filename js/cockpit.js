@@ -440,6 +440,8 @@ function _installBlenderCockpit(root, light, detail) {
         sideWindowWeatherMeshes.push(leftWin, rightWin);
     }
 
+    _buildCabComfort(root);
+
     // Direksiyon: fizik kodu rotation.z ile dondurur
     const wheel = root.getObjectByName('Steering_Wheel');
     wheel.rotation.order = 'XYZ';
@@ -474,6 +476,70 @@ function _installBlenderCockpit(root, light, detail) {
     cockpitGLB.loaded = true;
 }
 
+// Yan camlar (surucununki kapinin icine iner), tavan LED seridi ve radyonun kucuk ekrani
+const SIDE_PANE = { w: 1.24, h: 0.825, y: 2.1475, z: 2.68, x: 1.096, travel: 0.80 };
+function _buildCabComfort(root) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 170;
+    const x = c.getContext('2d');
+    x.fillStyle = 'rgba(150, 196, 190, 0.14)'; x.fillRect(0, 0, 256, 170);          // yesilimsi cam
+    [[20, 34], [70, 10], [150, 46], [214, 8]].forEach(([a, b]) => {                    // egik gokyuzu yansimasi
+        const g = x.createLinearGradient(a, 0, a + b, 0);
+        g.addColorStop(0, 'rgba(255,255,255,0.05)'); g.addColorStop(0.5, 'rgba(255,255,255,0.13)'); g.addColorStop(1, 'rgba(255,255,255,0.05)');
+        x.fillStyle = g;
+        x.beginPath(); x.moveTo(a, 0); x.lineTo(a + b, 0); x.lineTo(a + b - 46, 170); x.lineTo(a - 46, 170); x.fill();
+    });
+    x.fillStyle = 'rgba(214, 244, 238, 0.85)'; x.fillRect(0, 0, 256, 4);              // camin parlak ust kenari
+    x.fillStyle = 'rgba(40, 70, 66, 0.55)'; x.fillRect(0, 4, 256, 3);
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    const mat = cockpitGLB.paneMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const geo = new THREE.PlaneGeometry(SIDE_PANE.w, SIDE_PANE.h);
+    [1, -1].forEach(s => {
+        const p = new THREE.Mesh(geo, mat);
+        p.name = s > 0 ? 'Side_Pane_L' : 'Side_Pane_R';
+        p.position.set(s * SIDE_PANE.x, SIDE_PANE.y, SIDE_PANE.z);
+        p.rotation.y = -s * Math.PI / 2;
+        p.renderOrder = 2;
+        p.frustumCulled = false;
+        root.add(p);
+        if (s > 0) cockpitGLB.driverPane = p;
+    });
+
+    // On cam ustunde iki parca LED serit: surucunun gozunun onunde, yandigi hemen gorulur
+    const housing = new THREE.MeshBasicMaterial({ color: 0x2a2d31 });
+    const led = cockpitGLB.ledMat = new THREE.MeshBasicMaterial({ color: 0x8b8b84 });
+    const y = 2.655, z = 3.56 - COCKPIT_WS.slope * (y - 1.56) - 0.045;
+    [-0.56, 0.56].forEach(cx => {
+        const h = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.040, 0.030), housing);
+        const l = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.022, 0.012), led);
+        h.position.set(cx, y, z); l.position.set(cx, y, z - 0.018);
+        h.frustumCulled = l.frustumCulled = false;
+        root.add(h, l);
+    });
+    cockpitGLB.housingMat = housing;
+
+    // Tavan rafindaki radyonun ekrani: navigasyon dokusunun radyo seridini paylasir
+    const rg = new THREE.PlaneGeometry(0.20, 0.028), uv = rg.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) > 0.5 ? 1 - 206 / 320 : 1 - 268 / 320);
+    const scr = cockpitGLB.radioScreen = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ map: Tex.gpsTex }));
+    scr.position.set(0.52, 2.771, 2.858);
+    scr.rotation.set(-0.105, Math.PI, 0, 'YXZ');
+    scr.visible = false;
+    scr.frustumCulled = false;
+    root.add(scr);
+}
+
+function _updateCabComfort(tod) {
+    const open = state.windowOpenAmt || 0, dy = -open * SIDE_PANE.travel;
+    cockpitGLB.driverPane.position.y = SIDE_PANE.y + dy;
+    if (sideWindowWeatherMeshes[0]) sideWindowWeatherMeshes[0].position.y = SIDE_PANE.y + dy;
+    cockpitGLB.paneMat.color.setHex(tod === 2 ? 0x46586a : (tod === 1 ? 0xd8b79c : 0xffffff));
+    cockpitGLB.ledMat.color.setHex(state.domeLightOn ? 0xfff1cf : (tod === 2 ? 0x1d2126 : 0x8b8b84));
+    cockpitGLB.housingMat.color.setHex(tod === 2 ? 0x0c0e11 : 0x2a2d31);
+    cockpitGLB.radioScreen.visible = !!state.radioOn;
+}
+
 // ------------------------------------------------------------------------------------------
 // Isik: gunduz / aksamustu / gece + hava durumu (her karede, sadece kokpit kamerasinda)
 // ------------------------------------------------------------------------------------------
@@ -504,15 +570,11 @@ function updateBlenderCockpit() {
         u.uSunCol.value.set(sunLight.color.r, sunLight.color.g, sunLight.color.b).multiplyScalar(s);
     }
     cockpitGLB.decalMat.color.setHex(m.icon);
-    const domeVal = state.domeLightOn ? (state.timeOfDay === 2 ? 1.45 : 0.45) : 0.0;
+    const domeVal = state.domeLightOn ? (state.timeOfDay === 2 ? 1.9 : 1.5) : 0.0;
     u.uDomeGlow.value.set(1.0, 0.88, 0.68).multiplyScalar(domeVal);
     cockpitGLB.domeMat.color.setHex(state.domeLightOn ? 0xfff3c4 : m.dome);
 
-    // Sol surucu cami acilinca yan yagis katmani yumusakca asagi iner
-    if (typeof sideWindowWeatherMeshes !== 'undefined' && sideWindowWeatherMeshes[0]) {
-        const wOpen = state.windowOpenAmt || 0;
-        sideWindowWeatherMeshes[0].position.y = 2.1475 - wOpen * 0.56;
-    }
+    _updateCabComfort(state.timeOfDay);
     const ptoOn = state.sweeperActive || state.isAnimating || (state.activeVehicle === 'snowplow' && state.plowDown);
     cockpitGLB.ptoMat.color.setHex(ptoOn ? 0x22c55e : 0x14532d);
     if (cockpitGLB.idleMirrorMat) cockpitGLB.idleMirrorMat.color.setRGB(m.sky[0] * 0.85, m.sky[1] * 0.85, m.sky[2] * 0.85);

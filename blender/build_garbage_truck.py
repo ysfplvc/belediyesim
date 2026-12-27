@@ -619,8 +619,9 @@ def _paint_inner(obj):
     me.update()
 
 
-def _carve_cab_shell(cab_yz, mats):
-    """Hollow the solid cab and cut real window openings. Returns (outer_bm, inner_bm)."""
+def _carve_cab_shell(cab_yz, mats, door=False):
+    """Hollow the solid cab and cut real window openings. Returns (outer_bm, inner_bm).
+    door=True: yolcu (-X) kapisi govdeden ayrilir, ayak boslugu acilir; (outer, inner, kapi_dis, kapi_ic) doner."""
     def temp_obj(name, bm):
         me = bpy.data.meshes.new(name)
         me.materials.append(mats["cab_white"])
@@ -652,6 +653,11 @@ def _carve_cab_shell(cab_yz, mats):
         bm_add_box_clean(sw, (sx * 1.13, SIDE_Y, SIDE_Z), (0.20, 1.34, 0.70), mat_idx=1)
         cutters.append(sw)
 
+    if door:
+        well = bmesh.new()
+        bm_add_box_clean(well, (-0.70, -3.00, 1.18), (0.81, 0.60, 0.40), mat_idx=1)
+        cutters.append(well)
+
     outer_pts, inner_pts = _outline_band(_door_outline(), 0.011)
     for sx in (-1, 1):
         g = bmesh.new()
@@ -675,29 +681,45 @@ def _carve_cab_shell(cab_yz, mats):
         mod.solver = 'EXACT'
         mod.material_mode = 'INDEX'
         mod.object = co
+    parts = [ob]
+    if door:                                     # ayni kabuk, kapi prizmasiyla: govde = fark, kapi = kesisim
+        prism = bmesh.new()
+        bm_add_extruded_profile_x(prism, _door_outline(), -1.30, -1.09, mat_idx=0)
+        po = temp_obj("_tmp_cab_door", prism)
+        leaf = ob.copy()
+        leaf.data = ob.data.copy()
+        bpy.context.scene.collection.objects.link(leaf)
+        tmp_objs += [po, leaf]
+        parts.append(leaf)
+        for o, op in ((ob, 'DIFFERENCE'), (leaf, 'INTERSECT')):
+            mod = o.modifiers.new("door", 'BOOLEAN')
+            mod.operation, mod.solver, mod.material_mode, mod.object = op, 'EXACT', 'INDEX', po
     bpy.context.view_layer.update()
-    ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    res = bmesh.new()
-    res.from_mesh(ev.to_mesh())
-    ev.to_mesh_clear()
-    bad = sum(1 for e in res.edges if len(e.link_faces) != 2)
-    assert bad == 0, f"cab shell not watertight after cut: {bad}"
-    bmesh.ops.recalc_face_normals(res, faces=res.faces)
-    outer, inner = bmesh.new(), res.copy()
-    bmesh.ops.delete(inner, geom=[f for f in inner.faces if f.material_index != 1], context='FACES')
-    bmesh.ops.delete(res, geom=[f for f in res.faces if f.material_index == 1], context='FACES')
-    for f in res.faces:
-        f.material_index = 1 if f.material_index == 2 else 0
-    _merge_bmesh(outer, res)
-    res.free()
-    for f in inner.faces:
-        f.material_index = 0
+    out = []
+    for o in parts:
+        ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        res = bmesh.new()
+        res.from_mesh(ev.to_mesh())
+        ev.to_mesh_clear()
+        bad = sum(1 for e in res.edges if len(e.link_faces) != 2)
+        assert bad == 0, f"cab shell not watertight after cut: {bad}"
+        bmesh.ops.recalc_face_normals(res, faces=res.faces)
+        outer, inner = bmesh.new(), res.copy()
+        bmesh.ops.delete(inner, geom=[f for f in inner.faces if f.material_index != 1], context='FACES')
+        bmesh.ops.delete(res, geom=[f for f in res.faces if f.material_index == 1], context='FACES')
+        for f in res.faces:
+            f.material_index = 1 if f.material_index == 2 else 0
+        _merge_bmesh(outer, res)
+        res.free()
+        for f in inner.faces:
+            f.material_index = 0
+        assert len(inner.faces) > 0
+        out += [outer, inner]
     for o in tmp_objs:
         me = o.data
         bpy.data.objects.remove(o, do_unlink=True)
         bpy.data.meshes.remove(me)
-    assert len(inner.faces) > 0
-    return outer, inner
+    return tuple(out)
 
 
 def _bm_add_frame(bm, center, w, h, bar_w, bar_h, depth, mat_idx, axis, angle=0.0, bevel=0.0):
@@ -768,7 +790,7 @@ def build_ext_steering_wheel(mats, col):
     return ob
 
 
-def build_cab_interior(mats, col, cavity_bm):
+def build_cab_interior(mats, col, cavity_bm, door_bm=None):
     """Disaridan camdan gorunen hafif ic mekan (tek materyal) + donen direksiyon.
     Surucu burada YOK: iki aracin ortak kemikli modeli assets/driver/cab_driver.glb, oyunda aktif araca oturur."""
     im = bmesh.new()
@@ -799,8 +821,9 @@ def build_cab_interior(mats, col, cavity_bm):
         bm_add_box_clean(im, (x, -2.055, 2.235), (0.27, 0.10, 0.17), mat_idx=4, rot_euler=(-0.08, 0, 0), bevel=0.035)
     # Kapi ic panelleri, kol dayama
     for sx in (-1, 1):
-        bm_add_box_clean(im, (sx * 1.085, -2.56, 1.60), (0.04, 1.30, 0.16), mat_idx=1, bevel=0.012)
-        bm_add_box_clean(im, (sx * 1.045, -2.42, 1.665), (0.07, 0.42, 0.045), mat_idx=2, bevel=0.012)
+        t = door_bm if door_bm and sx < 0 else im
+        bm_add_box_clean(t, (sx * 1.085, -2.56, 1.60), (0.04, 1.30, 0.16), mat_idx=1, bevel=0.012)
+        bm_add_box_clean(t, (sx * 1.045, -2.42, 1.665), (0.07, 0.42, 0.045), mat_idx=2, bevel=0.012)
     bmesh.ops.recalc_face_normals(im, faces=im.faces)
     _merge_bmesh(im, cavity_bm)      # kabin ic duvarlari: normaller zaten iceri bakiyor
     cavity_bm.free()
@@ -848,14 +871,16 @@ def build_exterior_wipers(mats, col):
     return tuple(out)
 
 
-def build_windows(bm, trim, glass, alu):
+def build_windows(bm, trim, glass, alu, door_bm=None):
     """On/yan cam fitilleri, camlar, orta cita, gunes siperligi ve aynalar (iki arac ortak). Materyal: Mat_Cab_Trim."""
     # Contali cerceve gercek acikligin cevresinde; cam tek katman ve fitilin icinde
     _bm_add_frame(bm, (0.0, WS_Y - 0.012, WS_Z), 2.14, 0.96, 0.085, 0.080, 0.045, trim, 'Y', angle=WS_ANGLE, bevel=0.006)
     _bm_add_pane(bm, (0.0, WS_Y - 0.020, WS_Z), 2.02, 0.85, glass, 'Y', angle=WS_ANGLE)
     # Gunes siperligi
     bm_add_box_clean(bm, (0.0, -3.54, 2.74), (2.22, 0.24, 0.09), mat_idx=trim, rot_euler=(0.30, 0, 0), bevel=0.015)
+    body = bm
     for sx in (-1, 1):
+        bm = door_bm if door_bm and sx < 0 else body          # acilan kapida cam ve ayna kapiyla doner
         wx = sx * 1.158
         _bm_add_frame(bm, (wx, SIDE_Y, SIDE_Z), 1.48, 0.84, 0.075, 0.075, 0.035, trim, 'X', bevel=0.006)
         _bm_add_pane(bm, (wx + sx * 0.008, SIDE_Y, SIDE_Z), 1.38, 0.74, glass, 'X', sx=sx)
@@ -869,6 +894,7 @@ def build_windows(bm, trim, glass, alu):
         bm_add_box_clean(bm, (sx * 1.36, -3.182, 2.28), (0.042, 0.012, 0.32), mat_idx=alu)
         bm_add_box_clean(bm, (sx * 1.36, -3.27, 1.98), (0.055, 0.16, 0.17), mat_idx=trim, bevel=0.01)
         bm_add_box_clean(bm, (sx * 1.36, -3.185, 1.98), (0.042, 0.012, 0.14), mat_idx=alu)
+    bm = body
     # Kaldirim (-X) kor nokta aynasi + on kose aynasi
     bm_add_polyline_tube(bm, [(-1.14, -2.60, 2.66), (-1.30, -2.60, 2.62)], 0.011, segments=8, mat_idx=trim)
     bm_add_box_clean(bm, (-1.31, -2.60, 2.58), (0.08, 0.24, 0.12), mat_idx=trim, rot_euler=(0, 0.45, 0), bevel=0.012)
@@ -933,10 +959,12 @@ def _bm_add_text(bm, text, height, mat_idx, place, depth=0.0, bold=True, spacing
 CAB_DEPT = "TEM\u0130ZL\u0130K \u0130\u015eLER\u0130"      # kapidaki mudurluk adi; ayni kabini kullanan araclar degistirir
 
 
-def build_door_and_brand(bm):
+def build_door_and_brand(bm, door_bm=None):
     """Kapi: gomme kol, kilit, mentese, alt citali, esik, tutamak, belediye yazisi. On: BORVAN amblemi (uydurma marka)."""
     GLOSS, CHROME, GREEN, RUBBER, AMBER = 8, 9, 10, 1, 4
+    body = bm
     for sx in (-1, 1):
+        bm = door_bm if door_bm and sx < 0 else body
         X = 1.160
         # gomme kapi kolu: yuva + kol + kilit
         bm_add_box_clean(bm, (sx * (X + 0.0015), -1.925, 1.50), (0.006, 0.200, 0.092), mat_idx=GLOSS, bevel=0.002)
@@ -946,22 +974,23 @@ def build_door_and_brand(bm):
         bm_add_cyl(bm, (sx * (X + 0.006), -1.862, 1.478), 0.010, 0.008, segments=10, axis='X', mat_idx=CHROME)
         # on kenarda iki mentese
         for hz in (1.10, 1.50):
-            bm_add_box_clean(bm, (sx * (X + 0.007), -3.352, hz), (0.018, 0.050, 0.070), mat_idx=RUBBER, bevel=0.005)
-            bm_add_cyl(bm, (sx * (X + 0.017), -3.368, hz), 0.008, 0.082, segments=8, axis='Z', mat_idx=RUBBER)
+            bm_add_box_clean(body, (sx * (X + 0.007), -3.352, hz), (0.018, 0.050, 0.070), mat_idx=RUBBER, bevel=0.005)
+            bm_add_cyl(body, (sx * (X + 0.017), -3.368, hz), 0.008, 0.082, segments=8, axis='Z', mat_idx=RUBBER)
         # cam alti esik fitili + govde boyunca karakter cizgisi
         bm_add_box_clean(bm, (sx * (X + 0.012), -2.56, 1.682), (0.022, 1.50, 0.018), mat_idx=RUBBER, bevel=0.004)
         # darbe citasi
         bm_add_box_clean(bm, (sx * (X + 0.007), -2.10, 1.355), (0.016, 0.52, 0.036), mat_idx=RUBBER, bevel=0.005)
         # B direginde dikey tutamak
-        bm_add_polyline_tube(bm, [(sx * 1.155, -1.690, 1.42), (sx * 1.205, -1.690, 1.45), (sx * 1.205, -1.690, 2.16), (sx * 1.155, -1.690, 2.19)],
+        bm_add_polyline_tube(body, [(sx * 1.155, -1.690, 1.42), (sx * 1.205, -1.690, 1.45), (sx * 1.205, -1.690, 2.16), (sx * 1.155, -1.690, 2.19)],
                              0.0125, segments=8, mat_idx=RUBBER)
         for hz in (1.42, 2.19):
-            bm_add_box_clean(bm, (sx * (X + 0.003), -1.690, hz), (0.010, 0.045, 0.055), mat_idx=RUBBER, bevel=0.003)
+            bm_add_box_clean(body, (sx * (X + 0.003), -1.690, hz), (0.010, 0.045, 0.055), mat_idx=RUBBER, bevel=0.003)
         # belediye yazisi (kapi paneli, camin alti)
         side = lambda u, v, d, yc, zc, s=sx: (s * (X + 0.0012 + d), yc + s * u, zc + v)
         _bm_add_text(bm, "BELED\u0130YE", 0.074, GREEN, lambda u, v, d: side(u, v, d, -2.60, 1.585), spacing=1.08)
         _bm_add_text(bm, CAB_DEPT, 0.034, GREEN, lambda u, v, d: side(u, v, d, -2.60, 1.505), spacing=1.10)
 
+    bm = body
     # On: parlak siyah marka bandi + krom cizgi + harfler + amblem
     slope = -math.atan2(0.02, 0.72)
     fy = lambda z: -3.58 - 0.02 * (z - 0.84) / 0.72
@@ -1006,7 +1035,11 @@ def build_door_and_brand(bm):
         w.free()
 
 
-def build_cab(mats, col):
+DOOR_HINGE = (-1.150, -3.345, 0.0)
+
+
+def build_cab(mats, col, door=False):
+    """door=True: yolcu kapisi ayri obje olur (Cab_Door_R, mentesesi on kenarda; oyunda dikey eksende acilir)."""
     bm = bmesh.new()
     # Slots: 0=cab_white, 1=chassis(rubber/trim), 2=glass, 3=light_white, 4=light_amber, 5=alu, 6=interior, 7=plate_blank
     mlist = [
@@ -1045,7 +1078,8 @@ def build_cab(mats, col):
     cab_yz.append((-3.42, 0.62))  # meets front bumper cleanly
 
     # Ici bos kabuk + gercek cam acikliklari; ic yuzeyler Cab_Interior_View objesine gider
-    shell_bm, cavity_bm = _carve_cab_shell(cab_yz, mats)
+    shell_bm, cavity_bm, *leaf = _carve_cab_shell(cab_yz, mats, door)
+    door_bm, door_in = leaf if door else (None, None)
     _merge_bmesh(bm, shell_bm)
     shell_bm.free()
 
@@ -1115,7 +1149,7 @@ def build_cab(mats, col):
         bm_add_box_clean(bm, (sx * 1.08, -3.59, 1.28), (0.12, 0.055, 0.54), mat_idx=1, bevel=0.01)
 
     # --- Camlar, fitiller, gunes siperligi, aynalar ---
-    build_windows(bm, trim=11, glass=2, alu=5)
+    build_windows(bm, trim=11, glass=2, alu=5, door_bm=door_bm)
     # Roof clearance amber marker lights
     for sx in (-1, 1):
         bm_add_box_clean(bm, (sx * 0.92, -3.40, 2.94), (0.10, 0.06, 0.045), mat_idx=4, bevel=0.006)
@@ -1129,11 +1163,22 @@ def build_cab(mats, col):
     # Rear cab air intake snorkel behind left (+X) cab corner
     bm_add_box_clean(bm, (0.86, -1.42, 2.10), (0.22, 0.14, 1.55), mat_idx=1, bevel=0.02)
 
-    build_door_and_brand(bm)
+    build_door_and_brand(bm, door_bm)
     cab = create_mesh_object("Cab_Body", bm, mlist, origin=(0.0, 0.0, 0.0), smooth_angle=35.0, col=col)
     # Kabin gizlenince (kokpit kamerasi) ic mekan, direksiyon ve silecekler de onunla gizlenir
-    for part in build_cab_interior(mats, col, cavity_bm) + build_exterior_wipers(mats, col):
+    panel = bmesh.new() if door else None
+    for part in build_cab_interior(mats, col, cavity_bm, panel) + build_exterior_wipers(mats, col):
         _parent_keep_world(part, cab)
+    if door:
+        bmesh.ops.recalc_face_normals(panel, faces=panel.faces)
+        _merge_bmesh(panel, door_in)
+        door_in.free()
+        leaf = create_mesh_object("Cab_Door_R", door_bm, mlist, origin=DOOR_HINGE, smooth_angle=35.0, col=col)
+        inner = create_mesh_object("Cab_Door_R_Inner", panel, [mats["cab_inner"]] * len(INNER_COLORS), origin=DOOR_HINGE,
+                                   smooth_angle=40.0, col=col, recalc_normals=False)
+        _paint_inner(inner)
+        _parent_keep_world(inner, leaf)
+        _parent_keep_world(leaf, cab)
     return cab
 
 

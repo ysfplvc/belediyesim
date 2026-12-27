@@ -230,15 +230,42 @@ def truck_chassis(bm, M, rear_y, y_end, guard=(-1.02, .72)):
             box(bm, (sx * .80, y, .87), (.64, .05, .05), D)
         for y in (ga + .10, (ga + gb) / 2, gb - .10):
             box(bm, (sx * 1.166, y, .66), (.010, .10, .04), M['amber'])
-    # arka camurluk: yuvarlatilmis kabuk + dudak, paçalik
+
+
+def rear_fenders(bm, M, rear_y):
+    """Arka camurluklar ayri parcadir ve dingille birlikte hareket eder: kasa yaylanirken lastik camurluga girmez."""
+    box, prof, D = GT.bm_add_box_clean, GT.bm_add_extruded_profile_x, M['dark']
+    # yuvarlatilmis kabuk + dudak, paçalik. Tepesi 1.07 m: kasa tabaninin (1.075) altinda kalir
     arc = lambda r, k=14: [(rear_y + math.cos(math.radians(-6 + 192 * i / k)) * r, .50 + math.sin(math.radians(-6 + 192 * i / k)) * r) for i in range(k + 1)]
     for sx in (-1, 1):
         x0, x1 = sorted((sx * .62, sx * 1.20))
-        prof(bm, arc(.605) + list(reversed(arc(.575))), x0, x1, mat_idx=D)
+        prof(bm, arc(.556) + list(reversed(arc(.534))), x0, x1, mat_idx=D)
         x0, x1 = sorted((sx * 1.185, sx * 1.215))
-        prof(bm, arc(.63) + list(reversed(arc(.56))), x0, x1, mat_idx=D)
-        box(bm, (sx * .91, rear_y + .635, .30), (.60, .018, .36), D)
-        box(bm, (sx * .91, rear_y + .626, .20), (.44, .012, .07), M['refl'])
+        prof(bm, arc(.570) + list(reversed(arc(.530))), x0, x1, mat_idx=D)
+        box(bm, (sx * .91, rear_y + .590, .30), (.60, .018, .36), D)
+        box(bm, (sx * .91, rear_y + .601, .20), (.44, .012, .07), M['refl'])
+
+
+WHEEL_GAP = .43                                                    # kasa cercevesindeki teker boslugunun yari boyu
+
+
+def bed_frame(bm, y0, y1, z, hw, hh, mat, rear_y, r=.02):
+    """Kasa alt cercevesi: arka tekerlerin ustunde yanlardan kesik (orta kiris surer), lastik ve camurluk cerceveye girmez."""
+    a, b = rear_y - WHEEL_GAP, rear_y + WHEEL_GAP
+    beam(bm, 0, [(y0, z, hw, hh), (a, z, hw, hh)], mat, r=r)
+    beam(bm, 0, [(a - .01, z, .58, hh), (b + .01, z, .58, hh)], mat, r=r)
+    beam(bm, 0, [(b, z, hw, hh), (y1, z, hw, hh)], mat, r=r)
+
+
+def bed_tape(bm, y0, y1, z, x, mats, rear_y, step=.335, h=.05):
+    """Cerceve kenarinda kirmizi/beyaz reflektif bant; teker boslugunda yoktur."""
+    n = int((y1 - y0) / step + .5)
+    for i in range(n):
+        ya, yb = y0 + i * step, y0 + i * step + .30
+        for a, b in ((ya, min(yb, rear_y - WHEEL_GAP - .01)), (max(ya, rear_y + WHEEL_GAP + .01), yb)):
+            if b - a > .05:
+                for sx in (-1, 1):
+                    GT.bm_add_box_clean(bm, (sx * x, (a + b) / 2, z), (.006, b - a, h), mats[i % 2])
 
 
 def tail_lamps(bm, M, y, z):

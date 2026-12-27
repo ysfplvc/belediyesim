@@ -55,7 +55,7 @@ def main():
     text = GT._bm_add_text
 
     # ================= 1. KABIN =================
-    cab = GT.build_cab(g, col)
+    cab = GT.build_cab(g, col, door=True)
     bm = bmesh.new()
     K.lightbar(bm, 0, -2.50, 2.955, .62, DARK, BCN, TW)
     GT._parent_keep_world(make("Cab_Beacon_Bar", bm), cab)
@@ -70,7 +70,8 @@ def main():
     for sx in (-1, 1):
         box(bm, (sx * .62, 3.03, .64), (.08, .10, .30), DARK)
     # kasa tabani: kenar profili + baklava sac
-    K.beam(bm, 0, [(-1.32, 1.035, 1.16, .05), (3.06, 1.035, 1.16, .05)], DARK, r=.02)
+    K.bed_frame(bm, -1.32, 3.06, 1.035, 1.16, .05, DARK, Y_REAR)
+    K.bed_tape(bm, -1.15, 2.87, 1.035, 1.163, (TW, TR), Y_REAR)
     box(bm, (0, .87, 1.092), (2.22, 4.30, .018), ALU)
     # alcak yan kapaklar: dik kaburga, mandal, reflektif bant
     bays = [(-1.02, .28), (.32, 1.50), (1.54, 2.76)]
@@ -84,9 +85,6 @@ def main():
             box(bm, (sx * 1.165, yc, 1.355), (.018, w - .02, .022), ORG)
             for dy in (-w / 2 + .12, w / 2 - .12):
                 box(bm, (sx * 1.176, yc + dy, 1.16), (.014, .05, .07), ALU, bevel=.004)
-        for i in range(12):
-            y = -1.16 + i * .335
-            box(bm, (sx * 1.163, y + .16, 1.035), (.006, .30, .05), TR if i % 2 else TW)
         for y in (.30, 1.52):
             box(bm, (sx * 1.145, y, 1.23), (.05, .04, .28), DARK)
     K.beam(bm, 0, [(3.005, 1.235, 1.02, .135), (3.04, 1.235, 1.02, .135)], ORG, r=.012, n=1)
@@ -124,6 +122,11 @@ def main():
             f.material_index = CONE
         GT._merge_bmesh(bm, tmp); tmp.free()
     cyl(bm, (-.86, 2.52, 1.555), .056, .075, segments=14, mat_idx=TW)
+    # sepete cikis basamagi (sol yan, sepetin hizasi): JS adim noktalari js/extra-vehicles.js BASKET_STEPS ile ayni
+    for y in (.44, .76):
+        poly(bm, [(1.13, y, 1.06), (1.215, y, 1.02), (1.215, y, .46)], .016, segments=6, mat_idx=ALU)
+    for z in (.50, .80):
+        box(bm, (1.215, .60, z), (.075, .34, .026), ALU, bevel=.005)
     # bom yastigi
     for dx in (-.14, .14):
         tube(bm, (BX + dx * 1.6, 2.20, 1.10), (BX + dx, 2.20, 1.84), .032, 8, BLK)
@@ -132,6 +135,9 @@ def main():
     for dx in (-.165, .165):
         box(bm, (BX + dx, 2.20, 1.92), (.03, .12, .12), BLK)
     deck = make("Bucket_Deck", bm)
+    bm = bmesh.new()
+    K.rear_fenders(bm, M, Y_REAR)
+    fenders = make("Rear_Fenders", bm, (0, Y_REAR, R))
 
     bm = bmesh.new()
     for y in (-1.17, 2.91):
@@ -164,8 +170,8 @@ def main():
         K.stripes(bm, (cx + sx * .3625, -.22 - sx * .32, 1.47), (0, sx * .64, 0), (0, 0, .16), 5, (YEL, BLK), (sx, 0, 0))
     K.stripes(bm, (cx - .26, y0 - .007, 1.47), (.52, 0, 0), (0, 0, .16), 4, (YEL, BLK), (0, -1, 0))
     K.stripes(bm, (cx + .26, y1 + .009, 1.47), (-.52, 0, 0), (0, 0, .16), 4, (YEL, BLK), (0, 1, 0))
-    box(bm, (cx, -.05, 1.62), (.36, .36, .10), BLK, bevel=.03)       # koltuk, kumanda kollari
-    box(bm, (cx, .11, 1.92), (.34, .08, .52), BLK, bevel=.03)
+    box(bm, (cx, -.05, 1.46), (.36, .36, .10), BLK, bevel=.03)       # koltuk, kumanda kollari
+    box(bm, (cx, .145, 1.78), (.34, .06, .56), BLK, bevel=.025)
     box(bm, (cx, -.46, 1.80), (.46, .14, .10), BLK, bevel=.02)
     for dx in (-.10, .10):
         tube(bm, (cx + dx, -.44, 1.84), (cx + dx, -.40, 1.98), .010, 6, CHR)
@@ -236,13 +242,22 @@ def main():
         k = mid.normalized() * -.012
         K.face(bm, [p + k, q + k, q + up + k, p + up + k], DARK, -mid)
         K.face(bm, [p + up, q + up, q + up + k, p + up + k], ORG, (0, 0, 1))
+    gx, g0, g1 = SX + hx, SY - .27, SY + .27                                              # dis (+X) kenarda kapi boslugu
     for zz, r in ((f + .36, .016), (f + .70, .015), (top, .021)):
         lp = ring(zz)
         for i in range(len(lp)):
-            tube(bm, lp[i], lp[(i + 1) % len(lp)], r, 6, ORG)
+            p, q = Vector(lp[i]), Vector(lp[(i + 1) % len(lp)])
+            if zz > f + .5 and abs(p.x - gx) < .01 and abs(q.x - gx) < .01 and abs(p.y - q.y) > .4:
+                a_, b_ = sorted((p, q), key=lambda v: v.y)
+                tube(bm, a_, (gx, g0, zz), r, 6, ORG)
+                tube(bm, (gx, g1, zz), b_, r, 6, ORG)
+                continue
+            tube(bm, p, q, r, 6, ORG)
+    for y in (g0, g1):
+        tube(bm, (gx, y, f + .34), (gx, y, top), .017, 8, ORG)
     for px, py in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
         tube(bm, (SX + px * (hx - .018), SY + py * (hy - .018), f), (SX + px * (hx - .018), SY + py * (hy - .018), top), .020, 8, ORG)
-    for px, py in ((0, -1), (0, 1), (1, 0)):
+    for px, py in ((0, -1), (0, 1)):
         tube(bm, (SX + px * hx, SY + py * hy, f + .34), (SX + px * hx, SY + py * hy, top), .014, 6, ORG)
     for s in (-1, 1):
         K.stripes(bm, (SX - s * .32, SY + s * (hy + .004), f + .12), (s * .64, 0, 0), (0, 0, .13), 5, (TR, TW), (0, s, 0))
@@ -259,11 +274,22 @@ def main():
     box(bm, (SX + .36, SY - hy - .038, top + .16), (.11, .008, .075), WHT)
     K.pillow(bm, SX + .24, SY - .24, f + .005, f + .22, .15, .09, .03, YEL, edge=.02, n=1)
     basket = make("Bucket_Basket", bm, P3)
+    bm = bmesh.new()                                                                      # sepet kapisi: mentese arka dikmede (+Y)
+    e = .030
+    for zz, r in ((f + .70, .015), (top, .021)):
+        tube(bm, (gx, g0 + e, zz), (gx, g1 - e, zz), r, 6, YEL)
+    for y in (g0 + e, g1 - e):
+        tube(bm, (gx, y, f + .44), (gx, y, top), .015, 6, YEL)
+    tube(bm, (gx, g0 + e, f + .44), (gx, g1 - e, f + .44), .014, 6, YEL)
+    for zz in (f + .52, top - .08):
+        cyl(bm, (gx, g1 - .012, zz), .026, .05, segments=8, mat_idx=BLK)
+    box(bm, (gx + .02, g0 + .02, top - .10), (.03, .07, .05), BLK, bevel=.006)
+    gate = make("Bucket_Gate", bm, (gx, g1, 0))
 
     # ================= 6. HIYERARSI, TEKERLEKLER =================
     root = bpy.data.objects.new("Bucket_Root", None)
     col.objects.link(root)
-    for o, p in ((cab, root), (deck, root), (feet, root), (turret, root), (cyl_o, turret), (boom1, turret), (rod_o, boom1), (ext, boom1), (boom2, ext), (basket, boom2)):
+    for o, p in ((cab, root), (deck, root), (fenders, root), (feet, root), (turret, root), (cyl_o, turret), (boom1, turret), (rod_o, boom1), (ext, boom1), (boom2, ext), (basket, boom2), (gate, basket)):
         GT._parent_keep_world(o, p)
     K.add_wheels(col, root, [g["tire"], g["alu"]], Y_FRONT, Y_REAR, R)
     K.export(col, os.path.join(OUT_DIR, "bucket_truck.glb"))

@@ -62,6 +62,7 @@
             window.hideLoadingScreen = function () {
                 if (hidden) return;
                 hidden = true;
+                window.gameReady = true;
                 window.setLoadingProgress(100, 'Hazır!');
                 const el = document.getElementById('loading-screen');
                 if (!el) return;
@@ -146,7 +147,7 @@
     <div id="hud" class="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
 
         <!-- TOP ROW: Branding/Mission | Compass | Minimal Icon Toolbar -->
-        <div class="grid grid-cols-[1fr_auto_1fr] items-start gap-2 w-full">
+        <div id="top-row" class="grid grid-cols-[1fr_auto_1fr] items-start gap-2 w-full">
 
             <!-- TOP-LEFT: Clean Brand + Segmented Mission Progress + Timer + Non-blocking Action Pill -->
             <div class="pointer-events-auto flex flex-col gap-1.5 max-w-[260px]">
@@ -169,8 +170,8 @@
                 </div>
                 <!-- Non-blocking Contextual Action Pill -->
                 <button id="btn-action" class="hidden pointer-events-auto action-pulse bg-emerald-600/95 hover:bg-emerald-500 border border-emerald-300 text-white font-bold text-xs px-3.5 py-2 rounded-xl flex items-center justify-center gap-2 shadow-xl max-w-[245px]">
-                    <span id="action-icon" class="text-sm">🗑️</span>
-                    <span id="action-text">ÇÖPÜ TOPLA (BOŞLUK)</span>
+                    <svg id="action-icon" class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+                    <span id="action-text">ÇÖPÜ TOPLA</span>
                 </button>
             </div>
 
@@ -264,12 +265,20 @@
                     <span id="park-sensor-dist" class="mono text-[11px] font-bold text-white w-10 text-right">AÇIK</span>
                 </div>
 
-                <!-- Acilir Kabin Cekmecesi (El Freni, Yan Cam, Tavan Lambasi, Radyo) -->
+                <!-- Acilir Kabin Cekmecesi (Yan Cam, Tavan Lambasi, Radyo) -->
                 <div id="cab-drawer" class="hidden hud-glass rounded-xl p-1.5 flex items-center gap-1 mb-1">
-                    <button id="cab-handbrake" class="cab-pill-btn" title="El Freni (P)">🅿️ <span>EL FRENİ</span></button>
-                    <button id="cab-window" class="cab-pill-btn" title="Yan Cam Aç/Kapat (K)">🪟 <span>CAM</span></button>
-                    <button id="cab-dome" class="cab-pill-btn" title="Tavan Lambası (G)">💡 <span>TAVAN</span></button>
-                    <button id="cab-radio" class="cab-pill-btn" title="Kabin Radyosu (R)">📻 <span>RADYO</span></button>
+                    <button id="cab-window" class="cab-pill-btn" title="Yan Cam Aç/Kapat (K)">
+                        <svg class="cab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V11l6-7h10v16z"/><path d="M7.500 12.500L12 7h5v5.500z"/><line x1="13" y1="16.500" x2="17" y2="16.500"/></svg>
+                        <span>CAM</span>
+                    </button>
+                    <button id="cab-dome" class="cab-pill-btn" title="Tavan Lambası (G)">
+                        <svg class="cab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="4" x2="20" y2="4"/><path d="M7 4v2.500a5 5 0 0 0 10 0V4"/><line x1="12" y1="15" x2="12" y2="19"/><line x1="6.500" y1="13.500" x2="4.500" y2="17"/><line x1="17.500" y1="13.500" x2="19.500" y2="17"/></svg>
+                        <span>TAVAN</span>
+                    </button>
+                    <button id="cab-radio" class="cab-pill-btn" title="Kabin Radyosu (R)">
+                        <svg class="cab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="2"/><line x1="7" y1="8" x2="17" y2="3"/><circle cx="8.500" cy="14" r="2.800"/><line x1="14.500" y1="12" x2="18" y2="12"/><line x1="14.500" y1="16" x2="18" y2="16"/></svg>
+                        <span>RADYO</span>
+                    </button>
                 </div>
                 <div id="keycap-hints" class="hidden md:flex items-center gap-2.5 text-[11px] text-slate-200/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                     <span class="flex items-center gap-1"><kbd class="keycap">W</kbd><kbd class="keycap">S</kbd> <span class="text-slate-300">Sürüş</span></span>
@@ -317,9 +326,9 @@
                         <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14a11 11 0 0 1 18 0l-3 5H6l-3-5z"/><line x1="12" y1="18" x2="16.5" y2="8.5"/><circle cx="12" cy="18" r="1.2" fill="currentColor"/></svg>
                         <span class="dock-lbl">SİLECEK</span>
                     </button>
-                    <button id="dock-action" class="dock-btn" title="Topla / Boşalt / Süpür / Yakıt (BOŞLUK)">
+                    <button id="dock-action" class="dock-btn" title="Aracın İşi / Yakıt (BOŞLUK)">
                         <span class="dock-dot"></span>
-                        <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                        <svg id="dock-action-svg" class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></svg>
                         <span id="dock-action-label" class="dock-lbl">EYLEM</span>
                     </button>
                     <button id="dock-plow-side" class="dock-btn hidden" title="Kar Bıçağının Yönü (F)">
@@ -332,7 +341,7 @@
                         <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
                         <span class="dock-lbl">KORNA</span>
                     </button>
-                    <button id="dock-cab" class="dock-btn" title="Kabin Kontrolleri (El Freni, Cam, Tavan, Radyo)">
+                    <button id="dock-cab" class="dock-btn" title="Kabin Kontrolleri (Cam, Tavan Lambası, Radyo)">
                         <span class="dock-dot"></span>
                         <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="7" y1="9" x2="17" y2="9"/><circle cx="9" cy="14" r="1.5"/><circle cx="15" cy="14" r="1.5"/></svg>
                         <span class="dock-lbl">KABİN</span>
@@ -450,7 +459,7 @@
                 <div class="settings-col-actions flex flex-col justify-center gap-2">
                     <button id="set-traffic-btn" class="w-full py-2.5 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🚗 Trafik: Açık</button>
                     <button id="set-peds-btn" class="w-full py-2.5 rounded-xl bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 font-semibold">🚶 Yayalar: Açık</button>
-                    <button id="set-goto-depot" class="w-full py-2.5 rounded-xl bg-blue-600/25 border border-blue-400/50 text-blue-200 font-semibold">🅿️ Park Alanına Git</button>
+                    <button id="set-goto-depot" class="w-full py-2.5 rounded-xl bg-blue-600/25 border border-blue-400/50 text-blue-200 font-semibold">🚪 Garaja Işınlan</button>
                     <button id="set-radio-voice-btn" class="w-full py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">📻 Telsiz Sesi: Kapalı</button>
                     <button id="set-child-mode-btn" class="w-full py-2.5 rounded-xl bg-slate-800/80 border border-white/15 text-slate-300 font-semibold">🧸 Çocuk Modu: Kapalı</button>
                     <div class="flex items-center gap-1.5">
@@ -502,6 +511,17 @@
         </div>
     </div>
 
+    <!-- Garaj: arac secme menusu (js/garage.js) -->
+    <div id="vehicle-menu" class="hidden vehicle-menu">
+        <div class="hud-glass vehicle-menu-card">
+            <div class="vehicle-menu-head">
+                <span>Araç Seç</span>
+                <button id="vehicle-menu-close" aria-label="Kapat">✕</button>
+            </div>
+            <div id="vehicle-menu-list" class="vehicle-menu-list"></div>
+        </div>
+    </div>
+
     <!-- Shift Complete Modal -->
     <div id="shift-modal" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="hud-glass rounded-2xl p-6 max-w-sm w-full text-center shadow-2xl border border-emerald-500/40">
@@ -521,6 +541,7 @@
 
     <script src="js/utils.js?v=1.10.2"></script>
     <script src="js/audio.js?v=1.10.2"></script>
+    <script src="js/radio.js?v=1.10.2"></script>
     <script src="js/textures.js?v=1.10.2"></script>
     <script src="js/state.js?v=1.10.2"></script>
     <script src="js/snow-field.js?v=1.10.2"></script>
@@ -536,9 +557,13 @@
     <script src="js/world.js?v=1.10.2"></script>
     <script src="js/trash-load.js?v=1.10.2"></script>
     <script src="js/truck.js?v=1.10.2"></script>
+    <script src="js/roof-beacons.js?v=1.10.2"></script>
     <script src="js/blender-vehicles.js?v=1.10.2"></script>
     <script src="js/snow-plow.js?v=1.10.2"></script>
     <script src="js/extra-vehicles.js?v=1.10.2"></script>
+    <script src="js/crew.js?v=1.10.2"></script>
+    <script src="js/road-crew.js?v=1.10.2"></script>
+    <script src="js/garage.js?v=1.10.2"></script>
     <script src="js/cockpit.js?v=1.10.2"></script>
     <script src="js/workers.js?v=1.10.2"></script>
     <script src="js/physics.js?v=1.10.2"></script>

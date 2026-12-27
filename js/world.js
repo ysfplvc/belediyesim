@@ -335,7 +335,7 @@ function buildCity() {
     const benchPositions = [];
     const bollardPositions = [];
     const trashBasketPositions = [];
-    const pedSignPositions = [];
+    const pedSignPositions = state.pedSigns = [];                  // is kamerasi levhanin arkasina dusmesin (js/camera-ui.js)
     const corniceTransforms = [];
     const sillTransforms = [];
     const lintelTransforms = [];
@@ -1768,8 +1768,8 @@ function buildSnowWorld(roadCoords, blockCenters, shopSnowLips, extraRoofCaps) {
     const roofCaps = [
         { x: -24, y: 6.46, z:  70.0, w: 19.1, h: 0.18, d: 13.1 },
         { x: -24, y: 4.53, z:  83.5, w: 16.6, h: 0.16, d:  6.8 },
-        { x:  24, y: 5.76, z: -70.0, w: 24.1, h: 0.18, d: 11.3 },
-        { x:  24, y: 4.14, z: -59.0, w: 15.6, h: 0.16, d:  5.8 },
+        { x:  35.3, y: 3.60, z: -59.4, w: 7.1, h: 0.16, d:  5.1 },
+        { x:  20.4, y: 6.06, z: -62.3, w: 23.2, h: 0.20, d: 11.2 },     // belediye garaji
         { x: 122, y: 3.28, z: -88.5, w:  4.5, h: 0.16, d:  3.7 }
     ].concat(extraRoofCaps || []);                      // okul, polis merkezi, hastane (js/city-districts.js)
     blockCenters.forEach((bx, bi) => {
@@ -1815,84 +1815,145 @@ function buildSnowWorld(roadCoords, blockCenters, shopSnowLips, extraRoofCaps) {
     scene.add(snowWorldGroup);
 }
 
+// Garaj onu zemin boyasi: her kapinin onunde bos birakilacak tarali alan, giris/cikis oklari (dokunun ustu kuzey)
+function _makeDepotPaintTex() {
+    const n = (typeof IS_MOBILE_DEVICE !== 'undefined' && IS_MOBILE_DEVICE) ? 1024 : 2048, k = n / 33;
+    const c = document.createElement('canvas');
+    c.width = n; c.height = n;
+    const x = c.getContext('2d');
+    x.scale(k, k); x.translate(16.5, 16.5);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    const text = (s, px, pz, size, w) => {               // iceri giren surucuye donuk
+        x.save(); x.translate(px, pz); x.rotate(Math.PI);
+        x.font = `bold ${size}px Arial, sans-serif`; x.fillText(s, 0, 0, w); x.restore();
+    };
+    const zw = GARAGE.doorW, z0 = 0.5, z1 = GARAGE.front - 0.25;
+    Object.values(DEPOT_BAYS).forEach(b => {
+        const x0 = b.x - zw / 2;
+        x.save();
+        x.beginPath(); x.rect(x0, z0, zw, z1 - z0); x.clip();
+        x.strokeStyle = 'rgba(245,196,40,0.55)'; x.lineWidth = 0.16;
+        for (let i = -4; i < zw; i += 0.75) { x.beginPath(); x.moveTo(x0 + i, z1); x.lineTo(x0 + i + z1 - z0, z0); x.stroke(); }
+        x.restore();
+        x.strokeStyle = 'rgba(245,196,40,0.9)'; x.lineWidth = 0.14;
+        x.strokeRect(x0 + 0.07, z0, zw - 0.14, z1 - z0);
+    });
+    const arrow = (px, pz, d) => {                       // d: -1 kuzey (cikis), +1 guney (giris)
+        x.beginPath();
+        x.moveTo(px - 0.14, pz - d * 1.4); x.lineTo(px + 0.14, pz - d * 1.4); x.lineTo(px + 0.14, pz + d * 0.3); x.lineTo(px + 0.5, pz + d * 0.3);
+        x.lineTo(px, pz + d * 1.4); x.lineTo(px - 0.5, pz + d * 0.3); x.lineTo(px - 0.14, pz + d * 0.3); x.closePath(); x.fill();
+    };
+    x.fillStyle = 'rgba(245,196,40,0.85)';
+    [-4.5, 5.0].forEach((px, i) => {
+        arrow(px, -9.0, i ? 1 : -1);
+        text(i ? 'GİRİŞ' : 'ÇIKIŞ', px, -12.2, 0.85);
+    });
+    x.setLineDash([1.1, 0.9]); x.lineWidth = 0.13; x.strokeStyle = 'rgba(245,196,40,0.75)';
+    x.beginPath(); x.moveTo(0.25, -15.6); x.lineTo(0.25, -6.4); x.stroke();
+    x.globalCompositeOperation = 'destination-out';      // asinmis boya
+    for (let i = 0; i < 2600; i++) {
+        x.fillStyle = `rgba(0,0,0,${Math.random() * 0.45})`;
+        const s = 0.03 + Math.random() * 0.10;
+        x.fillRect(Math.random() * 33 - 16.5, Math.random() * 33 - 16.5, s, s);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding; t.anisotropy = 8;
+    return t;
+}
+
+// Bekci kulubesinin on cephesi: iki pencere, kapi, mavi kusak
+function _makeDepotOfficeTex() {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    const x = c.getContext('2d');
+    x.fillStyle = '#e2e8f0'; x.fillRect(0, 0, 512, 256);
+    x.fillStyle = '#1e3a8a'; x.fillRect(0, 214, 512, 42); x.fillRect(0, 0, 512, 16);
+    [[36, 130], [346, 130]].forEach(([px, w]) => {
+        x.fillStyle = '#475569'; x.fillRect(px - 7, 61, w + 14, 104);
+        const g = x.createLinearGradient(px, 68, px + w, 158);
+        g.addColorStop(0, '#9cc4e0'); g.addColorStop(0.5, '#5b87a8'); g.addColorStop(1, '#7fb0d0');
+        x.fillStyle = g; x.fillRect(px, 68, w, 90);
+        x.fillStyle = '#475569'; x.fillRect(px + w / 2 - 3, 68, 6, 90);
+    });
+    x.fillStyle = '#334155'; x.fillRect(210, 52, 92, 204);
+    x.fillStyle = '#1e4f8f'; x.fillRect(217, 59, 78, 197);
+    x.fillStyle = '#86b2d0'; x.fillRect(230, 74, 52, 70);
+    x.fillStyle = '#e5e7eb'; x.fillRect(280, 166, 8, 22);
+    const t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
+    return t;
+}
+
+// Belediye garaj sahasi: guneyde bes gozlu garaj (js/garage.js), ortada manevra alani, kuzeyde cadde cikisi
 function buildMunicipalDepot(bx, bz) {
-    // Dark asphalt parking lot apron
     const lot = new THREE.Mesh(
         new THREE.BoxGeometry(33, 0.04, 33),
-        new THREE.MeshStandardMaterial({ color: 0x2c3440, roughness: 0.90 })
+        new THREE.MeshStandardMaterial({ color: 0x34373b, roughness: 0.95 })
     );
     lot.position.set(bx, 0.25, bz);
     lot.receiveShadow = true;
     scene.add(lot);
 
-    // Crisp yellow/blue painted parking bay lines (rotated 180 deg: open side faces North z = -96!)
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65, depthWrite: false });
-    const bayGlow = new THREE.Mesh(new THREE.PlaneGeometry(20, 12), new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.14, depthWrite: false }));
-    bayGlow.rotation.x = -Math.PI / 2;
-    bayGlow.position.set(bx, 0.282, bz - 4.0);
-    scene.add(bayGlow);
+    const paint = new THREE.Mesh(
+        new THREE.PlaneGeometry(33, 33),
+        new THREE.MeshStandardMaterial({ map: _makeDepotPaintTex(), transparent: true, depthWrite: false, roughness: 0.85 })
+    );
+    paint.name = 'Depot_Paint';
+    paint.rotation.x = -Math.PI / 2;
+    paint.position.set(bx, 0.284, bz);
+    paint.receiveShadow = true;
+    scene.add(paint);
 
-    [-10.5, -0.2, 10.5].forEach(ox => {
-        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 11.5), lineMat);
-        stripe.rotation.x = -Math.PI / 2;
-        stripe.position.set(bx + ox, 0.286, bz + 2.0);
-        scene.add(stripe);
+    const parts = [];
+    const box = (x, y, z, w, h, d, hex) => {
+        const g = new THREE.BoxGeometry(w, h, d);
+        g.translate(bx + x, 0.27 + y, bz + z);
+        parts.push({ geo: g, hex });
+    };
+    // Kulubenin catisi, tabela ayaklari
+    const ox = 11.3, oz = 12.6;
+    box(ox, 3.12, oz, 7.0, 0.26, 5.0, 0x1e3a8a);
+    [-2.4, 2.4].forEach(s => box(ox + s, 3.45, oz - 1.9, 0.14, 0.60, 0.14, 0x64748b));
+    // Giristeki tabela diregi
+    box(-14.9, 2.95, -14.5, 0.30, 5.9, 0.30, 0x64748b);
+    box(-14.9, 0.16, -14.5, 0.75, 0.32, 0.75, 0x94a3b8);
+    addAABBCollider(bx - 14.9, bz - 14.5, 0.7, 0.7, 5.9, false, true);
+    // Iki aydinlatma diregi (bati ve dogu kenarda)
+    [[-15.9, 0.5], [15.7, 0.5]].forEach(([mx, mz]) => {
+        box(mx, 3.6, mz, 0.18, 7.2, 0.18, 0x64748b);
+        box(mx, 7.22, mz - 0.25, 1.5, 0.12, 0.12, 0x64748b);
+        [-0.48, 0.48].forEach(s => box(mx + s, 7.16, mz - 0.42, 0.56, 0.18, 0.36, 0xdfe8f2));
+        addCircleCollider(bx + mx, bz + mz, 0.22, 7.2, false, true);
+    });
+    const fixed = new THREE.Mesh(_mergeColoredGeos(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 }));
+    fixed.name = 'Depot_Fixtures';
+    fixed.castShadow = true; fixed.receiveShadow = true;
+    scene.add(fixed);
+
+    // Bekci kulubesi (guneydogu kosesi)
+    const wall = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
+    const front = new THREE.MeshStandardMaterial({ map: _makeDepotOfficeTex(), roughness: 0.6 });
+    const office = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.0, 4.4), [wall, wall, wall, wall, wall, front]);
+    office.position.set(bx + ox, 1.77, bz + oz);
+    office.castShadow = true; office.receiveShadow = true;
+    scene.add(office);
+    addAABBCollider(bx + ox, bz + oz, 6.6, 4.6, 3.5, true, true);
+
+    const dSignMat = new THREE.MeshStandardMaterial({ map: Tex.depotSign, emissive: 0xffffff, emissiveMap: Tex.depotSign, emissiveIntensity: 0.28, roughness: 0.36 });
+    [[ox, 4.75, oz - 1.9, 5.6, 1.75], [-13.4, 5.25, -14.5, 3.6, 1.12]].forEach(([x, y, z, w, h]) => {
+        const s = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.16), dSignMat);
+        s.position.set(bx + x, y, bz + z);
+        s.castShadow = true;
+        scene.add(s);
     });
 
-    // Open blue steel municipal carport canopy spanning the parked trucks (south side: z = -70.0)!
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.42, metalness: 0.35 });
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.65, roughness: 0.38 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 });
-    const shedRoof = new THREE.Mesh(new THREE.BoxGeometry(24, 0.55, 11.2), roofMat);
-    shedRoof.position.set(bx, 5.4, bz + 2.0);
-    shedRoof.castShadow = true; shedRoof.receiveShadow = true;
-    scene.add(shedRoof);
-    const shedTrim = new THREE.Mesh(new THREE.BoxGeometry(24.2, 0.20, 11.4), trimMat);
-    shedTrim.position.set(bx, 5.15, bz + 2.0);
-    scene.add(shedTrim);
-    const dSignMat = new THREE.MeshStandardMaterial({ map: Tex.depotSign, emissive: 0x1e3a8a, emissiveMap: Tex.depotSign, emissiveIntensity: 0.40, roughness: 0.36 });
-    const dSign = new THREE.Mesh(new THREE.BoxGeometry(12.5, 1.35, 0.18), dSignMat);
-    dSign.position.set(bx, 6.25, bz - 3.6); dSign.rotation.y = Math.PI; scene.add(dSign);
-    const dSignB = dSign.clone(); dSignB.position.set(bx, 6.25, bz + 7.6); dSignB.rotation.y = 0; scene.add(dSignB);
+    Garage.build(bx, bz);
 
-    [[-11.2, 7.0], [11.2, 7.0], [-11.2, -3.0], [11.2, -3.0]].forEach(([ox, oz]) => {
-        const p = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), postMat);
-        p.position.set(bx + ox, 2.8, bz + oz); p.castShadow = true; scene.add(p);
-        addAABBCollider(bx + ox, bz + oz, 0.65, 0.65, 5.2, false, true);
-    });
-
-    // Small municipal dispatch office at south edge (bz + 13.0, backs cleanly onto z = -48 rail side)
-    const office = new THREE.Mesh(new THREE.BoxGeometry(15, 3.4, 5.2), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 }));
-    office.position.set(bx, 1.95, bz + 13.0); office.castShadow = true; scene.add(office);
-    const oRoof = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.42, 5.8), roofMat);
-    oRoof.position.set(bx, 3.85, bz + 13.0); scene.add(oRoof);
-    addAABBCollider(bx, bz + 13.0, 15.4, 5.6, 4.0, true, true);
-
-    // Kapali belediye arac garaji (guney ofisin kuzey cephesine bitisik 3 kepenkli kapali bolme)
-    const garageWallMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72 });
-    const garageDoorMat = new THREE.MeshStandardMaterial({
-        map: (typeof Tex !== 'undefined' && Tex.garageDoor) ? Tex.garageDoor : null,
-        color: 0xffffff, roughness: 0.55, metalness: 0.35
-    });
-    const garageBody = new THREE.Mesh(new THREE.BoxGeometry(22.4, 4.8, 5.6), garageWallMat);
-    garageBody.position.set(bx, 2.65, bz + 7.2);
-    garageBody.castShadow = true; garageBody.receiveShadow = true;
-    scene.add(garageBody);
-    addAABBCollider(bx, bz + 7.2, 22.8, 5.8, 5.0, true, true);
-
-    [-6.8, 0, 6.8].forEach(dx => {
-        const door = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 4.1), garageDoorMat);
-        door.position.set(bx + dx, 2.35, bz + 4.38);
-        door.rotation.y = Math.PI;
-        scene.add(door);
-    });
-
-    // Subtle cool-white depot floodlight
-    lampLightDefs.push({
-        x: bx, y: 4.8, z: bz - 1.5,
-        color: 0xd8ecff, dayInt: 0.75, duskInt: 0.90, nightInt: 1.20,
-        distance: 28, decay: 1.7
-    });
+    [-9.0, 2.0].forEach(lx => lampLightDefs.push({
+        x: bx + lx, y: 5.2, z: bz + GARAGE.front - 1.8,
+        color: 0xd8ecff, dayInt: 0, duskInt: 0.70, nightInt: 1.05,
+        distance: 30, decay: 1.6
+    }));
 
     buildWashStation();
 }

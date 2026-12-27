@@ -206,6 +206,7 @@ let _fpsFrames = 0, _fpsAccum = 0;
 let _wiperGlassKey = '';
 let _nextRenderTime = 0;
 let _miniMapAccum = 1.0;
+let _blinkT = 0;
 let _lampPoolAccum = 1.0;
 const _animSunDir = new THREE.Vector3();
 const _animMirFwd = new THREE.Vector3();
@@ -226,6 +227,7 @@ function animate(now) {
         const dt = Math.min(0.05, rawDt);
         const elapsed = clock.elapsedTime;
 
+        Garage.update(dt);
         updateVehiclePhysics(dt, elapsed);
         if (typeof updateFuelAttendant === 'function') updateFuelAttendant(dt, elapsed);
         if (typeof updateBlenderVehicles === 'function') updateBlenderVehicles(dt, elapsed);
@@ -248,13 +250,13 @@ function animate(now) {
         updateCamera(dt, elapsed);
         if (typeof updateCabCharm === 'function') updateCabCharm();
         if (typeof updateParkSensorUI === 'function') updateParkSensorUI();
-        if (typeof audio.updateRadio === 'function') audio.updateRadio(dt);
+        CabRadio.update();
         if (typeof audio.updateAmbientEnvironment === 'function') {
             audio.updateAmbientEnvironment(vehicle.pos.x, vehicle.pos.z, state.timeOfDay || 0, state.weather || 0, dt);
         }
 
         // Shift timer starts once player accelerates
-        if (!state.shiftStarted && Math.abs(vehicle.speed) > 0.35) state.shiftStarted = true;
+        if (!state.shiftStarted && !Garage.running && Math.abs(vehicle.speed) > 0.35) state.shiftStarted = true;
         if (state.shiftStarted && !state.shiftDone) state.shiftTimer += dt;
 
         // Keep soft 2-layer sky clouds centered on camera with gentle opposing drift
@@ -281,20 +283,18 @@ function animate(now) {
             sunHaloMesh.position.copy(camera.position).addScaledVector(_animSunDir, 395);
         }
 
-        if (beaconInnerBeam) {
-            beaconInnerBeam.visible = true;
-            if (state.beaconOn) beaconInnerBeam.rotation.y += dt * 8.5;
-        }
-        const blinkPhase = Math.floor(elapsed * 4.5);
-        const pulseOn = (blinkPhase % 2 === 0);
+        // Sinyal rolesi: dakikada 90 yanip sonme; dugmeye basilinca yanik baslar, tum lambalar ve tik sesi ayni anda
+        const anyBlink = state.hazardsOn || state.turnSignal !== 0;
+        _blinkT = anyBlink ? _blinkT + dt : 0;
+        const blinkPhase = anyBlink ? Math.floor(_blinkT * 3) : -1;
+        const pulseOn = state.blinkOn = anyBlink && blinkPhase % 2 === 0;
         const leftBlinkOn = pulseOn && (state.hazardsOn || state.turnSignal === -1);
         const rightBlinkOn = pulseOn && (state.hazardsOn || state.turnSignal === 1);
-        const anyBlink = state.hazardsOn || state.turnSignal !== 0;
         hazardLights.forEach(h => h.material.color.setHex((leftBlinkOn || rightBlinkOn) ? 0xFF8F00 : 0x78350f));
         if (typeof updateHazardBlinkers === 'function') updateHazardBlinkers(leftBlinkOn, rightBlinkOn);
-        if (anyBlink && animate._lastBlinkPhase !== blinkPhase) {
+        if (animate._lastBlinkPhase !== blinkPhase) {
             animate._lastBlinkPhase = blinkPhase;
-            if (typeof audio.playBlinkerTick === 'function') audio.playBlinkerTick(pulseOn);
+            if (anyBlink && typeof audio.playBlinkerTick === 'function') audio.playBlinkerTick(pulseOn);
         }
         if (typeof updateRoadLitter === 'function') updateRoadLitter(dt, elapsed);
         if (typeof audio.updateSweeperAudio === 'function') {

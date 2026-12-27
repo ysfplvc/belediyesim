@@ -24,8 +24,7 @@ let chassisBody, cabBody, compactorBody, trashInsideVolume, ejectorPlate, packed
 let steeringWheel = null;
 let tailgateHinge, tailgateBody, compactorSlidePlate, compactorSweepBlade;
 let lifterPivot, containerLifterArms, binAttachPoint;
-let controlBoxR, beaconLight, beaconInnerBeam, beaconPointLight, brakePointLight;
-let beaconGroundGlow = null;
+let controlBoxR, beaconLight, brakePointLight;
 let hydraulicTailgateL, hydraulicTailgateR;
 let lifterPistons = [];
 let steerPivotFL, steerPivotFR, rollingWheels = [];
@@ -70,6 +69,22 @@ const DUMP_BAY_CENTER = new THREE.Vector3(148, 0, -82);
 const DUMP_MOUND_CENTER = new THREE.Vector3(172, 0, -82);
 const FUEL_STATION_POS = new THREE.Vector3(-24, 0, 72);
 const DEPOT_POS = new THREE.Vector3(24, 0, -72);
+// Belediye garaji: arac basina bir kapali goz (merkeze gore metre). Kapilar kuzeye, cadde cikisina bakar.
+const DEPOT_BAY_W = 4.5;
+const DEPOT_BAYS = {
+    bucket:   { x: -12.6 },
+    asphalt:  { x: -8.1 },
+    snowplow: { x: -3.6 },
+    garbage:  { x: 0.9 },
+    sweeper:  { x: 5.4 }
+};
+const GARAGE = Object.freeze({ x0: -14.95, x1: 7.75, w: 22.7, front: 4.4, back: 15.0, h: 5.5, doorW: 3.7, doorH: 4.1, parkZ: 10.6, exitZ: -5.2 });
+function depotBayPos(key) {                         // garajin icindeki yeri
+    return new THREE.Vector3(DEPOT_POS.x + DEPOT_BAYS[key].x, 0.24, DEPOT_POS.z + GARAGE.parkZ);
+}
+function garageExitPos(key) {                       // garajdan cikinca durdugu yer
+    return new THREE.Vector3(DEPOT_POS.x + DEPOT_BAYS[key].x, 0.24, DEPOT_POS.z + GARAGE.exitZ);
+}
 const WASH_BAY_POS = new THREE.Vector3(DEPOT_POS.x + 10.2, 0.24, DEPOT_POS.z - 9.5);
 // Arac kantari: duz tabla + iki ucta rampa + kisa yan pah. Model, fizik ve kar ayni olculeri kullanir.
 const WEIGHBRIDGE = Object.freeze({ x: 123, z: -96, hw: 5.75, hd: 2.2, h: 0.22, ramp: 2.1, side: 0.35 });
@@ -105,7 +120,9 @@ const winterShaderUniforms = {
     uGarbageInvMat: { value: new THREE.Matrix4() },
     uSweeperInvMat: { value: new THREE.Matrix4() },
     uPlowInvMat: { value: new THREE.Matrix4() },
-    uExtraVehInvMat: { value: new THREE.Matrix4() }
+    uBusInvMat: { value: new THREE.Matrix4() },
+    uAsphaltInvMat: { value: new THREE.Matrix4() },
+    uBucketInvMat: { value: new THREE.Matrix4() }
 };
 
 function attachWinterWeatheringShader(mat, opts) {
@@ -136,9 +153,10 @@ function attachWinterWeatheringShader(mat, opts) {
         shader.uniforms.uMudSplatterTex = winterShaderUniforms.uMudSplatterTex;
         shader.uniforms.uInvBodyMat = vehKey === 'sweeper' ? winterShaderUniforms.uSweeperInvMat
             : (vehKey === 'snowplow' ? winterShaderUniforms.uPlowInvMat
-            : (vehKey === 'bus' || vehKey === 'asphalt' || vehKey === 'bucket'
-                ? winterShaderUniforms.uExtraVehInvMat
-                : winterShaderUniforms.uGarbageInvMat));
+            : (vehKey === 'bus' ? winterShaderUniforms.uBusInvMat
+            : (vehKey === 'asphalt' ? winterShaderUniforms.uAsphaltInvMat
+            : (vehKey === 'bucket' ? winterShaderUniforms.uBucketInvMat
+                : winterShaderUniforms.uGarbageInvMat))));
         shader.uniforms.uUseVehLocal = { value: useVehLocal };
         shader.uniforms.uSplashMaxY = { value: splashMaxY };
         shader.uniforms.uSplashStrength = { value: splashStrength };
@@ -711,7 +729,6 @@ function registerSnowMaterial(mat, opts) {
     });
     return mat;
 }
-let depotParkedGarbage = null, depotParkedSweeper = null;
 let rainSystem = null, snowSystem = null, groundMeshRef = null;
 let snowWorldGroup = null, snowBanksIM = null;
 let windshieldWeatherMesh = null;
@@ -766,9 +783,10 @@ const state = {
     cargoCount: 0,
     isAnimating: false,
     animType: null,
-    lightsOn: true,
+    lightsOn: false,
     hazardsOn: false,
-    beaconOn: true,
+    blinkOn: false,        // sinyal/dortlu rolesi: su an yanik mi (js/main.js)
+    beaconOn: false,
     wipersOn: false,
     cameraMode: 0,     // Default: Dış (Sinematik alçak)
     prevCameraMode: 0, // Restored after action camera ends
@@ -806,7 +824,6 @@ const state = {
     showFps: false,
     mirrorsEnabled: false,    // Mirrors OFF by default for max FPS (toggleable in Settings -> Görüntü)
     desktopControlsVisible: false,
-    handbrakeOn: false,
     domeLightOn: false,
     windowOpen: false,
     windowOpenAmt: 0,
@@ -828,32 +845,13 @@ const state = {
     lampsFixed: 0
 };
 
-const vehiclesState = {
-    garbage: {
-        pos: new THREE.Vector3(3.1, 0, 28),
-        heading: Math.PI,
-        speed: 0, steerAngle: 0, gear: 'D',
-        roll: 0, pitch: 0, fuel: 100
-    },
-    sweeper: {
-        pos: new THREE.Vector3(DEPOT_POS.x + 5.5, 0.24, DEPOT_POS.z + 2.0),
-        heading: Math.PI,
-        speed: 0, steerAngle: 0, gear: 'D',
-        roll: 0, pitch: 0, fuel: 100
-    },
-    snowplow: {
-        pos: new THREE.Vector3(DEPOT_POS.x - 5.4, 0.24, DEPOT_POS.z + 1.5),
-        heading: Math.PI,
-        speed: 0, steerAngle: 0, gear: 'D',
-        roll: 0, pitch: 0, fuel: 100
-    },
-    bus:     { pos: new THREE.Vector3(DEPOT_POS.x, 0.24, DEPOT_POS.z - 2.2), heading: Math.PI, speed: 0, steerAngle: 0, gear: 'D', roll: 0, pitch: 0, fuel: 100 },
-    asphalt: { pos: new THREE.Vector3(DEPOT_POS.x, 0.24, DEPOT_POS.z - 2.2), heading: Math.PI, speed: 0, steerAngle: 0, gear: 'D', roll: 0, pitch: 0, fuel: 100 },
-    bucket:  { pos: new THREE.Vector3(DEPOT_POS.x, 0.24, DEPOT_POS.z - 2.2), heading: Math.PI, speed: 0, steerAngle: 0, gear: 'D', roll: 0, pitch: 0, fuel: 100 }
-};
+const vehiclesState = {};
+['garbage', 'sweeper', 'snowplow', 'bus', 'asphalt', 'bucket'].forEach(k => {
+    vehiclesState[k] = { pos: depotBayPos(DEPOT_BAYS[k] ? k : 'garbage'), heading: Math.PI, steerAngle: 0, fuel: 100 };
+});
 
 const vehicle = {
-    pos: new THREE.Vector3(3.1, 0, 28),
+    pos: depotBayPos('garbage'),
     heading: Math.PI, // Facing North (-Z)
     speed: 0,
     steerAngle: 0,
@@ -886,9 +884,9 @@ const vehicle = {
     mass: 10500,        // Canlı kütle (10.500 kg boş -> 17.500 kg dolu)
     lastAccel: 0,       // Fren/gaz süspansiyon yatması için ivme
     physicsAccum: 0,    // Sabit 1/60s akümülatör
-    prevPos: new THREE.Vector3(3.1, 0, 28),
+    prevPos: depotBayPos('garbage'),
     prevHeading: Math.PI,
-    renderPos: new THREE.Vector3(3.1, 0, 28),
+    renderPos: depotBayPos('garbage'),
     renderHeading: Math.PI,
     prevHeave: 0,
     prevRoll: 0,

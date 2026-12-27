@@ -377,12 +377,17 @@ body.tablet-mode #speedo-cluster {
     }
     .top-svg { width: 15px; height: 15px; }
     .cam-sc-btn { height: 28px !important; padding: 0 6px !important; font-size: 9.5px !important; }
-    .cam-sc-lbl { display: inline !important; }
+    /* Ust satir: sag cubuk kendi genisligini alir, pusula arada kalan bosluga ortalanir (dugmeler ekrandan tasmaz) */
+    #top-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+    #top-toolbar { gap: 4px !important; }
+    #compass-outer { min-width: 0; }
+    .cam-sc-lbl { display: none !important; }
+    .cam-sc-btn.is-active .cam-sc-lbl { display: inline !important; }
     #veh-label, #cam-label, #tablet-label, #status-msg, #keycap-hints { display: none !important; }
     #mission-segments { width: 132px !important; gap: 2px !important; }
     #mission-segments > div { height: 4px !important; }
     #btn-action { padding: 5px 10px !important; font-size: 11px !important; margin-top: 2px !important; }
-    .compass-wrap { width: 140px !important; height: 20px !important; }
+    .compass-wrap { width: min(140px, 100%) !important; height: 20px !important; }
     body.cockpit-mode #compass-outer { opacity: 0; pointer-events: none; }
     #free-cam-zoom { top: 44px; right: max(10px, env(safe-area-inset-right)); }
     .cam-zoom-btn { width: 34px; height: 34px; font-size: 16px !important; }
@@ -449,12 +454,15 @@ body.tablet-mode #speedo-cluster {
     }
     #top-toolbar {
         flex-wrap: wrap !important;
-        max-width: 215px !important;
+        flex: 0 0 174px !important;           /* 4 dugmelik satir: sol yazi alani daralir, dugmeler ekrandan tasmaz */
         gap: 5px !important;
         justify-content: flex-end !important;
     }
+    #top-row > div:first-child { min-width: 0; flex: 1 1 auto; }
+    #top-row > div:first-child > div { flex-wrap: wrap; row-gap: 2px; }
+    #btn-action { max-width: 100% !important; padding: 7px 8px !important; }
     .cam-sc-btn { height: 32px !important; padding: 0 6px !important; font-size: 9.5px !important; }
-    .cam-sc-lbl { display: inline !important; }
+    .cam-sc-lbl { display: none !important; }
     #hud .hud-icon-btn {
         width: 38px !important; min-width: 38px !important; height: 38px !important;
         padding: 0 !important; justify-content: center !important;
@@ -462,20 +470,20 @@ body.tablet-mode #speedo-cluster {
     }
     .top-svg { width: 18px; height: 18px; }
     #veh-label, #cam-label, #tablet-label, #keycap-hints { display: none !important; }
-    #mission-segments { width: 148px !important; gap: 2px !important; }
+    #mission-segments { width: 148px !important; max-width: 100%; gap: 2px !important; flex-wrap: nowrap !important; }
     #status-msg { display: none !important; }
 
     #compass-outer {
         position: fixed;
-        top: calc(max(10px, env(safe-area-inset-top)) + 78px);
+        top: calc(max(10px, env(safe-area-inset-top)) + 150px);
         left: 50%;
         transform: translateX(-50%);
         z-index: 12;
         pointer-events: none;
     }
     .compass-wrap { width: 170px !important; height: 22px !important; }
-    #fps-badge { top: calc(max(10px, env(safe-area-inset-top)) + 88px) !important; right: 10px !important; font-size: 10px !important; }
-    #free-cam-zoom { top: calc(max(10px, env(safe-area-inset-top)) + 120px); right: 10px; flex-direction: column; }
+    #fps-badge { top: calc(max(10px, env(safe-area-inset-top)) + 132px) !important; right: 10px !important; font-size: 10px !important; }
+    #free-cam-zoom { top: calc(max(10px, env(safe-area-inset-top)) + 164px); right: 10px; flex-direction: column; }
 
     /* Tier 3: Large Whitepass Pedals & Steering at Bottom */
     #touch-controls {
@@ -656,8 +664,10 @@ body.tablet-mode #speedo-cluster {
     white-space: nowrap;
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
+.cab-svg { width: 18px; height: 18px; display: block; }
+@media (pointer: coarse) { .key-hint { display: none; } }
+body.tablet-mode .key-hint { display: none; }
 .cab-pill-btn:hover { background: rgba(30, 41, 59, 0.95); color: #ffffff; }
-.cab-pill-btn.active-red { background: rgba(239, 68, 68, 0.24); border-color: rgba(248, 113, 113, 0.72); color: #fecaca; }
 .cab-pill-btn.active-sky { background: rgba(14, 165, 233, 0.24); border-color: rgba(56, 189, 248, 0.72); color: #bae6fd; }
 .cab-pill-btn.active-amber { background: rgba(245, 158, 11, 0.24); border-color: rgba(251, 191, 36, 0.72); color: #fde68a; }
 .cab-pill-btn.active-green { background: rgba(34, 197, 94, 0.24); border-color: rgba(74, 222, 128, 0.72); color: #bbf7d0; }
@@ -665,4 +675,37 @@ body.tablet-mode #speedo-cluster {
 #park-sensor-bar.park-danger {
     border-color: rgba(244, 63, 94, 0.85);
     box-shadow: 0 0 14px rgba(244, 63, 94, 0.45);
+}
+
+/* Garaj arac secme menusu */
+.vehicle-menu {
+    position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+    padding: 12px; background: rgba(2, 6, 23, 0.45);
+}
+.vehicle-menu.hidden { display: none; }
+.vehicle-menu-card { border-radius: 16px; padding: 14px; width: min(780px, 100%); max-height: 94dvh; overflow-y: auto; }
+.vehicle-menu-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; color: #f8fafc; font-size: 15px; font-weight: 700; }
+.vehicle-menu-head button { width: 36px; height: 36px; border-radius: 10px; color: #cbd5e1; background: rgba(255, 255, 255, 0.07); cursor: pointer; }
+.vehicle-menu-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.veh-card {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 6px 10px;
+    border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(30, 41, 59, 0.75);
+    color: #f1f5f9; cursor: pointer; transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+.veh-card:hover:not(:disabled), .veh-card:focus-visible { background: rgba(51, 65, 85, 0.9); border-color: rgba(251, 191, 36, 0.8); }
+.veh-card:disabled { cursor: default; }
+.veh-card.is-active { border-color: rgba(52, 211, 153, 0.75); background: rgba(6, 78, 59, 0.45); }
+.veh-card.is-blocked { border-color: rgba(248, 113, 113, 0.65); }
+.veh-card-key { position: absolute; top: 6px; left: 8px; font-size: 11px; font-weight: 700; color: #94a3b8; }
+.veh-card-icon svg { width: 46px; height: 46px; }
+.veh-card-name { font-size: 13px; font-weight: 700; text-align: center; line-height: 1.2; }
+.veh-card-note { font-size: 11px; color: #cbd5e1; }
+.veh-card.is-blocked .veh-card-note { color: #fca5a5; }
+.veh-card-fuel { font-size: 11px; color: #94a3b8; }
+@media (max-width: 620px) and (orientation: portrait) {
+    .vehicle-menu-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-height: 420px) {
+    .veh-card { padding: 10px 4px 8px; gap: 2px; }
+    .veh-card-icon svg { width: 34px; height: 34px; }
 }

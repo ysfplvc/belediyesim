@@ -341,14 +341,13 @@ function _emitPlowSpray(cx, cz, ox, oz, fx, fz, amt) {
     }
 }
 
-// Tepe lambasi, far, fren ve geri vites lambalari
-function updateSnowPlowLights(pulse) {
+// Far, fren ve geri vites lambalari
+function updateSnowPlowLights() {
     const p = blenderPlow;
     if (!p.loaded) return;
     const active = state.activeVehicle === 'snowplow';
     const set = (list, v) => { for (let i = 0; i < list.length; i++) list[i].emissiveIntensity = v; };
     const on = active && state.lightsOn;
-    set(p.beaconMats, active ? pulse : 0);
     set(p.lampMats, on ? 1.6 : 0.10);
     set(p.brakeMats, active && input.brake && vehicle.speed > 0.25 ? 2.6 : (on ? 0.8 : 0.15));
     set(p.reverseMats, active && vehicle.gear === 'R' && vehicle.speed < -0.05 ? 1.8 : 0.05);
