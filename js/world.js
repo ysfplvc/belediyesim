@@ -1379,7 +1379,7 @@ function buildRoadLitter(roadCoordsX, roadCoordsZ) {
 
 const _litterDummy = new THREE.Object3D();
 function updateRoadLitter(dt, elapsed) {
-    if (state.activeVehicle !== 'sweeper' || !state.sweeperActive || state.weather === 2) return;
+    if (state.activeVehicle !== 'sweeper' || !state.sweeperActive || (state.snowCover || 0) >= 0.18) return;
     if (!state.childMode && (state.sweeperWater <= 0.1 || state.sweeperCargo >= 99.9)) return;
     const fwdX = Math.sin(vehicle.heading), fwdZ = Math.cos(vehicle.heading);
     const rightX = Math.cos(vehicle.heading), rightZ = -Math.sin(vehicle.heading);
@@ -1741,7 +1741,10 @@ function buildSpeedBumps() {
 }
 
 function resetSnowBanks() {
-    if (typeof SnowField !== 'undefined' && SnowField.ready) SnowField.reset();
+    if (typeof SnowField !== 'undefined' && SnowField.ready) {
+        if ((state.snowCover || 0) > 0.5) SnowField.reset();
+        else SnowField.clearAll();
+    }
 }
 
 function buildSnowWorld(roadCoords, blockCenters, shopSnowLips, extraRoofCaps) {
@@ -1762,7 +1765,9 @@ function buildSnowWorld(roadCoords, blockCenters, shopSnowLips, extraRoofCaps) {
         roughnessMap: Tex.snowRough || null,
         color: 0xdce7f2,
         roughness: 1.0,
-        envMapIntensity: 0.55
+        envMapIntensity: 0.55,
+        transparent: true,
+        opacity: 0.0
     });
     const dObj = new THREE.Object3D();
     const roofCaps = [
@@ -1796,8 +1801,9 @@ function buildSnowWorld(roadCoords, blockCenters, shopSnowLips, extraRoofCaps) {
     roofCapIM.instanceMatrix.needsUpdate = true;
     snowWorldGroup.add(roofCapIM);
 
+    let lipIM = null;
     if (Array.isArray(shopSnowLips) && shopSnowLips.length > 0) {
-        const lipIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.11, 1), roofCapMat, shopSnowLips.length);
+        lipIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.11, 1), roofCapMat, shopSnowLips.length);
         lipIM.castShadow = true; lipIM.receiveShadow = true;
         if (typeof detailShadowMeshes !== 'undefined') detailShadowMeshes.push(lipIM);
         shopSnowLips.forEach((sl, i) => {
@@ -1808,8 +1814,13 @@ function buildSnowWorld(roadCoords, blockCenters, shopSnowLips, extraRoofCaps) {
             lipIM.setMatrixAt(i, dObj.matrix);
         });
         lipIM.instanceMatrix.needsUpdate = true;
+        lipIM.visible = false;
         snowWorldGroup.add(lipIM);
     }
+    roofCapIM.visible = false;
+    snowWorldGroup.userData.roofCapMat = roofCapMat;
+    snowWorldGroup.userData.roofCapIM = roofCapIM;
+    snowWorldGroup.userData.lipIM = lipIM;
 
     scene.add(snowWorldGroup);
 }

@@ -2302,11 +2302,12 @@ function _ensureWeatherSprites() {
 }
 
 const _wsState = {
-    lastMode: -1,
+    lastMode: 0,
     dirty: false,
     prevAngles: [],
     accumDt: 0,
     fadeTimer: 0,
+    dryTimer: 0,
     filmCanvas: null,
     filmCtx: null,
     rainDrops: [],
@@ -2316,10 +2317,11 @@ const _wsState = {
 };
 
 const _swState = {
-    lastMode: -1,
+    lastMode: 0,
     dirty: false,
     accumDt: 0,
     fadeTimer: 0,
+    dryTimer: 0,
     filmCanvas: null,
     filmCtx: null,
     rainDrops: [],
@@ -2379,6 +2381,8 @@ function clearWindshieldWeather() {
     _wsState.dirty = false;
     _wsState.accumDt = 0;
     _wsState.fadeTimer = 0;
+    _wsState.dryTimer = 0;
+    _wsState.lastMode = 0;
     _wsState.prevAngles.length = 0;
     _wsState.rainDrops.length = 0;
     _wsState.rainSlides.length = 0;
@@ -2393,6 +2397,8 @@ function clearWindshieldWeather() {
     _swState.dirty = false;
     _swState.accumDt = 0;
     _swState.fadeTimer = 0;
+    _swState.dryTimer = 0;
+    _swState.lastMode = 0;
     _swState.rainDrops.length = 0;
     _swState.rainSlides.length = 0;
     _swState.snowSpots.length = 0;
@@ -2492,42 +2498,53 @@ function _spawnRainSlideObj(st, x, y, r, scale, isSide, speedRatio, maxSlides) {
     });
 }
 
-function _stepAndRenderRain(ctx, st, w, h, dt, speedRatio, isSide) {
+function _stepAndRenderRain(ctx, st, w, h, dt, speedRatio, isSide, intensity = 1.0) {
     // Side canvas is 768x384 (0.75x of 1024x512) -> 0.56x pixel scale preserves exact physical droplet size!
+    const inten = Math.max(0, Math.min(1, intensity));
     const scale = isSide ? 0.56 : 1.0;
     const maxDrops = isSide ? 340 : 580;
     const maxSlides = isSide ? 40 : 68;
     const fctx = st.filmCtx;
 
-    // 1. Build translucent wet-water film on unwiped glass
+    // 1. Build or dry translucent wet-water film on unwiped glass
     if (fctx) {
         st.fadeTimer += dt;
-        if (st.fadeTimer >= 0.28) {
+        const fadeStep = inten > 0.01 ? 0.28 : 0.16;
+        if (st.fadeTimer >= fadeStep) {
             st.fadeTimer = 0;
             fctx.save();
             fctx.globalCompositeOperation = 'destination-out';
-            fctx.fillStyle = 'rgba(0,0,0,0.022)';
+            fctx.fillStyle = inten > 0.01 ? 'rgba(0,0,0,0.022)' : 'rgba(0,0,0,0.095)';
             fctx.fillRect(0, 0, FILM_W, FILM_H);
             fctx.restore();
         }
-        const dabN = Math.max(2, Math.round((isSide ? 14 : 28) * (1.0 + speedRatio * 0.9) * dt * 10));
-        const dabScale = isSide ? 0.85 : 1.0;
-        for (let i = 0; i < dabN; i++) {
-            _stampWetFilmDab(fctx, Math.random() * FILM_W, Math.random() * FILM_H, (3.5 + Math.random() * 6.5) * dabScale);
+        if (inten > 0.01) {
+            const dabF = (isSide ? 14 : 28) * inten * (1.0 + speedRatio * 0.9) * dt * 10;
+            const dabN = Math.floor(dabF) + (Math.random() < (dabF % 1) ? 1 : 0);
+            const dabScale = isSide ? 0.85 : 1.0;
+            for (let i = 0; i < dabN; i++) {
+                _stampWetFilmDab(fctx, Math.random() * FILM_W, Math.random() * FILM_H, (3.5 + Math.random() * 6.5) * dabScale);
+            }
         }
     }
 
-    // 2. Populate fresh raindrop beads across unwiped glass
-    const addN = Math.max(3, Math.round((isSide ? 64 : 115) * (1.0 + speedRatio * 0.9) * dt));
-    for (let i = 0; i < addN; i++) _spawnRainDropObj(st, w, h, scale, maxDrops);
+    // 2. Populate fresh raindrop beads scaled by live rain intensity
+    if (inten > 0.01) {
+        const addF = (isSide ? 64 : 115) * inten * (1.0 + speedRatio * 0.9) * dt;
+        const addN = Math.floor(addF) + (Math.random() < (addF % 1) ? 1 : 0);
+        for (let i = 0; i < addN; i++) _spawnRainDropObj(st, w, h, scale, maxDrops);
+    }
 
-    // 3. Swell static drops until heavy enough to run down/back
-    const swellRate = (0.24 + speedRatio * 0.20) * scale;
+    // 3. Swell static drops in rain OR gently evaporate when drying
+    const swellRate = (0.24 + speedRatio * 0.20) * scale * (0.35 + 0.65 * inten);
     const drops = st.rainDrops;
     const slides = st.rainSlides;
     for (let i = drops.length - 1; i >= 0; i--) {
         const d = drops[i];
-        if (Math.random() < dt * 3.2) {
+        if (inten <= 0.01) {
+            d.r -= dt * (0.55 + speedRatio * 0.45) * scale;
+            if (d.r < 0.72 * scale) drops.splice(i, 1);
+        } else if (Math.random() < dt * 3.2 * (0.4 + 0.6 * inten)) {
             d.r += swellRate * (0.4 + Math.random() * 0.7);
             if (d.r >= d.maxR && slides.length < maxSlides) {
                 _spawnRainSlideObj(st, d.x, d.y, Math.min(3.8 * scale, d.r), scale, isSide, speedRatio, maxSlides);
@@ -2665,24 +2682,34 @@ function _stepAndRenderRain(ctx, st, w, h, dt, speedRatio, isSide) {
 // =========================================================================
 // SNOW MODE: THICK PERSISTENT SNOW STICKING + SLOW 10-22s MELTING CHANNELS
 // =========================================================================
-function _stepSnowSurface(ctx, st, w, h, dt, speedRatio, isSide) {
+function _stepSnowSurface(ctx, st, w, h, dt, speedRatio, isSide, intensity = 1.0) {
+    const inten = Math.max(0, Math.min(1, intensity));
     const scale = isSide ? 0.57 : 1.0;
 
-    // 1. Ultra-slow ceiling so snow genuinely accumulates heavily when wipers stay OFF
+    // 1. Ultra-slow ceiling in snowfall; steady natural melting when snowfall stops
     st.fadeTimer += dt;
-    if (st.fadeTimer > 2.2) {
+    if (inten > 0.01) {
+        if (st.fadeTimer > 2.2) {
+            st.fadeTimer = 0;
+            ctx.save();
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.fillStyle = 'rgba(0,0,0,0.004)';
+            ctx.fillRect(0, 0, w, h);
+            ctx.restore();
+            _drawEdgeFrost(ctx, w, h, 0.085 * inten);
+        }
+    } else if (st.fadeTimer > 0.22) {
         st.fadeTimer = 0;
         ctx.save();
         ctx.globalCompositeOperation = 'destination-out';
-        ctx.fillStyle = 'rgba(0,0,0,0.004)';
+        ctx.fillStyle = 'rgba(0,0,0,0.065)';
         ctx.fillRect(0, 0, w, h);
         ctx.restore();
-        _drawEdgeFrost(ctx, w, h, 0.085);
     }
 
-    // 2. Heavy snow sticking across front & side glass (extra buildup near edges & bottom cowl)
-    const rate = (isSide ? 55.0 : 98.0) * (1.0 + speedRatio * 0.75);
-    const flakeN = Math.floor(rate * dt) + (Math.random() < (rate * dt) % 1 ? 1 : 0);
+    // 2. Snow sticking scaled by live snowfall intensity
+    const rate = (isSide ? 55.0 : 98.0) * inten * (1.0 + speedRatio * 0.75);
+    const flakeN = inten > 0.01 ? (Math.floor(rate * dt) + (Math.random() < (rate * dt) % 1 ? 1 : 0)) : 0;
     const maxTracked = isSide ? 95 : 190;
 
     for (let i = 0; i < flakeN; i++) {
@@ -2836,24 +2863,44 @@ function resetWindshieldWiperTrail() {
     if (_wsState.prevAngles) _wsState.prevAngles.length = 0;
 }
 
-function updateWindshieldWeather(dt, weatherMode, wipers) {
+function hasWindshieldWeatherResidue() {
+    return !!(_wsState.dirty || _swState.dirty || (state.rainIntensity || 0) > 0.01 || (state.snowIntensity || 0) > 0.01);
+}
+
+function updateWindshieldWeather(dt, weatherMode, wipers, rainInt, snowInt) {
     if (!Tex.wsWeatherCtx || !Tex.wsWeatherTex) return;
 
-    if (weatherMode === 0) {
-        if (_wsState.dirty || _wsState.lastMode !== 0 || _swState.dirty) {
-            clearWindshieldWeather();
+    const rI = (typeof rainInt === 'number') ? rainInt : (weatherMode === 1 ? 1.0 : 0.0);
+    const sI = (typeof snowInt === 'number') ? snowInt : (weatherMode === 2 ? 1.0 : 0.0);
+    const activePrecip = rI > 0.01 ? 1 : (sI > 0.01 ? 2 : 0);
+
+    if (activePrecip === 0) {
+        if (!_wsState.dirty && !_swState.dirty) {
             _wsState.lastMode = 0;
             _swState.lastMode = 0;
+            return;
         }
-        return;
+        _wsState.dryTimer += dt;
+        const doneRain = (_wsState.lastMode === 1) && _wsState.rainDrops.length === 0 && _wsState.rainSlides.length === 0 && _swState.rainDrops.length === 0 && _swState.rainSlides.length === 0 && _wsState.dryTimer > 3.2;
+        if (doneRain || _wsState.dryTimer > 7.0) {
+            clearWindshieldWeather();
+            return;
+        }
+    } else {
+        _wsState.dryTimer = 0;
+        if (_wsState.lastMode !== activePrecip) {
+            const wasDirty = _wsState.dirty || _swState.dirty;
+            if (wasDirty && _wsState.lastMode !== 0) clearWindshieldWeather();
+            _wsState.lastMode = activePrecip;
+            _swState.lastMode = activePrecip;
+            // Ani yüksek şiddette geçiş yapılırsa tohumla, kademeli yağışta doğal biriksin
+            const curInt = activePrecip === 1 ? rI : sI;
+            if (curInt >= 0.72) seedWindshieldWeather(activePrecip);
+            _wsState.prevAngles = (wipers || []).map(w => w.rotation.z);
+        }
     }
-
-    if (_wsState.lastMode !== weatherMode) {
-        _wsState.lastMode = weatherMode;
-        _swState.lastMode = weatherMode;
-        seedWindshieldWeather(weatherMode);
-        _wsState.prevAngles = (wipers || []).map(w => w.rotation.z);
-    }
+    const modeNow = activePrecip || _wsState.lastMode || 1;
+    const stepInt = activePrecip === 1 ? rI : (activePrecip === 2 ? sI : 0.0);
 
     const speedRatio = typeof vehicle !== 'undefined' ? Math.min(1, Math.abs(vehicle.speed || 0) / 12) : 0;
 
@@ -2932,7 +2979,7 @@ function updateWindshieldWeather(dt, weatherMode, wipers) {
     _wsState.accumDt += dt;
     const frontTick = _wsState.accumDt >= 0.048;
 
-    if (weatherMode === 1) {
+    if (modeNow === 1) {
         if (activeSweeps.length) {
             if (_wsState.filmCtx) eraseWiperArcOn(_wsState.filmCtx, FILM_W / WS_W, FILM_H / WS_H);
             purgeSwept(_wsState.rainDrops);
@@ -2941,14 +2988,14 @@ function updateWindshieldWeather(dt, weatherMode, wipers) {
         if (frontTick || activeSweeps.length) {
             const stepDt = Math.min(0.08, _wsState.accumDt);
             _wsState.accumDt = 0;
-            _stepAndRenderRain(Tex.wsWeatherCtx, _wsState, WS_W, WS_H, stepDt, speedRatio, false);
+            _stepAndRenderRain(Tex.wsWeatherCtx, _wsState, WS_W, WS_H, stepDt, speedRatio, false, stepInt);
             frontDirty = true;
         }
-    } else if (weatherMode === 2) {
+    } else if (modeNow === 2) {
         if (frontTick) {
             const stepDt = Math.min(0.10, _wsState.accumDt);
             _wsState.accumDt = 0;
-            _stepSnowSurface(Tex.wsWeatherCtx, _wsState, WS_W, WS_H, stepDt, speedRatio, false);
+            _stepSnowSurface(Tex.wsWeatherCtx, _wsState, WS_W, WS_H, stepDt, speedRatio, false, stepInt);
             frontDirty = true;
         }
         if (activeSweeps.length) {
@@ -2971,10 +3018,10 @@ function updateWindshieldWeather(dt, weatherMode, wipers) {
         if (canUploadSide) {
             const sDt = Math.min(0.12, _swState.accumDt);
             _swState.accumDt = 0;
-            if (weatherMode === 1) {
-                _stepAndRenderRain(Tex.sideWeatherCtx, _swState, SW_W, SW_H, sDt, speedRatio, true);
+            if (modeNow === 1) {
+                _stepAndRenderRain(Tex.sideWeatherCtx, _swState, SW_W, SW_H, sDt, speedRatio, true, stepInt);
             } else {
-                _stepSnowSurface(Tex.sideWeatherCtx, _swState, SW_W, SW_H, sDt, speedRatio, true);
+                _stepSnowSurface(Tex.sideWeatherCtx, _swState, SW_W, SW_H, sDt, speedRatio, true, stepInt);
             }
             _swState.dirty = true;
             Tex.sideWeatherTex.needsUpdate = true;

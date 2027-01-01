@@ -484,6 +484,21 @@ function updateTireTrackFades(elapsed, forceUpdate) {
     if (changed) p.alphaAttr.needsUpdate = true;
 }
 
+const _physCenterSurfOut = { height: 0.032, surface: SURFACES.asphalt_dry };
+function _lerpSurfInto(out, a, b, t) {
+    const k = t < 0 ? 0 : (t > 1 ? 1 : t);
+    if (!out._blend) out._blend = { id: 'asphalt_dry', longitudinalGrip: 1, lateralGrip: 1, rollingResistance: 0.014, bumpRoughness: 0.004, sinkDepth: 0, brakeMultiplier: 1 };
+    const m = out._blend;
+    m.id = k > 0.45 ? b.id : a.id;
+    m.longitudinalGrip = a.longitudinalGrip + (b.longitudinalGrip - a.longitudinalGrip) * k;
+    m.lateralGrip = a.lateralGrip + (b.lateralGrip - a.lateralGrip) * k;
+    m.rollingResistance = a.rollingResistance + (b.rollingResistance - a.rollingResistance) * k;
+    m.bumpRoughness = a.bumpRoughness + (b.bumpRoughness - a.bumpRoughness) * k;
+    m.sinkDepth = a.sinkDepth + (b.sinkDepth - a.sinkDepth) * k;
+    m.brakeMultiplier = a.brakeMultiplier + (b.brakeMultiplier - a.brakeMultiplier) * k;
+    return m;
+}
+
 function clearTireTracks() {
     if (!tireTracksPool || !tireTracksPool.mesh) return;
     const p = tireTracksPool;
@@ -834,7 +849,7 @@ function updateInteractiveSnowBanks(dt, elapsed) {
     const bladeDrag = isPlow ? (blenderPlow.dragN || 0) : 0;
     const bladePull = isPlow ? (blenderPlow.sidePull || 0) : 0;
 
-    if (state.weather !== 2 || typeof SnowField === 'undefined' || !SnowField.ready) {
+    if ((state.snowCover || 0) <= 0.012 || typeof SnowField === 'undefined' || !SnowField.ready) {
         return bladeDrag;
     }
     const totalPull = (SnowField.liveSidePull || 0) + bladePull;
@@ -1014,21 +1029,34 @@ function sampleSurfaceAndHeight(wx, wz, weatherMode, outObj) {
     }
 
     if (outerCurbH > baseH) baseH = outerCurbH;
-    if (isSnow && typeof SnowField !== 'undefined' && SnowField.ready) {
+    const gWet = state.groundWetness || 0;
+    const hasLiveSnow = (state.snowCover || 0) > 0.012 && typeof SnowField !== 'undefined' && SnowField.ready;
+    if (hasLiveSnow) {
         if (!sampleSurfaceAndHeight._sf) sampleSurfaceAndHeight._sf = { depth: 0, compaction: 0, baseY: 0.032, isRoad: 0 };
         const sf = SnowField.sampleAt(wx, wz, sampleSurfaceAndHeight._sf);
         if (outerCurbH <= 0.05) {
             // Wheels sink naturally into soft fresh snow & ride firmer on compacted ruts (ZERO bounce!)
             baseH += sf.depth * (0.30 + sf.compaction * 0.45);
         }
-        // Dynamic grip/drag straight from live snow depth (plowed road -> wet asphalt, deep drift -> off-road snow!)
-        if (sf.isRoad > 0.5 && (sf.depth < 0.025 || (sf.depth < 0.045 && sf.compaction < 0.60))) {   // kurenmis yol: ince kar
+        // Kuru -> ıslak -> sulu kar -> kalın kar arasında yumuşak fiziksel tutuş geçişi
+        if (sf.depth < 0.018) {
+            const dryBase = getSurfaceAt(wx, wz, 0);
+            const wetT = Math.max(gWet, sf.depth / 0.018);
+            out.surface = dryBase.id === 'asphalt_dry' ? _lerpSurfInto(out, SURFACES.asphalt_dry, SURFACES.asphalt_wet, wetT) : dryBase;
+        } else if (sf.isRoad > 0.5 && (sf.depth < 0.028 || (sf.depth < 0.045 && sf.compaction < 0.60))) {
             out.surface = SURFACES.asphalt_wet;
+        } else if (sf.depth < 0.075) {
+            const slT = (sf.depth - 0.018) / 0.057;
+            out.surface = _lerpSurfInto(out, SURFACES.asphalt_wet, SURFACES.asphalt_slush, slT);
         } else if (sf.depth > 0.22) {
             out.surface = SURFACES.snow_deep_offroad;
         } else if (sf.depth > 0.105 && sf.compaction < 0.45) {
             out.surface = SURFACES.snow_packed;
+        } else {
+            out.surface = SURFACES.asphalt_slush;
         }
+    } else if (gWet > 0.04 && surf && surf.id === 'asphalt_dry') {
+        out.surface = _lerpSurfInto(out, SURFACES.asphalt_dry, SURFACES.asphalt_wet, gWet);
     }
 
     // Fine micro-undulation scaled by surface bumpRoughness
@@ -1127,9 +1155,9 @@ function stepVehicleDynamicsFixed(dt, elapsed) {
     if (!vehicle.prevWheelOff) vehicle.prevWheelOff = [0, 0, 0, 0];
     for (let i = 0; i < 4; i++) vehicle.prevWheelOff[i] = vehicle.wheelOff[i];
 
-    const isRain = (state.weather === 1);
-    const isSnow = (state.weather === 2);
-    const surf = getSurfaceAt(vehicle.pos.x, vehicle.pos.z, state.weather || 0);
+    const isRain = (state.rainIntensity || 0) > 0.05 || (state.groundWetness || 0) > 0.15;
+    const isSnow = (state.snowCover || 0) > 0.05 || (state.snowIntensity || 0) > 0.08;
+    const surf = sampleSurfaceAndHeight(vehicle.pos.x, vehicle.pos.z, state.weather || 0, _physCenterSurfOut).surface;
     const longGrip = surf ? surf.longitudinalGrip : 1.0;
     const latGrip = surf ? surf.lateralGrip : 1.0;
 
@@ -1688,17 +1716,19 @@ function updateVehiclePhysics(dt, elapsed) {
             shiftDip: false,
             inCockpit: state.cameraMode === 3
         });
-        if (state.weather === 2) {
-            vehicle.snowCoat = Math.min(1.0, (vehicle.snowCoat || 0) + 0.028 * clampedDt);
+        if ((state.snowIntensity || 0) > 0.02) {
+            vehicle.snowCoat = Math.min(1.0, (vehicle.snowCoat || 0) + 0.028 * state.snowIntensity * clampedDt);
             vehicle.wetness = Math.max(0.0, (vehicle.wetness || 0) - 0.12 * clampedDt);
-        } else if (state.weather === 1) {
-            vehicle.wetness = Math.min(1.0, (vehicle.wetness || 0) + 0.14 * clampedDt);
-            vehicle.snowCoat = Math.max(0.0, (vehicle.snowCoat || 0) - 0.25 * clampedDt);
-            vehicle.slushCoat = Math.max(0.0, (vehicle.slushCoat || 0) - 0.18 * clampedDt);
+        } else if ((state.rainIntensity || 0) > 0.02) {
+            vehicle.wetness = Math.min(1.0, (vehicle.wetness || 0) + 0.14 * state.rainIntensity * clampedDt);
+            vehicle.snowCoat = Math.max(0.0, (vehicle.snowCoat || 0) - 0.25 * state.rainIntensity * clampedDt);
+            vehicle.slushCoat = Math.max(0.0, (vehicle.slushCoat || 0) - 0.18 * state.rainIntensity * clampedDt);
+        } else if ((vehicle.snowCoat || 0) > 0) {
+            vehicle.snowCoat = Math.max(0.0, vehicle.snowCoat - (state.seasonMeltingToSummer ? 0.14 : 0.008) * clampedDt);
         }
         vehicle.snowAccum = vehicle.snowCoat || 0;
         syncVehicleWeatherMatrices();
-        if (state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready) {
+        if ((state.snowCover || 0) > 0.012 && typeof SnowField !== 'undefined' && SnowField.ready) {
             SnowField.flushDirty();
         }
         updateSnowSprayPool(clampedDt);
@@ -1758,54 +1788,54 @@ function updateVehiclePhysics(dt, elapsed) {
         activeRoot.position.copy(vehicle.renderPos);
         activeRoot.rotation.y = vehicle.renderHeading;
     }
-    // Whitepass-style independent surface accumulation:
-    // Snow -> snowfall coat + dirty wheel-arch slush | Dirt -> dark mud | Rain -> glossy wetness & wash-off!
-    const curSurf = getSurfaceAt(vehicle.pos.x, vehicle.pos.z, state.weather || 0);
+    // Sürekli dinamik yüzey birikimi: kar yağarken üstte birikir, karda sürünce çamurluk kirlenir, yağmur/erime yıkar
+    const curSurf = sampleSurfaceAndHeight(vehicle.pos.x, vehicle.pos.z, state.weather || 0, _physCenterSurfOut).surface;
     const absKmhD = Math.abs(vehicle.speed) * 3.6;
-    if (state.weather === 2) {
-        vehicle.wetness = Math.max(0.0, (vehicle.wetness || 0) - 0.15 * clampedDt);
+    const rI = state.rainIntensity || 0;
+    const sI = state.snowIntensity || 0;
+    const sC = state.snowCover || 0;
+    const gW = state.groundWetness || 0;
 
-        // 1. Snowfall coat: builds steadily on roofs, ledges & clinging side snowflakes (~25-35s)
+    if (sI > 0.02) {
         let sCoat = vehicle.snowCoat || 0;
         if (absKmhD < 30.0) {
             const slowBias = 1.0 - (absKmhD / 30.0) * 0.42;
-            sCoat = Math.min(1.0, sCoat + 0.030 * slowBias * clampedDt);
+            sCoat = Math.min(1.0, sCoat + 0.030 * sI * slowBias * clampedDt);
         } else if (sCoat > 0.42) {
             const windShed = Math.min(1.0, (absKmhD - 30.0) / 26.0) * 0.015;
             sCoat = Math.max(0.42, sCoat - windShed * clampedDt);
         }
         vehicle.snowCoat = sCoat;
+    } else if ((vehicle.snowCoat || 0) > 0) {
+        const meltRate = rI > 0.05 ? (0.26 * rI) : (state.seasonMeltingToSummer ? 0.14 : 0.008);
+        vehicle.snowCoat = Math.max(0.0, vehicle.snowCoat - meltRate * clampedDt);
+    }
 
-        // 2. Dirty icy-grey snow slush around wheel arches, cab doors & rear: builds ONLY while driving/spinning!
-        if (absKmhD > 1.0 || (vehicle.wheelspin || 0) > 0.05 || Math.abs(vehicle.lateralSlip || 0) > 0.20) {
-            const deepMult = (curSurf && curSurf.id === 'snow_deep_offroad') ? 1.55 : 1.0;
-            const slushGain = ((absKmhD / 28.0) * 0.042 * deepMult)
-                + (vehicle.wheelspin || 0) * 0.055
-                + Math.abs(vehicle.lateralSlip || 0) * 0.018;
-            vehicle.slushCoat = Math.min(1.0, (vehicle.slushCoat || 0) + slushGain * clampedDt);
-        }
-        // Fresh snow gradually masks old dry mud
+    if (sC > 0.06 && (absKmhD > 1.0 || (vehicle.wheelspin || 0) > 0.05 || Math.abs(vehicle.lateralSlip || 0) > 0.20)) {
+        const deepMult = (curSurf && curSurf.id === 'snow_deep_offroad') ? 1.55 : 1.0;
+        const slushGain = (((absKmhD / 28.0) * 0.042 * deepMult)
+            + (vehicle.wheelspin || 0) * 0.055
+            + Math.abs(vehicle.lateralSlip || 0) * 0.018) * Math.min(1.0, sC * 1.5);
+        vehicle.slushCoat = Math.min(1.0, (vehicle.slushCoat || 0) + slushGain * clampedDt);
         vehicle.mudCoat = Math.max(0.0, (vehicle.mudCoat || 0) - 0.025 * clampedDt);
-    } else if (state.weather === 1) {
-        // Rain makes paint glossy wet and washes away snow, slush & road grime!
-        vehicle.wetness = Math.min(1.0, (vehicle.wetness || 0) + 0.14 * clampedDt);
-        vehicle.snowCoat = Math.max(0.0, (vehicle.snowCoat || 0) - 0.26 * clampedDt);
-        vehicle.slushCoat = Math.max(0.0, (vehicle.slushCoat || 0) - 0.18 * clampedDt);
-        if (curSurf && curSurf.id === 'grass_dirt' && absKmhD > 2.5) {
-            // Driving on muddy landfill/off-road in rain builds wet brown mud
-            vehicle.mudCoat = Math.min(0.95, (vehicle.mudCoat || 0) + (absKmhD / 30.0) * 0.035 * clampedDt);
-        } else {
-            // Rain on paved roads gently rinses mud off
-            vehicle.mudCoat = Math.max(0.0, (vehicle.mudCoat || 0) - (0.045 + absKmhD * 0.0025) * clampedDt);
-        }
+    } else if (rI > 0.05 || state.seasonMeltingToSummer) {
+        vehicle.slushCoat = Math.max(0.0, (vehicle.slushCoat || 0) - (rI > 0.05 ? 0.18 * rI : 0.14) * clampedDt);
+    } else if (sC <= 0.01) {
+        vehicle.slushCoat = Math.max(0.0, (vehicle.slushCoat || 0) - 0.05 * clampedDt);
+    }
+
+    if (rI > 0.02 || gW > 0.25) {
+        const wantWet = Math.max(rI, gW * 0.65);
+        vehicle.wetness = (vehicle.wetness || 0) + (wantWet - (vehicle.wetness || 0)) * Math.min(1, clampedDt * 0.35);
     } else {
-        // Sunny mode: paint dries cleanly; off-road / landfill dirt still kicks up earthy mud/dust
-        vehicle.wetness = Math.max(0.0, (vehicle.wetness || 0) - 0.14 * clampedDt);
-        vehicle.snowCoat = 0.0;
-        vehicle.slushCoat = 0.0;
-        if (curSurf && curSurf.id === 'grass_dirt' && absKmhD > 4.0) {
-            vehicle.mudCoat = Math.min(0.75, (vehicle.mudCoat || 0) + (absKmhD / 42.0) * 0.026 * clampedDt);
-        }
+        vehicle.wetness = Math.max(0.0, (vehicle.wetness || 0) - 0.09 * clampedDt);
+    }
+
+    if (curSurf && curSurf.id === 'grass_dirt' && absKmhD > 3.0 && sC < 0.15) {
+        const mudRate = rI > 0.05 ? ((absKmhD / 30.0) * 0.035) : ((absKmhD / 42.0) * 0.026);
+        vehicle.mudCoat = Math.min(rI > 0.05 ? 0.95 : 0.75, (vehicle.mudCoat || 0) + mudRate * clampedDt);
+    } else if (rI > 0.05) {
+        vehicle.mudCoat = Math.max(0.0, (vehicle.mudCoat || 0) - (0.045 + absKmhD * 0.0025) * rI * clampedDt);
     }
     vehicle.snowAccum = vehicle.snowCoat || 0;
     vehicle.dirtLevel = Math.max(vehicle.slushCoat || 0, vehicle.mudCoat || 0);
@@ -1884,7 +1914,7 @@ function updateVehiclePhysics(dt, elapsed) {
 
     workers.forEach(w => setWorkerRidePose(w, elapsed, clampedDt));
 
-    const isSnow = (state.weather === 2);
+    const isSnow = (state.snowCover || 0) > 0.035;
     const sFwdX = Math.sin(vehicle.heading), sFwdZ = Math.cos(vehicle.heading);
     const sLeftX = Math.cos(vehicle.heading), sLeftZ = -Math.sin(vehicle.heading);
     const nowMs = performance.now();
@@ -1898,7 +1928,7 @@ function updateVehiclePhysics(dt, elapsed) {
     updateSnowPlowBlade(clampedDt);
 
     // Live 3D Deformable Snow Heightfield (strictly 4 wheels carve 3D ruts & side berms!)
-    if (isSnow && typeof SnowField !== 'undefined' && SnowField.ready) {
+    if ((state.snowCover || 0) > 0.012 && typeof SnowField !== 'undefined' && SnowField.ready) {
         if (tireTracksPool && tireTracksPool.mesh && tireTracksPool.mesh.visible) {
             tireTracksPool.mesh.visible = false;
         }

@@ -797,7 +797,15 @@ const state = {
     cameraMode: 0,     // Default: Dış (Sinematik alçak)
     prevCameraMode: 0, // Restored after action camera ends
     timeOfDay: 0,      // 0: Gündüz, 1: Akşamüstü, 2: Gece
-    weather: 0,        // 0: Güneşli, 1: Yağmurlu, 2: Karlı
+    weather: 0,        // 0: Güneşli, 1: Yağmurlu, 2: Karlı (DinamikWeather ile uyumlu bayrak)
+    season: 'summer',             // 'summer' | 'winter'
+    dynamicWeatherEnabled: true,
+    cloudCover: 0.14,             // 0..1 bulutlanma
+    rainIntensity: 0.0,           // 0..1 aktif yağmur şiddeti
+    snowIntensity: 0.0,           // 0..1 aktif kar yağışı şiddeti
+    groundWetness: 0.0,           // 0..1 asfalt ıslaklığı (yağmur veya kar erimesi)
+    snowCover: 0.0,               // 0..1 yerdeki/çatıdaki genel kar örtüsü
+    seasonMeltingToSummer: false,
     turnSignal: 0,     // 0: Kapalı, -1: Sol, 1: Sağ
     fuel: 100,         // 0..100 %
     isRefueling: false,

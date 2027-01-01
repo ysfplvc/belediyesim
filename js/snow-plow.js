@@ -198,7 +198,7 @@ const _plowSnow = { depth: 0, compaction: 0, baseY: 0.032, isRoad: 0 };
 
 // Yolun (karin altindaki) yuksekligi: bicak kari degil yolu takip eder
 function _plowGroundY(x, z) {
-    if (state.weather === 2 && SnowField.ready) return SnowField.sampleAt(x, z, _plowSnow).baseY;
+    if ((state.snowCover || 0) > 0.025 && SnowField.ready) return SnowField.sampleAt(x, z, _plowSnow).baseY;
     return sampleGroundHeightAt(x, z);
 }
 
@@ -241,9 +241,9 @@ function updateSnowPlowBlade(dt) {
     _plowSnowAt(dt);
 
     // 3. Gercek cadde acma yuzdesini SnowField'den O(1) oku; degisince HUD'u guncelle
-    if (state.weather === 2 && typeof SnowField !== 'undefined' && SnowField.ready && typeof SnowField.getRoadClearedPct === 'function') {
+    if ((state.snowCover || 0) > 0.025 && typeof SnowField !== 'undefined' && SnowField.ready && typeof SnowField.getRoadClearedPct === 'function') {
         state.plowedRoadPct = SnowField.getRoadClearedPct();
-    } else if (state.weather !== 2) {
+    } else if ((state.snowCover || 0) <= 0.025) {
         state.plowedRoadPct = 0;
     }
     const pctInt = Math.round(state.plowedRoadPct || 0);
@@ -256,7 +256,7 @@ function updateSnowPlowBlade(dt) {
 
 function _plowSnowAt(dt) {
     const p = blenderPlow;
-    const snow = state.weather === 2 && SnowField.ready;
+    const snow = (state.snowCover || 0) > 0.025 && SnowField.ready;
     const fx = Math.sin(vehicle.heading), fz = Math.cos(vehicle.heading), lx = fz, lz = -fx;
     const cx = vehicle.pos.x + fx * p.rig.pivot.z, cz = vehicle.pos.z + fz * p.rig.pivot.z;
     const w = PLOW.yawRad * p.yaw, c = Math.cos(w), s = Math.sin(w);
@@ -381,7 +381,7 @@ function updatePlowMissionUI() {
     if (lbl) lbl.textContent = 'CADDE AÇMA';
     if (counter) counter.textContent = '%' + pct + ' • ' + m + ' m';
     if (status) {
-        if (state.weather !== 2) status.textContent = 'Yerde kar yok. Havayı "Karlı" yapmak için M tuşuna basın.';
+        if ((state.snowCover || 0) <= 0.025) status.textContent = 'Yerde kar yok. Kış mevsimini seçip karı bekleyin veya M tuşuyla karı başlatın.';
         else if (!state.plowDown) status.textContent = `Kar bıçağını indirmek için ${actionKey()} tuşuna basın.`;
         else if (pct >= 100 || m >= PLOW.goalM) status.textContent = 'Harika iş! Caddelerin %' + pct + '\'i açıldı (' + m + ' m).';
         else status.textContent = 'Bıçak yerde, ilerleyin (Açılan cadde: %' + pct + ', yön: ' + plowSideLabel().toLocaleLowerCase('tr') + ').';

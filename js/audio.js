@@ -792,7 +792,7 @@ class DieselTruckAudio {
         src.start(now); src.stop(now + 0.70);
     }
 
-    updateWeatherAudio(weatherMode) {
+    updateWeatherAudio(weatherMode, rainInt, snowInt) {
         if (!this.ctx || !this.whiteBuffer || !this.brownBuffer) return;
         const now = this.ctx.currentTime;
         if (!this.weatherGain) {
@@ -811,18 +811,20 @@ class DieselTruckAudio {
             src.start(now);
             this.weatherSrc = src;
         }
-        if (this.muted || weatherMode === 0) {
-            this.weatherGain.gain.setTargetAtTime(0.0001, now, 0.25);
-        } else if (weatherMode === 1) {
-            // Crisp falling rain patter
-            this.weatherFilter.frequency.setTargetAtTime(1950, now, 0.2);
-            this.weatherFilter.Q.setTargetAtTime(0.45, now, 0.2);
-            this.weatherGain.gain.setTargetAtTime(0.095, now, 0.3);
+        const rI = (typeof rainInt === 'number') ? rainInt : (weatherMode === 1 ? 1.0 : 0.0);
+        const sI = (typeof snowInt === 'number') ? snowInt : (weatherMode === 2 ? 1.0 : 0.0);
+        if (this.muted || (rI < 0.01 && sI < 0.01)) {
+            this.weatherGain.gain.setTargetAtTime(0.0001, now, 0.35);
+        } else if (rI >= sI) {
+            // Şiddete göre yumuşak çiseleme -> sağanak yağmur
+            this.weatherFilter.frequency.setTargetAtTime(1450 + rI * 550, now, 0.25);
+            this.weatherFilter.Q.setTargetAtTime(0.48, now, 0.25);
+            this.weatherGain.gain.setTargetAtTime(Math.max(0.0001, rI * 0.095), now, 0.30);
         } else {
-            // Soft winter snow wind
-            this.weatherFilter.frequency.setTargetAtTime(420, now, 0.25);
-            this.weatherFilter.Q.setTargetAtTime(1.1, now, 0.2);
-            this.weatherGain.gain.setTargetAtTime(0.055, now, 0.35);
+            // Şiddete göre kış rüzgârı
+            this.weatherFilter.frequency.setTargetAtTime(360 + sI * 90, now, 0.25);
+            this.weatherFilter.Q.setTargetAtTime(1.1, now, 0.25);
+            this.weatherGain.gain.setTargetAtTime(Math.max(0.0001, sI * 0.055), now, 0.35);
         }
     }
 
@@ -1008,13 +1010,16 @@ class DieselTruckAudio {
         if (!this.ctx || !this.started) return;
         const now = this.ctx.currentTime;
         const spd = Math.min(1, Math.max(0, (Math.abs(kmh) - 2.5) / 42));
-        const isWet = !this.muted && (weatherMode === 1 || surfId === 'asphalt_wet' || surfId === 'asphalt_slush');
-        const isSnow = !this.muted && (weatherMode === 2 && (surfId === 'snow_packed' || surfId === 'snow_deep_offroad' || surfId === 'asphalt_slush'));
+        const gWet = (typeof state !== 'undefined' && typeof state.groundWetness === 'number') ? state.groundWetness : (weatherMode === 1 ? 1.0 : 0.0);
+        const sCov = (typeof state !== 'undefined' && typeof state.snowCover === 'number') ? state.snowCover : (weatherMode === 2 ? 1.0 : 0.0);
+        const wetScale = (surfId === 'asphalt_wet' || surfId === 'asphalt_slush') ? Math.max(0.45, gWet) : gWet;
+        const isWet = !this.muted && wetScale > 0.10;
+        const isSnow = !this.muted && sCov > 0.08 && (surfId === 'snow_packed' || surfId === 'snow_deep_offroad' || surfId === 'asphalt_slush');
         if (this.wetSprayGain) {
-            this.wetSprayGain.gain.setTargetAtTime(isWet ? Math.max(0.0001, spd * 0.11) : 0.0001, now, 0.12);
+            this.wetSprayGain.gain.setTargetAtTime(isWet ? Math.max(0.0001, spd * 0.11 * wetScale) : 0.0001, now, 0.12);
         }
         if (this.snowCrunchGain) {
-            this.snowCrunchGain.gain.setTargetAtTime(isSnow ? Math.max(0.0001, spd * 0.095) : 0.0001, now, 0.10);
+            this.snowCrunchGain.gain.setTargetAtTime(isSnow ? Math.max(0.0001, spd * 0.095 * Math.min(1, sCov * 1.4)) : 0.0001, now, 0.10);
         }
     }
 
@@ -1128,7 +1133,8 @@ class DieselTruckAudio {
         // 1. Dere suyu akisi (x = -48, karda donunca susar)
         if (this.streamWaterGain) {
             const dStream = Math.abs(x + 48.0);
-            const streamAtt = (weather === 2 || this.muted) ? 0 : Math.max(0, 1.0 - dStream / 32.0);
+            const frozen = (typeof state !== 'undefined' && typeof state.snowCover === 'number') ? (state.snowCover >= 0.42) : (weather === 2);
+            const streamAtt = (frozen || this.muted) ? 0 : Math.max(0, 1.0 - dStream / 32.0);
             this.streamWaterGain.gain.setTargetAtTime(Math.max(0.0001, streamAtt * streamAtt * 0.13), now, 0.25);
         }
         // 2. Gece sakin havada hafif circir bocegi

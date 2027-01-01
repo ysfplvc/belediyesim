@@ -37,7 +37,7 @@ function _sampleCameraMinY(cx, cz) {
     if (typeof sampleSurfaceAndHeight === 'function') {
         groundH = sampleSurfaceAndHeight(cx, cz, state.weather || 0, _camSurfOut).height;
     }
-    if (state.weather === 2) {
+    if ((state.snowCover || 0) > 0.04) {
         groundH = Math.max(groundH, typeof sampleVisualSnowSurfaceY === 'function' ? sampleVisualSnowSurfaceY(cx, cz) : groundH + 0.07);
     }
     return groundH + 0.60;
@@ -394,7 +394,7 @@ function updateMissionUI() {
         if (waterBar) waterBar.style.width = wPct + '%';
         if (waterPill) waterPill.title = 'Su Tankı: ' + wPct + '%';
         if (status) {
-            if (state.weather === 2) status.textContent = '❄️ Karlı havada yol süpürme yapılamaz (Güneşli/Yağmurlu modda çalışır).';
+            if ((state.snowCover || 0) >= 0.18) status.textContent = '❄️ Karlı havada yol süpürme yapılamaz (Kar eriyince veya Yaz mevsiminde çalışır).';
             else if (state.sweeperDumping) status.textContent = `Vakumlu hazne açık. Kapatmak için ${actionKey()} tuşuna basın.`;
             else if (state.sweeperActive) status.textContent = 'Fırçalar aktif! Kenardaki yaprak ve çöpleri süpürün (Su: %' + wPct + ').';
             else status.textContent = `Yol Süpürme Aracı hazır. Başlatmak için ${actionKey()} tuşuna basın.`;
@@ -456,7 +456,7 @@ function updateMissionUI() {
         if (barEl) barEl.style.width = pct + '%';
         if (cargoPill) cargoPill.title = `Onarılan Çukur: ${fixed} / ${total}`;
         if (status) {
-            if (state.weather === 2) status.textContent = '❄️ Karlı havada sıcak asfalt yaması kapalıdır (Güneşli/Yağmurlu modda çalışır).';
+            if ((state.snowCover || 0) >= 0.18) status.textContent = '❄️ Karlı havada sıcak asfalt yaması kapalıdır (Kar eriyince veya Yaz mevsiminde çalışır).';
             else if (fixed >= total) status.textContent = '✨ Tüm asfalt çukurları onarıldı! Caddeler pürüzsüz.';
             else status.textContent = `🛣️ Çukuru geçip geri yanaşın. Arkadaki halka yeşil olunca durup ${actionKey()} ile asfaltı dökün.`;
         }
@@ -1031,7 +1031,7 @@ function drawMiniMap() {
     });
 
     // Stream (x = -48): flowing blue or winter ice-blue
-    ctx.fillStyle = state.weather === 2 ? 'rgba(147, 197, 253, 0.72)' : 'rgba(14, 165, 233, 0.68)';
+    ctx.fillStyle = (state.snowCover || 0) >= 0.42 ? 'rgba(147, 197, 253, 0.72)' : 'rgba(14, 165, 233, 0.68)';
     ctx.fillRect(toMX(-48) - 4.5, toMZ(-120), 9, 240 * scale);
 
     // Rail corridor (z = -48): dashed track line
@@ -1213,7 +1213,7 @@ function updateCockpitGPS() {
     });
 
     // Stream (x = -48)
-    ctx.fillStyle = state.weather === 2 ? '#7db7e8' : '#0284c7';
+    ctx.fillStyle = (state.snowCover || 0) >= 0.42 ? '#7db7e8' : '#0284c7';
     ctx.fillRect(toX(-48) - 12, 0, 24, h);
 
     // Rail corridor (z = -48)

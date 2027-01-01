@@ -144,6 +144,7 @@ function bootGame() {
         if (typeof window.hideLoadingScreen === 'function') window.hideLoadingScreen();
     }, 12000);
     setTimeOfDay(0);
+    if (typeof DynamicWeather !== 'undefined') DynamicWeather.syncUI(true);
     bindControls();
     PadControl.bind();
     updateMissionUI();
@@ -243,6 +244,7 @@ function animate(now) {
         updateHopperTrash(dt);
         DumpTrash.update(dt);
         updateParticles(dt);
+        if (typeof DynamicWeather !== 'undefined') DynamicWeather.update(dt);
         if (typeof updateWeather === 'function') updateWeather(dt, elapsed);
         if (typeof updateDynamicTime === 'function') updateDynamicTime(dt);
         if (typeof updateWashStation === 'function') updateWashStation(dt);
@@ -338,7 +340,10 @@ function animate(now) {
                 _wiperGlassKey = state.activeVehicle;
                 if (typeof resetWindshieldWiperTrail === 'function') resetWindshieldWiperTrail();
             }
-            const showCockpitGlass = (state.cameraMode === 3 && state.weather > 0);
+            const showGlass = (typeof hasWindshieldWeatherResidue === 'function')
+                ? hasWindshieldWeatherResidue()
+                : (state.weather > 0);
+            const showCockpitGlass = (state.cameraMode === 3 && showGlass);
             if (typeof windshieldWeatherMesh !== 'undefined' && windshieldWeatherMesh) {
                 windshieldWeatherMesh.visible = showCockpitGlass;
             }
@@ -347,8 +352,8 @@ function animate(now) {
                     if (sideWindowWeatherMeshes[i]) sideWindowWeatherMeshes[i].visible = showCockpitGlass;
                 }
             }
-            if (state.weather > 0 && typeof updateWindshieldWeather === 'function') {
-                updateWindshieldWeather(dt, state.weather, cockpitWipers);
+            if (showGlass && typeof updateWindshieldWeather === 'function') {
+                updateWindshieldWeather(dt, state.weather, cockpitWipers, state.rainIntensity, state.snowIntensity);
             }
         }
 
