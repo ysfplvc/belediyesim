@@ -354,13 +354,9 @@ function buildWeatherSystems() {
     scene.add(snowSystem);
 }
 
-const _matSwapState = new WeakMap();
-function applySnowMaterials(snowAmt) {
-    const f = typeof snowAmt === 'boolean' ? (snowAmt ? 1.0 : 0.0) : Math.max(0, Math.min(1, snowAmt || 0));
-    const useSnowMaps = f >= 0.35;
-
+function applySnowMaterials(isSnow) {
     if (typeof winterShaderUniforms !== 'undefined' && winterShaderUniforms.uWinterAmount) {
-        winterShaderUniforms.uWinterAmount.value = f;
+        winterShaderUniforms.uWinterAmount.value = isSnow ? 1.0 : 0.0;
     }
     if (typeof snowMaterialsRegistry !== 'undefined') {
         for (let i = 0; i < snowMaterialsRegistry.length; i++) {
@@ -368,115 +364,182 @@ function applySnowMaterials(snowAmt) {
             const m = entry.mat;
             const orig = m && m.userData && m.userData._origSnowState;
             if (!m || !orig) continue;
-
-            // Texture map / vertexColors değişimi yalnızca 0.35 eşiğinden geçerken yapılır (0 shader stall!)
-            const prevSwap = !!_matSwapState.get(m);
-            if (prevSwap !== useSnowMaps) {
-                _matSwapState.set(m, useSnowMaps);
-                if (useSnowMaps) {
-                    if (entry.snowMap) m.map = entry.snowMap;
-                    if (entry.snowBumpMap) m.bumpMap = entry.snowBumpMap;
-                    if (entry.snowBumpScale !== null && typeof m.bumpScale === 'number') m.bumpScale = entry.snowBumpScale;
-                    if (entry.snowRoughnessMap) m.roughnessMap = entry.snowRoughnessMap;
-                    if (entry.snowVertexColors !== null) m.vertexColors = entry.snowVertexColors;
-                } else {
-                    m.map = orig.map;
-                    m.bumpMap = orig.bumpMap;
-                    if (orig.bumpScale !== null && typeof m.bumpScale === 'number') m.bumpScale = orig.bumpScale;
-                    m.roughnessMap = orig.roughnessMap;
-                    m.vertexColors = orig.vertexColors;
+            if (isSnow) {
+                if (entry.snowMap) m.map = entry.snowMap;
+                if (entry.snowBumpMap) m.bumpMap = entry.snowBumpMap;
+                if (entry.snowBumpScale !== null && typeof m.bumpScale === 'number') m.bumpScale = entry.snowBumpScale;
+                if (entry.snowRoughnessMap) m.roughnessMap = entry.snowRoughnessMap;
+                if (entry.snowVertexColors !== null) m.vertexColors = entry.snowVertexColors;
+                if (orig.color && m.color && entry.snowColor) {
+                    m.color.copy(orig.color).lerp(entry.snowColor, entry.snowBlend);
                 }
-                m.needsUpdate = true;
-            }
-
-            if (orig.color && m.color && entry.snowColor) {
-                const effBlend = (entry.snowMap && useSnowMaps)
-                    ? entry.snowBlend * Math.min(1, (f - 0.25) / 0.75)
-                    : entry.snowBlend * f;
-                m.color.copy(orig.color).lerp(entry.snowColor, Math.max(0, Math.min(1, effBlend)));
-            }
-            if (entry.snowRoughness !== null && orig.roughness !== null && typeof m.roughness === 'number') {
-                m.roughness = orig.roughness + (entry.snowRoughness - orig.roughness) * f;
-            }
-            if (entry.snowEnvMapIntensity !== null && orig.envMapIntensity !== null && typeof m.envMapIntensity === 'number') {
-                m.envMapIntensity = orig.envMapIntensity + (entry.snowEnvMapIntensity - orig.envMapIntensity) * f;
-            }
-            if (entry.snowEmissive && orig.emissive && m.emissive) {
-                m.emissive.copy(orig.emissive).lerp(entry.snowEmissive, f);
-                if (entry.snowEmissiveIntensity !== null && orig.emissiveIntensity !== null) {
-                    m.emissiveIntensity = orig.emissiveIntensity + (entry.snowEmissiveIntensity - orig.emissiveIntensity) * f;
+                if (entry.snowRoughness !== null && typeof m.roughness === 'number') {
+                    m.roughness = entry.snowRoughness;
+                }
+                if (entry.snowEnvMapIntensity !== null && typeof m.envMapIntensity === 'number') {
+                    m.envMapIntensity = entry.snowEnvMapIntensity;
+                }
+                if (entry.snowEmissive && m.emissive) {
+                    m.emissive.copy(entry.snowEmissive);
+                    if (entry.snowEmissiveIntensity !== null) m.emissiveIntensity = entry.snowEmissiveIntensity;
+                }
+            } else {
+                m.map = orig.map;
+                m.bumpMap = orig.bumpMap;
+                if (orig.bumpScale !== null && typeof m.bumpScale === 'number') m.bumpScale = orig.bumpScale;
+                m.roughnessMap = orig.roughnessMap;
+                m.vertexColors = orig.vertexColors;
+                if (orig.color && m.color) m.color.copy(orig.color);
+                if (orig.roughness !== null && typeof m.roughness === 'number') m.roughness = orig.roughness;
+                if (orig.envMapIntensity !== null && typeof m.envMapIntensity === 'number') m.envMapIntensity = orig.envMapIntensity;
+                if (orig.emissive && m.emissive) m.emissive.copy(orig.emissive);
+                if (orig.emissiveIntensity !== null && typeof m.emissiveIntensity === 'number') {
+                    m.emissiveIntensity = orig.emissiveIntensity;
                 }
             }
+            m.needsUpdate = true;
         }
     }
 
-    // Dağ yamaçlarını yeşilden karlıya pürüzsüz harmanla
+    // Swap mountain slope-aware winter vertex colors (keeps dark granite cliffs visible against snowy peaks!)
     if (typeof mountainMeshRef !== 'undefined' && mountainMeshRef && mountainMeshRef.userData) {
         const ud = mountainMeshRef.userData;
         if (ud.snowColorAttr && ud.origColorAttr) {
-            if (!ud.blendColorAttr) {
-                ud.blendColorAttr = new THREE.BufferAttribute(new Float32Array(ud.origColorAttr.array.length), 3);
-                mountainMeshRef.geometry.setAttribute('color', ud.blendColorAttr);
-            }
-            const oA = ud.origColorAttr.array, sA = ud.snowColorAttr.array, bA = ud.blendColorAttr.array;
-            for (let k = 0; k < bA.length; k++) bA[k] = oA[k] + (sA[k] - oA[k]) * f;
-            ud.blendColorAttr.needsUpdate = true;
+            mountainMeshRef.geometry.setAttribute('color', isSnow ? ud.snowColorAttr : ud.origColorAttr);
+            mountainMeshRef.geometry.attributes.color.needsUpdate = true;
         }
     }
 
-    // Çatı ve tabela kar örtüsü yumuşakça belirir/erir
-    if (typeof snowWorldGroup !== 'undefined' && snowWorldGroup && snowWorldGroup.userData && snowWorldGroup.userData.roofCapMat) {
-        const op = Math.max(0, Math.min(1, (f - 0.08) / 0.48));
-        snowWorldGroup.userData.roofCapMat.opacity = op;
-        if (snowWorldGroup.userData.roofCapIM) snowWorldGroup.userData.roofCapIM.visible = op > 0.01;
-        if (snowWorldGroup.userData.lipIM) snowWorldGroup.userData.lipIM.visible = op > 0.04;
-    }
-
-    // Contact AO gölgelerini kar kalınlığına göre yumuşakça kaldır
-    const liftT = Math.min(1, f * 2.5);
+    // Lift ground contact AO shadows cleanly above snow blanket in Snow mode (zero buried shadows!)
     if (typeof snowContactLiftRefs !== 'undefined') {
         for (let i = 0; i < snowContactLiftRefs.length; i++) {
             const ref = snowContactLiftRefs[i];
-            if (ref && ref.obj) ref.obj.position.y = ref.dryY + (ref.snowY - ref.dryY) * liftT;
+            if (ref && ref.obj) ref.obj.position.y = isSnow ? ref.snowY : ref.dryY;
         }
     }
     if (typeof contactShadowMesh !== 'undefined' && contactShadowMesh) {
-        contactShadowMesh.position.y = 0.072 + (0.098 - 0.072) * liftT;
-        contactShadowMesh.renderOrder = f > 0.15 ? 7 : 0;
+        contactShadowMesh.position.y = isSnow ? 0.098 : 0.072;
+        contactShadowMesh.renderOrder = isSnow ? 7 : 0;
     }
     if (typeof updateTruckSnowVisuals === 'function') {
         updateTruckSnowVisuals(
             typeof vehicle !== 'undefined' ? (vehicle.snowAccum || 0) : 0,
             typeof vehicle !== 'undefined' ? (vehicle.dirtLevel || 0) : 0,
-            f > 0.15
+            !!isSnow
         );
     }
 }
 
 function setWeather(modeIdx) {
-    const idx = ((modeIdx % WEATHER_MODES.length) + WEATHER_MODES.length) % WEATHER_MODES.length;
-    if (typeof DynamicWeather !== 'undefined') {
-        if (idx === 0) {
-            DynamicWeather.reset();
-            setTimeOfDay(state.timeOfDay);
-        } else if (idx === 1) {
-            DynamicWeather.setSeason('summer', true);
-            DynamicWeather.startPrecipitation(0.95);
-        } else {
-            DynamicWeather.setSeason('winter', true);
-            DynamicWeather.startPrecipitation(0.95);
-        }
-        return;
+    state.weather = ((modeIdx % WEATHER_MODES.length) + WEATHER_MODES.length) % WEATHER_MODES.length;
+    const wm = WEATHER_MODES[state.weather];
+    if (rainSystem) rainSystem.visible = (state.weather === 1);
+    if (snowSystem) snowSystem.visible = (state.weather === 2);
+    if (typeof snowWorldGroup !== 'undefined' && snowWorldGroup) {
+        snowWorldGroup.visible = (state.weather === 2);
     }
-    state.weather = idx;
+    const showRoadLitter = (state.weather !== 2);
+    if (typeof roadLitterLeafIM !== 'undefined' && roadLitterLeafIM) roadLitterLeafIM.visible = showRoadLitter;
+    if (typeof roadLitterTrashIM !== 'undefined' && roadLitterTrashIM) roadLitterTrashIM.visible = showRoadLitter;
+    if (typeof resetTrafficSnowAnchors === 'function') resetTrafficSnowAnchors();
+    if (typeof windshieldWeatherMesh !== 'undefined' && windshieldWeatherMesh) {
+        windshieldWeatherMesh.visible = (state.weather > 0);
+    }
+    if (typeof sideWindowWeatherMeshes !== 'undefined' && sideWindowWeatherMeshes.length > 0) {
+        for (let i = 0; i < sideWindowWeatherMeshes.length; i++) {
+            if (sideWindowWeatherMeshes[i]) sideWindowWeatherMeshes[i].visible = (state.weather > 0);
+        }
+    }
+    if (state.weather === 0) {
+        if (typeof clearWindshieldWeather === 'function') clearWindshieldWeather();
+        if (typeof clearTireTracks === 'function') clearTireTracks();
+    } else {
+        if (typeof seedWindshieldWeather === 'function') seedWindshieldWeather(state.weather);
+        if (state.weather === 2 && typeof tireTracksPool !== 'undefined' && tireTracksPool && tireTracksPool.mesh) {
+            tireTracksPool.mesh.visible = true;
+            if (typeof resetWheelTrackAnchors === 'function') resetWheelTrackAnchors();
+        } else if (typeof clearTireTracks === 'function') {
+            clearTireTracks();
+        }
+    }
+    if (typeof winterShaderUniforms !== 'undefined') {
+        if (winterShaderUniforms.uRainAmount) winterShaderUniforms.uRainAmount.value = (state.weather === 1) ? 1.0 : 0.0;
+    }
+    if (state.weather === 2) {
+        if (state.sweeperActive) {
+            state.sweeperActive = false;
+            if (typeof updateMissionUI === 'function') updateMissionUI();
+            if (typeof updateDockUI === 'function') updateDockUI();
+        }
+        if (typeof SnowField !== 'undefined' && SnowField.ready) {
+            SnowField.setVisible(true);
+            SnowField.resetWheelAnchors();
+        }
+        if (typeof tireTracksPool !== 'undefined' && tireTracksPool && tireTracksPool.mesh && typeof SnowField !== 'undefined' && SnowField.ready) {
+            tireTracksPool.mesh.visible = false;
+        }
+        if (typeof vehicle !== 'undefined') {
+            vehicle.snowCoat = 0.0;
+            vehicle.slushCoat = 0.0;
+            vehicle.snowAccum = 0.0;
+            vehicle.dirtLevel = vehicle.mudCoat || 0.0;
+            if (typeof winterShaderUniforms !== 'undefined') {
+                winterShaderUniforms.uSnowCoat.value = 0.0;
+                winterShaderUniforms.uSlushCoat.value = 0.0;
+                winterShaderUniforms.uSnowAccum.value = 0.0;
+            }
+        }
+    } else {
+        if (typeof SnowField !== 'undefined' && SnowField.ready) {
+            SnowField.setVisible(false);
+            if (state.weather === 0) SnowField.reset();
+        }
+        if (typeof clearSnowSprayPool === 'function') clearSnowSprayPool();
+        if (typeof vehicle !== 'undefined') {
+            vehicle.wheelspin = 0;
+            vehicle.absActive = false;
+            if (state.weather === 0) {
+                vehicle.snowCoat = 0.0;
+                vehicle.slushCoat = 0.0;
+                vehicle.mudCoat = 0.0;
+                vehicle.wetness = 0.0;
+                vehicle.snowAccum = 0.0;
+                vehicle.dirtLevel = 0.0;
+                if (typeof winterShaderUniforms !== 'undefined') {
+                    winterShaderUniforms.uSnowCoat.value = 0.0;
+                    winterShaderUniforms.uSlushCoat.value = 0.0;
+                    winterShaderUniforms.uMudCoat.value = 0.0;
+                    winterShaderUniforms.uWetness.value = 0.0;
+                    winterShaderUniforms.uSnowAccum.value = 0.0;
+                    winterShaderUniforms.uDirtLevel.value = 0.0;
+                }
+            }
+            // In Rain (1), keep existing snowCoat/slushCoat/mudCoat for a few seconds so you visibly watch the rain wash the truck clean!
+        }
+    }
+
+    // Apply/restore ALL registered outdoor winter materials using their saved original userData states!
+    applySnowMaterials(state.weather === 2);
+    if (typeof StreamWorld !== 'undefined' && typeof StreamWorld.syncWeather === 'function') {
+        StreamWorld.syncWeather(state.weather === 2);
+    }
+
+    // Re-apply time-of-day mood blended with weather atmosphere
     setTimeOfDay(state.timeOfDay);
+    if (typeof audio !== 'undefined' && typeof audio.updateWeatherAudio === 'function') {
+        audio.updateWeatherAudio(state.weather);
+    }
+
+    const wBtn = document.getElementById('btn-weather');
+    if (wBtn) {
+        wBtn.innerHTML = TOP_WEATHER_SVGS[state.weather] || TOP_WEATHER_SVGS[0];
+        wBtn.title = `Hava: ${wm.label} (M)`;
+    }
+    const wSetBtn = document.getElementById('set-weather-btn');
+    if (wSetBtn) wSetBtn.textContent = `${wm.icon} Hava: ${wm.label}`;
 }
 
 function cycleWeather() {
-    if (typeof DynamicWeather !== 'undefined') {
-        DynamicWeather.togglePrecipitation();
-        return;
-    }
     setWeather((state.weather + 1) % WEATHER_MODES.length);
 }
 
@@ -492,13 +555,10 @@ function updateWeather(dt, elapsed) {
     const fwdX = Math.sin(vHead), fwdZ = Math.cos(vHead);
     const leftX = Math.cos(vHead), leftZ = -Math.sin(vHead);
 
-    const rInt = state.rainIntensity || 0;
-    const sInt = state.snowIntensity || 0;
-    if (rInt > 0.01 && rainSystem && _rainData) {
+    if (state.weather === 1 && rainSystem && _rainData) {
         const attr = rainSystem.geometry.attributes.position;
         const arr = attr.array;
-        const drawR = Math.max(40, Math.round(_activeRainCount * rInt));
-        for (let i = 0; i < drawR; i++) {
+        for (let i = 0; i < _activeRainCount; i++) {
             const p = _rainData[i];
             p.ry -= p.spd * dt;
             if (p.ry < -3) p.ry = 18;
@@ -532,12 +592,10 @@ function updateWeather(dt, elapsed) {
             }
         }
         attr.needsUpdate = true;
-    }
-    if (sInt > 0.01 && snowSystem && _snowData) {
+    } else if (state.weather === 2 && snowSystem && _snowData) {
         const attr = snowSystem.geometry.attributes.position;
         const arr = attr.array;
-        const drawS = Math.max(40, Math.round(_activeSnowCount * sInt));
-        for (let i = 0; i < drawS; i++) {
+        for (let i = 0; i < _activeSnowCount; i++) {
             const p = _snowData[i];
             p.ry -= p.spd * dt;
             p.rx += Math.sin(elapsed * 0.9 + p.phase) * 0.72 * dt;
@@ -610,18 +668,19 @@ function syncLightingBrightness() {
 
 function syncHeadlightIntensity() {
     if (typeof headlightSpots === 'undefined' || !headlightSpots) return;
-    const sC = Math.max(0, Math.min(1, state.snowCover || 0));
+    const isSnow = (state.weather === 2);
     const tod = state.timeOfDay || 0;
     let targetInt = 0.0;
     if (state.lightsOn) {
-        const dryI = (tod === 0) ? 1.35 : 2.10;
-        const snowI = (tod === 2) ? 0.72 : (tod === 1 ? 0.56 : 0.36);
-        targetInt = dryI + (snowI - dryI) * sC;
+        if (isSnow) {
+            targetInt = (tod === 2) ? 0.72 : (tod === 1 ? 0.56 : 0.36);
+        } else {
+            targetInt = (tod === 0) ? 1.35 : 2.10;
+        }
     }
-    const pen = 0.55 + (0.78 - 0.55) * sC;
     headlightSpots.forEach(s => {
         s.intensity = targetInt;
-        s.penumbra = pen;
+        s.penumbra = isSnow ? 0.78 : 0.55;
     });
     if (typeof syncBlenderHeadlightGlow === 'function') syncBlenderHeadlightGlow();
 }
@@ -836,19 +895,17 @@ function updateDynamicTime(dt) {
     const bucketChanged = bucket !== state.timeOfDay;
     if (bucketChanged) state.timeOfDay = bucket;
 
-    // Ucuz her kare renk ve isik harmani (dinamik bulut & yağış ile kesintisiz uyumlu)
-    const dynOvercast = Math.max((state.cloudCover || 0) * 0.65, state.rainIntensity || 0, state.snowIntensity || 0);
-    const tintHex = state.season === 'winter' ? 0x9fb3c6 : 0x627385;
+    // Ucuz her kare renk ve isik harmani
     _dynColA.setHex(mA.bg); _dynColB.setHex(mB.bg);
     _dynColOut.copy(_dynColA).lerp(_dynColB, smoothT);
-    if (dynOvercast > 0.01 && bucket !== 2) _dynColOut.lerp(_dynColA.setHex(tintHex), dynOvercast * 0.40);
+    if (wm.skyTint && bucket !== 2) _dynColOut.lerp(_dynColA.setHex(wm.skyTint), 0.38);
     scene.background.copy(_dynColOut);
 
     _dynColA.setHex(mA.fog); _dynColB.setHex(mB.fog);
     _dynColOut.copy(_dynColA).lerp(_dynColB, smoothT);
-    if (dynOvercast > 0.01 && bucket !== 2) _dynColOut.lerp(_dynColA.setHex(tintHex), dynOvercast * 0.42);
+    if (wm.skyTint && bucket !== 2) _dynColOut.lerp(_dynColA.setHex(wm.skyTint), 0.40);
     scene.fog.color.copy(_dynColOut);
-    scene.fog.density = (mA.fogDens + (mB.fogDens - mA.fogDens) * smoothT) * (1.0 + dynOvercast * 0.52);
+    scene.fog.density = (mA.fogDens + (mB.fogDens - mA.fogDens) * smoothT) * wm.fogMult;
 
     _dynColA.setHex(mA.sunColor); _dynColB.setHex(mB.sunColor);
     sunLight.color.copy(_dynColA).lerp(_dynColB, smoothT);
@@ -892,515 +949,3 @@ function updateDynamicTime(dt) {
         }
     }
 }
-
-// ============================================================
-// 4B. SÜREKLİ ATMOSFER & DİNAMİK MEVSİM/HAVA MOTORU (YAZ / KIŞ)
-//     - Yaz: Açık -> Bulutlanma -> Çiseleme -> Yağmur -> Açılma -> Kuruma
-//     - Kış: Soğuk Açık (karsız) -> Bulutlanma -> Kar (~52sn birikme) ->
-//            Kar Durur (kar kalır, ~3.5dk çok yavaş erir; erimeden tekrar
-//            başlarsa kaldığı yerden üstüne birikir)
-//     - Kış -> Yaz: Yerdeki kar ~9 sn'de hızla eriyip ıslak yoldan kuruyarak yaza geçer
-// ============================================================
-const _atmBg = new THREE.Color(), _atmFog = new THREE.Color(), _atmTint = new THREE.Color();
-const _atmC1 = new THREE.Color(), _atmC2 = new THREE.Color();
-
-function syncContinuousAtmosphere() {
-    if (!scene) return;
-    const m = TIME_MODES[state.timeOfDay] || TIME_MODES[0];
-    const cc = state.cloudCover || 0;
-    const rI = state.rainIntensity || 0;
-    const sI = state.snowIntensity || 0;
-    const sC = state.snowCover || 0;
-    const wet = state.groundWetness || 0;
-    const tod = state.timeOfDay || 0;
-    const isWin = state.season === 'winter';
-
-    // 1. Parçacık yoğunluğu & şeffaflığı (yağış şiddetine göre kademeli başlar/durur)
-    if (rainSystem && _rainData) {
-        rainSystem.visible = rI > 0.01;
-        if (rainSystem.visible) {
-            const cnt = Math.max(40, Math.round(_activeRainCount * rI));
-            rainSystem.geometry.setDrawRange(0, cnt * 2);
-            rainSystem.material.opacity = 0.14 + rI * 0.32;
-        }
-    }
-    if (snowSystem && _snowData) {
-        snowSystem.visible = sI > 0.01;
-        if (snowSystem.visible) {
-            const cnt = Math.max(40, Math.round(_activeSnowCount * sI));
-            snowSystem.geometry.setDrawRange(0, cnt);
-            snowSystem.material.opacity = 0.24 + sI * 0.68;
-        }
-    }
-
-    // 2. Gökyüzü, sis ve güneş diski bulut geçişi (Dinamik zaman kapalıyken)
-    const overcast = Math.max(cc * 0.65, rI, sI);
-    if (!state.dynamicTimeEnabled) {
-        _atmBg.setHex(m.bg);
-        _atmFog.setHex(m.fog);
-        if (tod !== 2 && overcast > 0.01) {
-            _atmTint.setHex(isWin ? 0x9fb3c6 : 0x627385);
-            _atmBg.lerp(_atmTint, overcast * 0.42);
-            _atmFog.lerp(_atmTint, overcast * 0.44);
-        }
-        scene.background.copy(_atmBg);
-        scene.fog.color.copy(_atmFog);
-        scene.fog.density = m.fogDens * (1.0 + overcast * 0.52);
-    }
-    if (sunDiscMesh && sunHaloMesh) {
-        const sunVis = Math.max(0.08, 1.0 - cc * 0.82);
-        sunDiscMesh.material.opacity = m.sunDiscOpacity * sunVis;
-        sunHaloMesh.material.opacity = (tod === 2 ? 0.35 : (tod === 1 ? 0.88 : 0.65)) * sunVis;
-    }
-
-    // 3. İki katmanlı bulut kubbesi (açıktan kapalı fırtınaya pürüzsüz yoğunlaşma)
-    if (cloudDomeHigh && cloudDomeHigh.material) {
-        if (tod === 2) {
-            cloudDomeHigh.material.color.setHex(0x18273e);
-            cloudDomeHigh.material.opacity = 0.10 + cc * 0.18;
-        } else if (tod === 1) {
-            _atmC1.setHex(0xffbe94); _atmC2.setHex(isWin ? 0xc8b2ab : 0x8e726e);
-            cloudDomeHigh.material.color.copy(_atmC1).lerp(_atmC2, cc);
-            cloudDomeHigh.material.opacity = 0.28 + cc * 0.50;
-        } else {
-            _atmC1.setHex(0xf7f9fc); _atmC2.setHex(isWin ? 0xd2dde8 : 0x7b8b9c);
-            cloudDomeHigh.material.color.copy(_atmC1).lerp(_atmC2, cc);
-            cloudDomeHigh.material.opacity = 0.22 + cc * 0.60;
-        }
-    }
-    if (cloudDomeLow && cloudDomeLow.material) {
-        if (tod === 2) {
-            cloudDomeLow.material.color.setHex(0x132034);
-            cloudDomeLow.material.opacity = 0.06 + cc * 0.15;
-        } else if (tod === 1) {
-            _atmC1.setHex(0xe88966); _atmC2.setHex(isWin ? 0xa99694 : 0x6f595a);
-            cloudDomeLow.material.color.copy(_atmC1).lerp(_atmC2, cc);
-            cloudDomeLow.material.opacity = 0.16 + cc * 0.50;
-        } else {
-            _atmC1.setHex(0xebeef4); _atmC2.setHex(isWin ? 0xbac8d6 : 0x637384);
-            cloudDomeLow.material.color.copy(_atmC1).lerp(_atmC2, cc);
-            cloudDomeLow.material.opacity = 0.12 + cc * 0.58;
-        }
-    }
-
-    // 4. Asfalt ıslaklık & kar-çamur kontrastı (yağmurda ve eriyen karda gerçekçi parlak ıslak asfalt!)
-    const asphaltMats = [roadMatRef, interMatRef, lfRoadMatRef];
-    for (let i = 0; i < asphaltMats.length; i++) {
-        const rm = asphaltMats[i];
-        if (!rm || !rm.userData || !rm.userData._origRoadState) continue;
-        const origR = rm.userData._origRoadState;
-        const darken = 1.0 - Math.max(wet * 0.20, sC * 0.30);
-        rm.color.copy(origR.color).multiplyScalar(darken);
-        const dryRough = tod === 2 ? Math.min(origR.roughness, 0.62) : (tod === 1 ? Math.min(origR.roughness, 0.85) : origR.roughness);
-        rm.roughness = dryRough + (0.34 - dryRough) * wet;
-        const baseEnv = tod === 2 ? 1.55 : origR.envMapIntensity;
-        rm.envMapIntensity = baseEnv + (1.85 - baseEnv) * wet;
-    }
-
-    // 5. Güneş ve ortam ışığını bulutlanmaya & kar örtüsüne göre yumuşat
-    if (!state.dynamicTimeEnabled && sunLight) {
-        const noEnv = !scene.environment;
-        const sunBoost = noEnv ? (tod === 2 ? 1.15 : 1.24) : 1.0;
-        const cloudDim = 1.0 - cc * (isWin ? 0.14 : 0.24);
-        const snowLift = (sC > 0.2 && tod === 0) ? (1.0 + sC * 0.08) : 1.0;
-        sunLight.intensity = m.sunInt * sunBoost * cloudDim * snowLift;
-    }
-    if (!state.dynamicTimeEnabled && hemiLightRef && tod !== 2) {
-        const noEnv = !scene.environment;
-        const envFill = noEnv ? 0.46 : 0.0;
-        _atmC1.setHex(m.hemiSky); _atmC2.setHex(0x7ba8db);
-        hemiLightRef.color.copy(_atmC1).lerp(_atmC2, sC);
-        _atmC1.setHex(m.hemiGround); _atmC2.setHex(0x465970);
-        hemiLightRef.groundColor.copy(_atmC1).lerp(_atmC2, sC);
-        hemiLightRef.intensity = m.hemiInt + envFill;
-    }
-}
-
-const DynamicWeather = (function () {
-    const FULL_ACCUM_SEC = 52.0;        // 0 -> tam kar kalınlığı (~52 sn)
-    const SLOW_MELT_SEC  = 210.0;       // kar durduktan sonra tam erime (~3.5 dk)
-    const SEASON_MELT_SEC = 9.0;        // Kış -> Yaz hızlı erime (~9 sn)
-
-    let phase = 'clear';                // 'clear' | 'gathering' | 'light' | 'precip' | 'clearing'
-    let phaseTimer = 50.0;
-    let targetRain = 0.0;
-    let targetSnow = 0.0;
-    let targetCloud = 0.14;
-    let _uiKey = '';
-    let _lastMatSnow = -1;
-    let _lastEnvSnow = -1;
-    let _streamFrozen = false;
-    let _litterHidden = false;
-    let _audioTimer = 0;
-    let _headlightTimer = 0;
-    let _sweepBlockedToast = false;
-
-    const randRange = (a, b) => a + Math.random() * (b - a);
-    const clamp01 = v => v < 0 ? 0 : (v > 1 ? 1 : v);
-    const moveToward = (cur, tgt, rate, dt) => {
-        const d = tgt - cur;
-        const step = rate * dt;
-        return Math.abs(d) <= step ? tgt : cur + Math.sign(d) * step;
-    };
-
-    // index.html düzenlenmese bile #btn-season ve #set-season-btn butonlarını otomatik oluşturur ve bağlar
-    function _ensureSeasonButtons() {
-        let sBtn = document.getElementById('btn-season');
-        if (!sBtn) {
-            const wBtn = document.getElementById('btn-weather');
-            if (wBtn && wBtn.parentNode) {
-                sBtn = document.createElement('button');
-                sBtn.id = 'btn-season';
-                sBtn.type = 'button';
-                sBtn.className = (wBtn.className || 'top-icon-btn').replace(/icon-only/g, '') + ' px-2.5 w-auto gap-1';
-                sBtn.style.width = 'auto';
-                sBtn.style.paddingLeft = '9px';
-                sBtn.style.paddingRight = '9px';
-                wBtn.parentNode.insertBefore(sBtn, wBtn);
-            }
-        }
-        if (sBtn && !sBtn.dataset.dwBound) {
-            sBtn.dataset.dwBound = '1';
-            sBtn.addEventListener('click', () => {
-                if (typeof audio !== 'undefined' && audio.unlock) audio.unlock();
-                toggleSeason();
-            });
-        }
-
-        let setSBtn = document.getElementById('set-season-btn');
-        if (!setSBtn) {
-            const setWBtn = document.getElementById('set-weather-btn');
-            if (setWBtn && setWBtn.parentNode) {
-                setSBtn = document.createElement('button');
-                setSBtn.id = 'set-season-btn';
-                setSBtn.type = 'button';
-                setSBtn.className = setWBtn.className;
-                setWBtn.parentNode.insertBefore(setSBtn, setWBtn);
-            }
-        }
-        if (setSBtn && !setSBtn.dataset.dwBound) {
-            setSBtn.dataset.dwBound = '1';
-            setSBtn.addEventListener('click', () => {
-                if (typeof audio !== 'undefined' && audio.unlock) audio.unlock();
-                toggleSeason();
-            });
-        }
-    }
-
-    function _enterPhase(next, durOverride) {
-        phase = next;
-        const isWin = state.season === 'winter';
-        if (next === 'clear') {
-            phaseTimer = durOverride || (isWin ? randRange(42, 72) : randRange(48, 82));
-            targetCloud = isWin ? 0.18 : 0.14;
-            targetRain = 0.0;
-            targetSnow = 0.0;
-        } else if (next === 'gathering') {
-            phaseTimer = durOverride || randRange(10, 16);
-            targetCloud = 0.86;
-            targetRain = 0.0;
-            targetSnow = 0.0;
-        } else if (next === 'light') {
-            phaseTimer = durOverride || randRange(8, 13);
-            targetCloud = 0.92;
-            targetRain = isWin ? 0.0 : 0.34;
-            targetSnow = isWin ? 0.36 : 0.0;
-        } else if (next === 'precip') {
-            phaseTimer = durOverride || (isWin ? randRange(46, 68) : randRange(36, 56));
-            targetCloud = 0.98;
-            targetRain = isWin ? 0.0 : randRange(0.84, 1.0);
-            targetSnow = isWin ? randRange(0.85, 1.0) : 0.0;
-        } else if (next === 'clearing') {
-            phaseTimer = durOverride || randRange(10, 15);
-            targetCloud = isWin ? 0.22 : 0.16;
-            targetRain = 0.0;
-            targetSnow = 0.0;
-        }
-    }
-
-    function startPrecipitation(strength) {
-        const isWin = state.season === 'winter';
-        state.seasonMeltingToSummer = false;
-        targetCloud = 0.96;
-        if (state.cloudCover < 0.48) state.cloudCover = 0.48;
-        _enterPhase('precip', isWin ? randRange(50, 75) : randRange(40, 62));
-        if (typeof strength === 'number') {
-            if (isWin) targetSnow = clamp01(strength);
-            else targetRain = clamp01(strength);
-        }
-        syncUI(true);
-    }
-
-    function setSeason(seasonKey, silent) {
-        const next = seasonKey === 'winter' ? 'winter' : 'summer';
-        if (state.season === next && !silent) return;
-        state.season = next;
-
-        if (next === 'summer') {
-            targetSnow = 0.0;
-            if ((state.snowCover || 0) > 0.01) {
-                state.seasonMeltingToSummer = true;
-                _enterPhase('clear', randRange(45, 75));
-                if (!silent && typeof showRadioToast === 'function') {
-                    showRadioToast('☀️ Yaz mevsimi seçildi — yerdeki karlar eriyor...');
-                }
-            } else {
-                state.seasonMeltingToSummer = false;
-                _enterPhase('clear', randRange(45, 75));
-                if (!silent && typeof showRadioToast === 'function') {
-                    showRadioToast('☀️ Yaz mevsimine geçildi.');
-                }
-            }
-        } else {
-            state.seasonMeltingToSummer = false;
-            targetRain = 0.0;
-            _enterPhase('clear', randRange(22, 38));
-            if (!silent && typeof showRadioToast === 'function') {
-                showRadioToast('❄️ Kış mevsimi seçildi. Kar birazdan başlayacak veya M ile başlatabilirsiniz.');
-            }
-        }
-        syncUI(true);
-    }
-
-    function toggleSeason() {
-        setSeason(state.season === 'winter' ? 'summer' : 'winter', false);
-    }
-
-    // Üst bardaki "Yağmur / Kar Başlat–Durdur" (M tuşu) butonu
-    function togglePrecipitation() {
-        const isWin = state.season === 'winter';
-        const isActive = isWin
-            ? (targetSnow > 0.05 || (state.snowIntensity || 0) > 0.15)
-            : (targetRain > 0.05 || (state.rainIntensity || 0) > 0.15);
-
-        if (isActive) {
-            _enterPhase('clearing', 8.0);
-            if (typeof showRadioToast === 'function') {
-                showRadioToast(isWin ? '🌤️ Kar yağışı durduruldu — yerdeki karlar yavaşça eriyecek.' : '🌤️ Yağmur durduruldu — yollar kuruyor.');
-            }
-        } else {
-            startPrecipitation();
-            if (typeof showRadioToast === 'function') {
-                showRadioToast(isWin ? '❄️ Kar yağışı başladı — kar yavaşça birikiyor.' : '🌧️ Yağmur başladı.');
-            }
-        }
-        syncUI(true);
-    }
-
-    function reset() {
-        state.rainIntensity = 0;
-        state.snowIntensity = 0;
-        state.cloudCover = state.season === 'winter' ? 0.18 : 0.14;
-        state.groundWetness = 0;
-        state.snowCover = 0;
-        state.seasonMeltingToSummer = false;
-        state.weather = 0;
-        _lastMatSnow = -1;
-        _lastEnvSnow = -1;
-        _streamFrozen = false;
-        _litterHidden = false;
-        _sweepBlockedToast = false;
-        _enterPhase('clear', state.season === 'winter' ? 28 : 50);
-        if (typeof SnowField !== 'undefined' && SnowField.ready) {
-            SnowField.clearAll();
-            SnowField.setVisible(false);
-        }
-        if (typeof snowWorldGroup !== 'undefined' && snowWorldGroup) snowWorldGroup.visible = false;
-        if (typeof clearWindshieldWeather === 'function') clearWindshieldWeather();
-        if (typeof clearSnowSprayPool === 'function') clearSnowSprayPool();
-        if (typeof applySnowMaterials === 'function') applySnowMaterials(0);
-        if (typeof StreamWorld !== 'undefined' && typeof StreamWorld.syncWeather === 'function') StreamWorld.syncWeather(false);
-        if (typeof roadLitterLeafIM !== 'undefined' && roadLitterLeafIM) roadLitterLeafIM.visible = true;
-        if (typeof roadLitterTrashIM !== 'undefined' && roadLitterTrashIM) roadLitterTrashIM.visible = true;
-        if (typeof audio !== 'undefined' && typeof audio.updateWeatherAudio === 'function') audio.updateWeatherAudio(0, 0, 0);
-        syncContinuousAtmosphere();
-        syncUI(true);
-    }
-
-    function syncUI(force) {
-        _ensureSeasonButtons();
-        const isWin = state.season === 'winter';
-        const precipOn = isWin
-            ? (targetSnow > 0.05 || (state.snowIntensity || 0) > 0.12)
-            : (targetRain > 0.05 || (state.rainIntensity || 0) > 0.12);
-        const key = `${state.season}|${precipOn ? 1 : 0}|${(state.snowCover || 0) > 0.06 ? 1 : 0}|${state.seasonMeltingToSummer ? 1 : 0}`;
-        if (!force && key === _uiKey) return;
-        _uiKey = key;
-
-        const sBtn = document.getElementById('btn-season');
-        if (sBtn) {
-            sBtn.innerHTML = isWin
-                ? '<span class="text-cyan-200 font-bold text-[11px] leading-none whitespace-nowrap">❄️ Kış</span>'
-                : '<span class="text-amber-300 font-bold text-[11px] leading-none whitespace-nowrap">☀️ Yaz</span>';
-            sBtn.title = isWin ? 'Mevsim: Kış (Yaza geçmek için tıkla)' : 'Mevsim: Yaz (Kışa geçmek için tıkla)';
-        }
-        const wBtn = document.getElementById('btn-weather');
-        if (wBtn && typeof TOP_WEATHER_SVGS !== 'undefined') {
-            const svgIdx = precipOn ? (isWin ? 2 : 1) : 0;
-            wBtn.innerHTML = TOP_WEATHER_SVGS[svgIdx] || TOP_WEATHER_SVGS[0];
-            wBtn.classList.toggle('ring-1', precipOn);
-            wBtn.classList.toggle('ring-sky-400/70', precipOn && !isWin);
-            wBtn.classList.toggle('ring-cyan-300/70', precipOn && isWin);
-            wBtn.title = isWin
-                ? (precipOn ? 'Kar Yağıyor — Durdurmak için tıkla (M)' : 'Kış • Açık — Kar Başlatmak için tıkla (M)')
-                : (precipOn ? 'Yağmur Yağıyor — Durdurmak için tıkla (M)' : 'Yaz • Açık — Yağmur Başlatmak için tıkla (M)');
-        }
-        const wSetBtn = document.getElementById('set-weather-btn');
-        if (wSetBtn) {
-            wSetBtn.textContent = isWin
-                ? (precipOn ? '❄️ Kar Yağıyor (Durdur)' : '🌤️ Kış Açık (Kar Başlat)')
-                : (precipOn ? '🌧️ Yağmurlu (Durdur)' : '☀️ Yaz Açık (Yağmur Başlat)');
-        }
-        const sSetBtn = document.getElementById('set-season-btn');
-        if (sSetBtn) sSetBtn.textContent = isWin ? '❄️ Mevsim: Kış (Yaz Yap)' : '☀️ Mevsim: Yaz (Kış Yap)';
-    }
-
-    function update(dt) {
-        // 1. Otomatik dinamik faz ilerlemesi
-        if (state.dynamicWeatherEnabled !== false) {
-            phaseTimer -= dt;
-            if (phaseTimer <= 0) {
-                if (phase === 'clear') _enterPhase('gathering');
-                else if (phase === 'gathering') _enterPhase('light');
-                else if (phase === 'light') _enterPhase('precip');
-                else if (phase === 'precip') _enterPhase('clearing');
-                else _enterPhase('clear');
-            }
-        }
-
-        // 2. Bulut, yağmur ve kar şiddetini yumuşakça hedefe yaklaştır
-        const isWin = state.season === 'winter';
-        const cloudRate = (phase === 'gathering' || phase === 'clearing') ? 0.08 : 0.14;
-        state.cloudCover = clamp01(moveToward(state.cloudCover || 0, targetCloud, cloudRate, dt));
-
-        // Yağış başlamadan önce bulutların biraz toplanmasını bekle
-        const effTargetRain = (!isWin && state.cloudCover > 0.45) ? targetRain : 0.0;
-        const effTargetSnow = (isWin && state.cloudCover > 0.45) ? targetSnow : 0.0;
-        state.rainIntensity = clamp01(moveToward(state.rainIntensity || 0, effTargetRain, effTargetRain > (state.rainIntensity || 0) ? 0.18 : 0.24, dt));
-        state.snowIntensity = clamp01(moveToward(state.snowIntensity || 0, effTargetSnow, effTargetSnow > (state.snowIntensity || 0) ? 0.18 : 0.24, dt));
-
-        // 3. Kar birikme / yavaş erime / Kış->Yaz hızlı erime
-        let dAccum = 0.0;
-        let dMelt = 0.0;
-        const fastSeasonMelt = (!isWin && (state.snowCover || 0) > 0.0005);
-        state.seasonMeltingToSummer = fastSeasonMelt;
-
-        if (state.snowIntensity > 0.02 && isWin) {
-            // Kar yağarken sıfırlamadan mevcut kalınlığın üstüne birikir (~52 sn tam birikme)
-            dAccum = (state.snowIntensity * dt) / FULL_ACCUM_SEC;
-            state.snowCover = clamp01((state.snowCover || 0) + dAccum);
-        } else if ((state.snowCover || 0) > 0.0005) {
-            if (fastSeasonMelt) {
-                dMelt = dt / SEASON_MELT_SEC;
-            } else if (state.cloudCover < 0.72) {
-                // Kar kesildi: hava açıldıkça çok yavaş erir (~3.5 dk)
-                const sunFactor = state.timeOfDay === 2 ? 0.45 : (state.timeOfDay === 1 ? 0.75 : 1.0);
-                dMelt = (dt / SLOW_MELT_SEC) * sunFactor;
-            }
-            state.snowCover = Math.max(0.0, (state.snowCover || 0) - dMelt);
-            if (state.snowCover <= 0.001) {
-                state.snowCover = 0.0;
-                state.seasonMeltingToSummer = false;
-                if (typeof SnowField !== 'undefined' && SnowField.ready) {
-                    SnowField.clearAll();
-                    SnowField.setVisible(false);
-                }
-            }
-        }
-
-        // 4. Zemin ıslaklığı: yağmurda hızla ıslanır, kar erirken nemli/ıslak kalır, kuru havada kurur
-        let wetTarget = 0.0;
-        if (state.rainIntensity > 0.02) {
-            wetTarget = Math.min(1.0, 0.35 + state.rainIntensity * 0.65);
-        } else if (dMelt > 0 && (state.snowCover || 0) > 0.01) {
-            wetTarget = fastSeasonMelt ? 0.85 : 0.46;
-        }
-        const wetRate = wetTarget > (state.groundWetness || 0) ? (0.08 + state.rainIntensity * 0.14) : 0.036;
-        state.groundWetness = clamp01(moveToward(state.groundWetness || 0, wetTarget, wetRate, dt));
-
-        // 5. Geriye dönük uyumluluk için state.weather bayrağını eşitle
-        state.weather = ((state.snowCover || 0) >= 0.10 || state.snowIntensity >= 0.10)
-            ? 2
-            : (state.rainIntensity >= 0.06 ? 1 : 0);
-
-        // 6. SnowField zaman dilimli (32 satır/kare) birikme & erime güncellemesi
-        if (typeof SnowField !== 'undefined' && SnowField.ready) {
-            const showSnow = (state.snowCover || 0) > 0.006 || state.snowIntensity > 0.02;
-            SnowField.setVisible(showSnow);
-            if (typeof snowWorldGroup !== 'undefined' && snowWorldGroup) snowWorldGroup.visible = showSnow;
-            if (showSnow && (dAccum > 0 || dMelt > 0)) {
-                SnowField.stepDynamicCover(dAccum, dMelt, fastSeasonMelt);
-            }
-        }
-
-        // 7. Yol süpürme & yer yaprakları (sadece kar kalınlaşınca durdurur)
-        const thickSnow = (state.snowCover || 0) >= 0.18;
-        if (thickSnow && state.sweeperActive) {
-            state.sweeperActive = false;
-            if (!_sweepBlockedToast && typeof showRadioToast === 'function') {
-                _sweepBlockedToast = true;
-                showRadioToast('❄️ Kar kalınlaştı — yol süpürme durduruldu.');
-            }
-            if (typeof updateMissionUI === 'function') updateMissionUI();
-            if (typeof updateDockUI === 'function') updateDockUI();
-        } else if (!thickSnow) {
-            _sweepBlockedToast = false;
-        }
-        if (_litterHidden !== thickSnow) {
-            _litterHidden = thickSnow;
-            if (typeof roadLitterLeafIM !== 'undefined' && roadLitterLeafIM) roadLitterLeafIM.visible = !thickSnow;
-            if (typeof roadLitterTrashIM !== 'undefined' && roadLitterTrashIM) roadLitterTrashIM.visible = !thickSnow;
-        }
-
-        // 8. Dünya materyalleri, dağlar, çatı karı & dere buzlanması
-        if (Math.abs((state.snowCover || 0) - _lastMatSnow) >= 0.02 || ((state.snowCover || 0) === 0 && _lastMatSnow > 0)) {
-            _lastMatSnow = state.snowCover || 0;
-            if (typeof applySnowMaterials === 'function') applySnowMaterials(_lastMatSnow);
-        }
-        const wantFreeze = _streamFrozen ? ((state.snowCover || 0) >= 0.28) : ((state.snowCover || 0) >= 0.42);
-        if (wantFreeze !== _streamFrozen) {
-            _streamFrozen = wantFreeze;
-            if (typeof StreamWorld !== 'undefined' && typeof StreamWorld.syncWeather === 'function') {
-                StreamWorld.syncWeather(wantFreeze);
-            }
-        }
-        if (Math.abs((state.snowCover || 0) - _lastEnvSnow) >= 0.35 || ((state.snowCover || 0) === 0 && _lastEnvSnow > 0.1)) {
-            _lastEnvSnow = state.snowCover || 0;
-            if (typeof updateEnvironmentMap === 'function' && typeof TIME_MODES !== 'undefined') {
-                updateEnvironmentMap(TIME_MODES[state.timeOfDay] || TIME_MODES[0], _lastEnvSnow >= 0.35);
-            }
-        }
-
-        // 9. Shader uniform'ları, gökyüzü, farlar ve ses geçişleri
-        if (typeof winterShaderUniforms !== 'undefined') {
-            if (winterShaderUniforms.uWinterAmount) winterShaderUniforms.uWinterAmount.value = state.snowCover || 0;
-            if (winterShaderUniforms.uRainAmount) winterShaderUniforms.uRainAmount.value = state.rainIntensity || 0;
-        }
-        syncContinuousAtmosphere();
-
-        _headlightTimer += dt;
-        if (_headlightTimer >= 0.25) {
-            _headlightTimer = 0;
-            if (typeof syncHeadlightIntensity === 'function') syncHeadlightIntensity();
-        }
-        _audioTimer += dt;
-        if (_audioTimer >= 0.15) {
-            _audioTimer = 0;
-            if (typeof audio !== 'undefined' && typeof audio.updateWeatherAudio === 'function') {
-                audio.updateWeatherAudio(state.weather, state.rainIntensity, state.snowIntensity);
-            }
-        }
-        syncUI(false);
-    }
-
-    return {
-        setSeason,
-        toggleSeason,
-        togglePrecipitation,
-        startPrecipitation,
-        reset,
-        update,
-        syncUI,
-        get phase() { return phase; }
-    };
-})();

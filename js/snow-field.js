@@ -45,15 +45,6 @@ const SnowField = (function () {
     let patchData = null;
     let patchTex = null;
     const patchPos = new THREE.Vector2();
-    const STRIP_H = 32;                              // 2048/32 = 64 şerit (kare başına <0.8 ms)
-    const STRIP_COUNT = TEX_H / STRIP_H;
-    let stripData = null;
-    let stripTex = null;
-    const stripPos = new THREE.Vector2();
-    const bandAccum = new Float32Array(STRIP_COUNT);
-    const bandMelt = new Float32Array(STRIP_COUNT);
-    let bandCursor = 0;
-    let _fallbackUploadAcc = 0;
 
     let nearMesh = null;
     let midMesh = null;
@@ -622,13 +613,6 @@ const SnowField = (function () {
         patchTex.generateMipmaps = false;
         patchTex.flipY = false;
 
-        stripData = new Uint8Array(TEX_W * STRIP_H * 4);
-        stripTex = new THREE.DataTexture(stripData, TEX_W, STRIP_H, THREE.RGBAFormat, THREE.UnsignedByteType);
-        stripTex.minFilter = THREE.LinearFilter;
-        stripTex.magFilter = THREE.LinearFilter;
-        stripTex.generateMipmaps = false;
-        stripTex.flipY = false;
-
         sharedUniforms = {
             uSnowMap: { value: dataTex },
             uSnowBounds: { value: new THREE.Vector4(MIN_X, MIN_Z, INV_W, INV_D) },
@@ -680,10 +664,9 @@ const SnowField = (function () {
         targetParent.add(farWorldMesh);
 
         ready = true;
-        clearAll();
         _syncMidRing();
         syncLighting(typeof state !== 'undefined' ? state.timeOfDay : 0);
-        setVisible(typeof state !== 'undefined' && ((state.snowCover || 0) > 0.006 || state.weather === 2));
+        setVisible(typeof state !== 'undefined' && state.weather === 2);
     }
 
     function setVisible(vis) {
@@ -750,143 +733,10 @@ const SnowField = (function () {
         dirty = false;
         dirtyMinX = TEX_W; dirtyMaxX = -1;
         dirtyMinZ = TEX_H; dirtyMaxZ = -1;
-        bandAccum.fill(0);
-        bandMelt.fill(0);
-        bandCursor = 0;
         liveExtraDragN = 0;
         liveSidePull = 0;
         resetWheelAnchors();
         resetBinAnchor();
-    }
-
-    function clearAll() {
-        if (!ready || !data) return;
-        const count = TEX_W * TEX_H;
-        for (let i = 0; i < count; i++) {
-            data[i * 4] = 0;
-            data[i * 4 + 1] = 0;
-            const a = data[i * 4 + 3];
-            if (a === FILM_ROAD) data[i * 4 + 3] = 255;
-            else if (a === FILM_SIDE) data[i * 4 + 3] = 0;
-        }
-        plowCarry = 0;
-        clearedRoadTexels = 0;
-        bandAccum.fill(0);
-        bandMelt.fill(0);
-        bandCursor = 0;
-        if (dataTex) dataTex.needsUpdate = true;
-        dirty = false;
-        dirtyMinX = TEX_W; dirtyMaxX = -1;
-        dirtyMinZ = TEX_H; dirtyMaxZ = -1;
-        liveExtraDragN = 0;
-        liveSidePull = 0;
-        resetWheelAnchors();
-        resetBinAnchor();
-    }
-
-    // Zaman dilimli GPU kar birikme & erime: karede 1 (hızlı erimede 2) şerit işler -> 0 FPS düşüşü!
-    function stepDynamicCover(dAccum, dMelt, fastMelt) {
-        if (!ready || !data || !initRG || !dataTex) return;
-        if (dAccum > 0) {
-            for (let b = 0; b < STRIP_COUNT; b++) bandAccum[b] += dAccum;
-        }
-        if (dMelt > 0) {
-            for (let b = 0; b < STRIP_COUNT; b++) bandMelt[b] += dMelt;
-        }
-
-        const r = typeof renderer !== 'undefined' ? renderer : null;
-        const props = r && r.properties ? r.properties.get(dataTex) : null;
-        const canSubUpload = !!(r && typeof r.copyTextureToTexture === 'function' && props && props.__webglTexture);
-        const stripsThisFrame = fastMelt ? 2 : 1;
-        let anyChanged = false;
-
-        for (let s = 0; s < stripsThisFrame; s++) {
-            const b = bandCursor;
-            bandCursor = (bandCursor + 1) % STRIP_COUNT;
-            const acc = bandAccum[b];
-            const mlt = bandMelt[b];
-            bandAccum[b] = 0;
-            bandMelt[b] = 0;
-            if (acc <= 0 && mlt <= 0) continue;
-
-            const zStart = b * STRIP_H;
-            const zEnd = zStart + STRIP_H;
-            let stripChanged = false;
-
-            for (let iz = zStart; iz < zEnd; iz++) {
-                let pIdx = iz * TEX_W;
-                let dIdx = pIdx * 4;
-                for (let ix = 0; ix < TEX_W; ix++, pIdx++, dIdx += 4) {
-                    const targetR = initRG[pIdx * 2];
-                    const curR = data[dIdx];
-                    if (acc > 0 && targetR > 0) {
-                        // Mevcut karın (veya kürenen yolun) üstüne taze kar birikir
-                        if (curR < targetR) {
-                            const fAdd = targetR * acc;
-                            const stepR = (fAdd | 0) + (Math.random() < (fAdd - (fAdd | 0)) ? 1 : 0);
-                            if (stepR > 0) {
-                                const nextR = curR + stepR > targetR ? targetR : curR + stepR;
-                                data[dIdx] = nextR;
-                                const targetG = initRG[pIdx * 2 + 1];
-                                if (data[dIdx + 1] > targetG) {
-                                    data[dIdx + 1] = Math.max(targetG, data[dIdx + 1] - Math.max(1, stepR * 2));
-                                }
-                                if (data[dIdx + 3] === FILM_ROAD && nextR >= 19) {
-                                    data[dIdx + 3] = 255;
-                                    if (clearedRoadTexels > 0) clearedRoadTexels--;
-                                } else if (data[dIdx + 3] === FILM_SIDE && nextR >= 19) {
-                                    data[dIdx + 3] = 0;
-                                }
-                                stripChanged = true;
-                            }
-                        }
-                    } else if (mlt > 0 && curR > 0) {
-                        // Erime: yol ve sıkışmış iz daha hızlı, bıçakla yığılan yüksek setler daha yavaş erir
-                        const aFlag = data[dIdx + 3];
-                        const isRoad = (aFlag === 255 || aFlag === FILM_ROAD);
-                        const isBank = curR > targetR + 4;
-                        const mult = isBank ? 0.55 : (isRoad ? 1.25 : 0.92);
-                        const baseRef = targetR > 10 ? targetR : 56;
-                        const fSub = baseRef * mlt * mult;
-                        const stepR = (fSub | 0) + (Math.random() < (fSub - (fSub | 0)) ? 1 : 0);
-                        if (stepR > 0) {
-                            const nextR = curR > stepR ? curR - stepR : 0;
-                            data[dIdx] = nextR;
-                            if (nextR === 0) {
-                                data[dIdx + 1] = 0;
-                                if (aFlag === FILM_ROAD) {
-                                    data[dIdx + 3] = 255;
-                                    if (clearedRoadTexels > 0) clearedRoadTexels--;
-                                } else if (aFlag === FILM_SIDE) {
-                                    data[dIdx + 3] = 0;
-                                }
-                            } else if (nextR < 16 && data[dIdx + 1] < 130) {
-                                data[dIdx + 1] = Math.min(130, data[dIdx + 1] + 6);
-                            }
-                            stripChanged = true;
-                        }
-                    }
-                }
-            }
-
-            if (stripChanged) {
-                anyChanged = true;
-                if (canSubUpload && stripData && stripTex) {
-                    const byteOff = zStart * TEX_W * 4;
-                    stripData.set(data.subarray(byteOff, byteOff + TEX_W * STRIP_H * 4));
-                    stripPos.set(0, zStart);
-                    r.copyTextureToTexture(stripPos, stripTex, dataTex);
-                }
-            }
-        }
-
-        if (anyChanged && !canSubUpload) {
-            _fallbackUploadAcc++;
-            if (_fallbackUploadAcc >= 40) {
-                _fallbackUploadAcc = 0;
-                dataTex.needsUpdate = true;
-            }
-        }
     }
 
     // Fast bilinear sample of live snow state at world (wx, wz) — ZERO allocations!
@@ -1322,7 +1172,7 @@ const SnowField = (function () {
 
     const _wSample = { depth: 0, compaction: 0, baseY: 0.032, isRoad: 0 };
     function updateForVehicle(veh, dt, elapsed) {
-        if (!ready || !veh || (state.snowCover || 0) <= 0.012) {
+        if (!ready || !veh || state.weather !== 2) {
             liveExtraDragN = 0;
             liveSidePull = 0;
             return;
@@ -1414,8 +1264,6 @@ const SnowField = (function () {
         get liveSidePull() { return liveSidePull; },
         init,
         reset,
-        clearAll,
-        stepDynamicCover,
         resetWheelAnchors,
         resetBinAnchor,
         setVisible,
